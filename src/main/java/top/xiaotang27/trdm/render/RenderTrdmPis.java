@@ -48,7 +48,7 @@ public class RenderTrdmPis<T extends BlockTrdmPis.TileEntityTrdmPis>
     private static final float SCREEN_HALF_WIDTH = 11F / 16F;
     private static final float SCREEN_HALF_HEIGHT = 11F / (16F / 9F) / 16F;
     /** 贴图往挡板外面挪一点，别和板面深度打架（0.02 像素）。 */
-    private static final float SURFACE_GAP = 0.02F / 16F;
+    static final float SURFACE_GAP = 0.02F / 16F;
     /** 广告区在屏幕贴图里的位置（画布单位，和 TrdmPisPanel 的 AD_X/Y/W/H 一致）。 */
     private static final float AD_U_MIN = 36F / TrdmPisPanel.CANVAS_WIDTH;
     private static final float AD_U_MAX = 126F / TrdmPisPanel.CANVAS_WIDTH;
@@ -60,7 +60,7 @@ public class RenderTrdmPis<T extends BlockTrdmPis.TileEntityTrdmPis>
     private static final float AD_CENTRE_U = ((AD_U_MIN + AD_U_MAX) / 2F - 0.5F) * 2F * SCREEN_HALF_WIDTH;
     private static final float AD_CENTRE_V = (0.5F - (AD_V_MIN + AD_V_MAX) / 2F) * 2F * SCREEN_HALF_HEIGHT;
     /** 视频那一层再往外面挪一丁点，压在屏幕贴图上。 */
-    private static final float VIDEO_LAYER_GAP = 0.0008F;
+    static final float VIDEO_LAYER_GAP = 0.0008F;
     /** 吊杆从模型立杆一直伸到 1.5 格高（模型立杆本身只到 y = 16）。 */
     private static final float ROD_TOP_PX = 24F;
     /** 模型里立杆元素的名字：它的位置就是吊杆接口，交给 {@link #emitRods} 单独画。 */
@@ -79,27 +79,31 @@ public class RenderTrdmPis<T extends BlockTrdmPis.TileEntityTrdmPis>
     private static final float SHADE_FRONT = 0.8F;
     private static final float SHADE_SIDE = 0.6F;
 
-    private static final int MAX_LIGHT_GLOWING = 0xF000F0;
+    static final int MAX_LIGHT_GLOWING = 0xF000F0;
 
     /**
      * 版面贴图缩放：128×72 画布 × 6 = 768×432。
      * 每块屏要占「底图 + 合成 + NativeImage」三张这个尺寸的图，8 太吃内存，6 在游戏里看不出区别。
      */
     private static final int PLATE_SCALE = 6;
-    private static final int PLATE_WIDTH = TrdmPisPanel.CANVAS_WIDTH * PLATE_SCALE;
-    private static final int PLATE_HEIGHT = TrdmPisPanel.CANVAS_HEIGHT * PLATE_SCALE;
+    static final int PLATE_WIDTH = TrdmPisPanel.CANVAS_WIDTH * PLATE_SCALE;
+    static final int PLATE_HEIGHT = TrdmPisPanel.CANVAS_HEIGHT * PLATE_SCALE;
     /** 版面（背景 / 到站 / 时钟 / 跑马灯 / 车厢）重画的最低间隔：10 Hz。 */
-    private static final long PLATE_INTERVAL_MS = 100L;
+    static final long PLATE_INTERVAL_MS = 100L;
     /**
      * 动图广告贴帧的最高频率：<b>1000 / 30 ≈ 33 ms = 30 fps</b>。
      * 动图只在版面底图上贴一次广告区（几十微秒），不重画整张版面，所以 30fps 也不疼。
      */
     private static final long ANIMATED_INTERVAL_MS = 1000L / 30L;
 
-    private static final Map<BlockPos, Holder> HOLDERS = new HashMap<>();
+    static final Map<BlockPos, Holder> HOLDERS = new HashMap<>();
     private static int counter;
 
-    private static final class Holder {
+    /**
+     * 每块屏的版面缓存。包级可见：{@code RenderTrdmPis2} 复用同一套 Holder / updatePlate 管线。
+     * 字段同样是包级，两个渲染器可以互相读。
+     */
+    static final class Holder {
         DynamicTexture plate;
         ResourceLocation plateId;
         /** 真的那张 NativeImage（原地改像素后 upload，避免每帧新建 2.4MB）。 */
@@ -206,7 +210,7 @@ public class RenderTrdmPis<T extends BlockTrdmPis.TileEntityTrdmPis>
      *
      * @return 现在这张视频贴图能不能用
      */
-    private static boolean uploadVideoFrame(Holder holder) {
+    static boolean uploadVideoFrame(Holder holder) {
         final BufferedImage frame = holder.videoFrame;
         if (frame == null) {
             return false;
@@ -340,14 +344,14 @@ public class RenderTrdmPis<T extends BlockTrdmPis.TileEntityTrdmPis>
     }
 
     /** 一片矩形：以 {@code centre} 为中心，{@code uAxis} 横向、{@code vAxis} 纵向（纹理 v=0 在上）。 */
-    private static void emitQuad(Matrix4f pose, VertexConsumer vertexConsumer, Vec3 centre, Vec3 uAxis, Vec3 vAxis,
-                                 float halfU, float halfV, Vec3 outward, int argb, int light) {
+    static void emitQuad(Matrix4f pose, VertexConsumer vertexConsumer, Vec3 centre, Vec3 uAxis, Vec3 vAxis,
+                         float halfU, float halfV, Vec3 outward, int argb, int light) {
         emitQuad(pose, vertexConsumer, centre, uAxis, vAxis, halfU, halfV, outward, argb, light, 0F, 0F, 1F, 1F);
     }
 
-    private static void emitQuad(Matrix4f pose, VertexConsumer vertexConsumer, Vec3 centre, Vec3 uAxis, Vec3 vAxis,
-                                 float halfU, float halfV, Vec3 outward, int argb, int light,
-                                 float u1, float v1, float u2, float v2) {
+    static void emitQuad(Matrix4f pose, VertexConsumer vertexConsumer, Vec3 centre, Vec3 uAxis, Vec3 vAxis,
+                         float halfU, float halfV, Vec3 outward, int argb, int light,
+                         float u1, float v1, float u2, float v2) {
         final Vec3 topLeft = centre.add(uAxis.scale(-halfU)).add(vAxis.scale(halfV));
         final Vec3 topRight = centre.add(uAxis.scale(halfU)).add(vAxis.scale(halfV));
         final Vec3 bottomRight = centre.add(uAxis.scale(halfU)).add(vAxis.scale(-halfV));
@@ -375,12 +379,12 @@ public class RenderTrdmPis<T extends BlockTrdmPis.TileEntityTrdmPis>
     }
 
     /** 按明暗系数给 ARGB 上色（原版方块模型那种六面明暗）。 */
-    private static int shade(float factor) {
+    static int shade(float factor) {
         final int value = Math.max(0, Math.min(255, Math.round(255F * factor)));
         return 0xFF000000 | (value << 16) | (value << 8) | value;
     }
 
-    private static List<String> resolveAdOrder(BlockTrdmPis.TileEntityTrdmPis entity) {
+    static List<String> resolveAdOrder(BlockTrdmPis.TileEntityTrdmPis entity) {
         if (!entity.getAdOrder().isEmpty()) {
             return entity.getAdOrder();
         }
@@ -395,7 +399,7 @@ public class RenderTrdmPis<T extends BlockTrdmPis.TileEntityTrdmPis>
      * 三段式烘焙（跑马灯滚动丝不丝滑就看这个分工）：
      * <ol>
      */
-    private static void updatePlate(Holder holder, TrdmPisPanel.View view, TrdmPisAds.Ad ad, boolean adsEnabled) {
+    static void updatePlate(Holder holder, TrdmPisPanel.View view, TrdmPisAds.Ad ad, boolean adsEnabled) {
         final long now = System.currentTimeMillis();
         // ===== 1. 版面底图（和广告 / 跑马灯都无关）=====
         if (holder.base == null) {
@@ -475,7 +479,7 @@ public class RenderTrdmPis<T extends BlockTrdmPis.TileEntityTrdmPis>
     }
 
     /** 把 BufferedImage 的像素写进已有的 NativeImage（尺寸必须一致），省掉每帧新建。 */
-    private static void fillNativeImage(NativeImage nativeImage, BufferedImage image) {
+    static void fillNativeImage(NativeImage nativeImage, BufferedImage image) {
         final int width = image.getWidth();
         final int height = image.getHeight();
         final int[] pixels = image.getRGB(0, 0, width, height, null, 0, width);

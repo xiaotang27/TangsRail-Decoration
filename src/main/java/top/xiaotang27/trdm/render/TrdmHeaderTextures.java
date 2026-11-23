@@ -76,7 +76,7 @@ public final class TrdmHeaderTextures {
      * 贴图缓存条目上限。太小会「抽搐」：一帧里同时在用的贴图（多块吊板 + 线路图 + 装饰带 + 站名牌）
      * 一旦超过上限，每帧都在淘汰-重烘焙之间来回，画面就会闪。
      */
-    private static final int MAX_CACHE_SIZE = 48;
+    private static final int MAX_CACHE_SIZE = 128;
     private static final int TEXT_COLOR = 0xFF000000;
 
     /**
@@ -263,6 +263,36 @@ public final class TrdmHeaderTextures {
             final TextureSize size = bigSignTextureSize(aspect);
             return toNativeImage(TrdmBigStationSignPanel.render(size.width(), size.height(),
                     chineseName, latin, badgeSnapshot, exitName == null ? "" : exitName, logo, elevatorIcon));
+        });
+    }
+
+    /**
+     * 站外线路导向牌的灯箱版面：箭头 + 地铁标志 + 内容（线路标签 / 「地铁 Metro」）。
+     * @param mode       0 = 线路导向（画线路标签）、1 = 地铁 Metro
+     * @param arrowRight true = 内容在左、箭头在右（PLAN §0 的两种排法）
+     * @param aspect     牌子宽高比（版面宽高 = 贴图宽高，换算见 {@link #bigSignTextureSize(float)}）
+     */
+    public static ResourceLocation getLineGuideSign(int mode, List<Badge> badges, boolean arrowRight,
+                                                   boolean reverseOrder, float aspect) {
+        final List<Badge> badgeSnapshot = new ArrayList<>(badges);
+        final String key = "linesign|" + mode + "|" + badgeKey(badgeSnapshot) + "|" + arrowRight
+                + "|" + reverseOrder + "|" + formatAspect(aspect);
+        // 素材、文案都在渲染线程准备好，烘焙线程只读（语言表不是线程安全的）
+        TrdmSignAssets.primeAll();
+        final TrdmSignAssets.Sprite logo = TrdmSignAssets.sprite(TrdmSignAssets.STATION_LOGO);
+        // sign/arrow.png 是黑色剪影，着白才是参考图里的白箭头
+        // MTR 原版的 arrow.png 是**朝左**的白色正方箭头：箭头朝右时镜像一次。
+        // 用它而不是 trdm 自己那张 574×339 的宽扁剪影 —— 那张画出来比地铁标志宽一截，
+        // 和线路编号块排在一起轻重不匀（实机反馈）。
+        final TrdmSignAssets.Sprite arrow = TrdmSignAssets.tintedSprite(TrdmSignAssets.MTR_ARROW, 0xFFFFFF,
+                arrowRight);
+        final String metroCjk = Component.translatable("gui.trdm.line_sign.metro_cjk").getString();
+        final String metroEn = Component.translatable("gui.trdm.line_sign.metro_en").getString();
+        // 同步烘焙：勾选 / 取消一条线路，牌子当帧就换
+        return resolveNow(key, () -> {
+            final TextureSize size = bigSignTextureSize(aspect);
+            return toNativeImage(TrdmLineGuideSignPanel.render(size.width(), size.height(), mode, badgeSnapshot,
+                    arrowRight, reverseOrder, logo, arrow, metroCjk, metroEn));
         });
     }
 

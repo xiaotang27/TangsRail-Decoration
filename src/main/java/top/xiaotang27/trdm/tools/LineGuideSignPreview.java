@@ -1,0 +1,93 @@
+package top.xiaotang27.trdm.tools;
+
+import top.xiaotang27.trdm.render.TrdmHeaderTextures;
+import top.xiaotang27.trdm.render.TrdmLineGuideSignPanel;
+import top.xiaotang27.trdm.render.TrdmSignAssets;
+
+import javax.imageio.ImageIO;
+import java.awt.image.BufferedImage;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * 一次性小工具：不开游戏，直接烘焙几张「站外线路导向牌」预览图，用来核对排版
+ * （箭头 / 地铁标志 / 线路编号块 / 地铁 Metro 字样，以及勾很多条线路时的等比缩放）。
+ * <p>
+ * 和 {@link BigStationSignPreview} 同一套做法：素材走 {@code primeFromDirectory}，
+ * 文案直接写字面量 —— 烘焙线程 / 无游戏环境都碰不到语言表。
+ */
+public final class LineGuideSignPreview {
+
+    /** 和渲染器里 {@code RenderTrdmLineGuideSign.TEXTURE_ASPECT} 保持一致：内容区 20 × 7.392 像素。 */
+    private static final float ASPECT = 20F / 7.392F;
+
+    private LineGuideSignPreview() {
+    }
+
+    public static void main(String[] args) throws Exception {
+        final Path outDir = Path.of("build/preview");
+        Files.createDirectories(outDir);
+        TrdmSignAssets.primeFromDirectory(Path.of("src/main/resources/assets/trdm/textures/block/sign"));
+        System.out.println("logo: "
+                + (TrdmSignAssets.sprite(TrdmSignAssets.STATION_LOGO) == null ? "missing" : "loaded"));
+        System.out.println("arrow: "
+                + (TrdmSignAssets.tintedSprite(TrdmSignAssets.ARROW, 0xFFFFFF, false) == null
+                ? "missing" : "loaded"));
+
+        // sign/arrow.png 原图是右箭头，箭头朝左时要镜像（和 TrdmHeaderTextures.getLineGuideSign 一致）
+        final TrdmSignAssets.Sprite arrowRightSprite = TrdmSignAssets.tintedSprite(
+                TrdmSignAssets.ARROW, 0xFFFFFF, false);
+        final TrdmSignAssets.Sprite arrowLeftSprite = TrdmSignAssets.tintedSprite(
+                TrdmSignAssets.ARROW, 0xFFFFFF, true);
+        write(outDir, "line_sign_lines_1", 0, badges("8号线|Line 8", 0x8B1A8B), false,
+                arrowLeftSprite, arrowRightSprite);
+        write(outDir, "line_sign_metro_right", 1, List.of(), true, arrowLeftSprite, arrowRightSprite);
+        write(outDir, "line_sign_metro_left", 1, List.of(), false, arrowLeftSprite, arrowRightSprite);
+        // 两条线路：整行居中 + 明显间隔
+        write(outDir, "line_sign_lines_2", 0,
+                badges("5号线|Line 5", 0xF07F13, "6号线|Line 6", 0x8B1A8B), false,
+                arrowLeftSprite, arrowRightSprite);
+        write(outDir, "line_sign_lines_4", 0,
+                badges("1号线|Line 1", 0xD4001C, "2号线|Line 2", 0x0075C2,
+                        "8号线|Line 8", 0x8B1A8B, "津静线|JINJING Line", 0xE4007F), false,
+                arrowLeftSprite, arrowRightSprite);
+        write(outDir, "line_sign_lines_many", 0,
+                badges("1号线|Line 1", 0xD4001C, "2号线|Line 2", 0x0075C2, "3号线|Line 3", 0x1B86B8,
+                        "5号线|Line 5", 0xE4007F, "6号线|Line 6", 0x8E2A9C, "8号线|Line 8", 0x8B1A8B,
+                        "9号线|Line 9", 0x2E9E4F, "10号线|Line 10", 0xE0B015,
+                        "津静线|JINJING Line", 0xE4007F), true, arrowLeftSprite, arrowRightSprite);
+        write(outDir, "line_sign_lines_empty", 0, List.of(), false, arrowLeftSprite, arrowRightSprite);
+    }
+
+    private static List<TrdmHeaderTextures.Badge> badges(Object... pairs) {
+        final List<TrdmHeaderTextures.Badge> result = new ArrayList<>();
+        for (int index = 0; index + 1 < pairs.length; index += 2) {
+            final String name = (String) pairs[index];
+            final int color = (Integer) pairs[index + 1];
+            final String[] parts = name.split("\\|", 2);
+            result.add(new TrdmHeaderTextures.Badge(color, parts[0], parts.length > 1 ? parts[1] : ""));
+        }
+        return result;
+    }
+
+    private static void write(Path outDir, String name, int mode, List<TrdmHeaderTextures.Badge> badges,
+                              boolean arrowRight, TrdmSignAssets.Sprite arrowLeftSprite,
+                              TrdmSignAssets.Sprite arrowRightSprite) throws Exception {
+        final TrdmHeaderTextures.TextureSize size = TrdmHeaderTextures.bigSignTextureSize(ASPECT);
+        final TrdmSignAssets.Sprite logo = TrdmSignAssets.sprite(TrdmSignAssets.STATION_LOGO);
+        final TrdmSignAssets.Sprite arrow = arrowRight ? arrowRightSprite : arrowLeftSprite;
+        // 正面版面
+        final BufferedImage image = TrdmLineGuideSignPanel.render(size.width(), size.height(), mode, badges,
+                arrowRight, false, logo, arrow, "地铁", "Metro");
+        // 背面：arrowRight 取反（箭头镜像到另一侧），文字不镜像 —— 和渲染器里一致
+        final TrdmSignAssets.Sprite backArrow = arrowRight ? arrowLeftSprite : arrowRightSprite;
+        final BufferedImage back = TrdmLineGuideSignPanel.render(size.width(), size.height(), mode, badges,
+                !arrowRight, false, logo, backArrow, "地铁", "Metro");
+        ImageIO.write(back, "PNG", outDir.resolve(name + "_back.png").toFile());
+        final Path target = outDir.resolve(name + ".png");
+        ImageIO.write(image, "PNG", target.toFile());
+        System.out.println("wrote " + target.toAbsolutePath() + "  " + size.width() + "x" + size.height());
+    }
+}

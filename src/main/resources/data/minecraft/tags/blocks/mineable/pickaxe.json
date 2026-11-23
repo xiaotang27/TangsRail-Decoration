@@ -9,6 +9,9 @@
     "trdm:ceiling_slab",
     "trdm:marble_floor_1_plate",
     "trdm:marble_floor_2_plate",
-    "trdm:ceiling_plate"
+    "trdm:ceiling_plate",
+    "trdm:line_guide_sign",
+    "trdm:line_guide_sign_pole",
+    "trdm:pis_2"
   ]
 }

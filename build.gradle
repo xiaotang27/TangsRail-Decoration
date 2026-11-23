@@ -271,6 +271,14 @@ tasks.register('previewHeaderPanel', JavaExec) {
 }
 
 // 一次性工具：离线预览 PIS 屏幕（16:9，JCM 那套贴图），输出到 build/preview/。
+// 一次工具：不开游戏直接烘焙「站外线路导向牌」的版面预览图到 build/preview/（核对箭头/标志/线路标签排版）。
+tasks.register('previewLineGuideSign', JavaExec) {
+    group = 'trdm'
+    description = 'Bakes line guide sign panel previews into build/preview/'
+    classpath = sourceSets.main.runtimeClasspath
+    mainClass = 'top.xiaotang27.trdm.tools.LineGuideSignPreview'
+}
+
 tasks.register('previewPis', JavaExec) {
     group = 'trdm'
     description = 'Renders a preview PNG of the PIS screen (16:9, JCM art)'

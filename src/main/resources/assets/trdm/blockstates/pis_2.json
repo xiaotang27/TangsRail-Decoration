@@ -1,0 +1,8 @@
+{
+  "variants": {
+    "facing=south": { "model": "trdm:block/rv_pids_sil_1", "y": 0 },
+    "facing=east": { "model": "trdm:block/rv_pids_sil_1", "y": 90 },
+    "facing=north": { "model": "trdm:block/rv_pids_sil_1", "y": 180 },
+    "facing=west": { "model": "trdm:block/rv_pids_sil_1", "y": 270 }
+  }
+}

@@ -34,6 +34,8 @@ import top.xiaotang27.trdm.render.RenderTrdmWallLight;
 import top.xiaotang27.trdm.render.RenderTrdmBigStationSign;
 import top.xiaotang27.trdm.render.RenderTrdmHungBigSign;
 import top.xiaotang27.trdm.render.RenderTrdmPis;
+import top.xiaotang27.trdm.render.RenderTrdmPis2;
+import top.xiaotang27.trdm.render.RenderTrdmLineGuideSign;
 import top.xiaotang27.trdm.render.RenderTrdmStationSign;
 
 /**
@@ -138,6 +140,13 @@ public class TrdmClient implements ClientModInitializer {
 
         // PIS 乘客信息屏：16:9，实时到站数据 + 连续滚动的跑马灯
         BlockEntityRendererRegistry.register(Trdm.PIS_BE, context -> new RenderTrdmPis<>());
+
+        // 站外线路导向牌：模型 + 灯箱版面（箭头 / 地铁标志 / 线路标签）
+        BlockEntityRendererRegistry.register(Trdm.LINE_GUIDE_SIGN_BE,
+                context -> new RenderTrdmLineGuideSign<>());
+
+        // 乘客咨询显示屏（样式 2）：复用 PIS 的版面管线，模型换成背靠背双面
+        BlockEntityRendererRegistry.register(Trdm.PIS_2_BE, context -> new RenderTrdmPis2<>());
 
         BlockRenderLayerMap.INSTANCE.putBlock(Trdm.PSD_DOOR_1, RenderType.cutout());
         BlockRenderLayerMap.INSTANCE.putBlock(Trdm.PSD_GLASS_1, RenderType.cutout());

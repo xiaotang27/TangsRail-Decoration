@@ -34,6 +34,18 @@ public final class TrdmSignAssets {
     public static final String TRANSFER_LABEL = "transfer_label";
     public static final String COLOR_LINE = "colorline";
     public static final String ROUTE_LINE_ARROW = "routeline_arrow";
+    /**
+     * 门楣 / 站外线路导向牌用的那只箭头（{@code sign/arrow.png}，黑色剪影）。
+     * 原图是黑的，画在白底门楣上是黑箭头、画在黑底灯箱上要先用
+     * {@link #tintedSprite(String, int, boolean)} 着白 —— 所以这里只登记名字，不登记颜色。
+     */
+    public static final String ARROW = "arrow";
+    /**
+     * <b>MTR 原版</b>的箭头（{@code mtr:textures/block/sign/arrow.png}，64×64 近似正方、白色、朝左）。
+     * 站外线路导向牌用它而不是 {@link #ARROW}：那张原图是 574×339 的宽扁剪影，
+     * 画出来比地铁标志宽出一大截，和编号块排在一起轻重不匀；MTR 这只画成正方形才和标志、编号块一个量级。
+     */
+    public static final String MTR_ARROW = "mtr_arrow";
     /** 大站名牌左边那个地铁标志。 */
     public static final String STATION_LOGO = "station";
     /** 无障碍电梯牌左侧线路标签后面那个图标（用户自己放进来的图，缺了就不画）。 */
@@ -154,7 +166,7 @@ public final class TrdmSignAssets {
      */
     public static synchronized void primeAll() {
         for (final String name : new String[]{STATION_CIRCLE, CURRENT_STATION, TRANSFER_2, TRANSFER_3, HEAD_TAIL,
-                TRANSFER_LABEL, COLOR_LINE, ROUTE_LINE_ARROW, STATION_LOGO, ACCESSIBLE_ELEVATOR,
+                TRANSFER_LABEL, COLOR_LINE, ROUTE_LINE_ARROW, STATION_LOGO, ACCESSIBLE_ELEVATOR, ARROW, MTR_ARROW,
                 BMT_ARROW, BMT_LINEHEAD, BMT_HEAD_STATION, BMT_THIS_STATION, BMT_NEXT_STATION, BMT_PASS_STATION,
                 BMT_TRANSFER_STATION, BMT_LEGEND, TRT_BMT_THIS_STATION, TRT_BMT_NEXT_STATION}) {
             loadSprite(name);
@@ -411,7 +423,7 @@ public final class TrdmSignAssets {
     public static synchronized void primeFromDirectory(Path directory) {
         final String[] names = {
                 STATION_CIRCLE, CURRENT_STATION, TRANSFER_2, TRANSFER_3, HEAD_TAIL,
-                TRANSFER_LABEL, COLOR_LINE, ROUTE_LINE_ARROW, STATION_LOGO, ACCESSIBLE_ELEVATOR,
+                TRANSFER_LABEL, COLOR_LINE, ROUTE_LINE_ARROW, STATION_LOGO, ACCESSIBLE_ELEVATOR, ARROW, MTR_ARROW,
                 BMT_ARROW, BMT_LINEHEAD, BMT_HEAD_STATION, BMT_THIS_STATION, BMT_NEXT_STATION, BMT_PASS_STATION,
                 BMT_TRANSFER_STATION, BMT_LEGEND, TRT_BMT_THIS_STATION, TRT_BMT_NEXT_STATION
         };

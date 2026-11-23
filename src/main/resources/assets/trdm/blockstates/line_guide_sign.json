@@ -1,0 +1,8 @@
+{
+  "variants": {
+    "facing=north": { "model": "trdm:block/line_guide_sign", "y": 270 },
+    "facing=east": { "model": "trdm:block/line_guide_sign", "y": 0 },
+    "facing=south": { "model": "trdm:block/line_guide_sign", "y": 90 },
+    "facing=west": { "model": "trdm:block/line_guide_sign", "y": 180 }
+  }
+}

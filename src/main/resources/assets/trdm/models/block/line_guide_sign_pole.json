@@ -1,0 +1,22 @@
+{
+	"credit": "TRDM",
+	"textures": {
+		"1": "trdm:block/model_black",
+		"particle": "trdm:block/model_black"
+	},
+	"elements": [
+		{
+			"name": "Pole",
+			"from": [7.2, 0, 7.2],
+			"to": [8.8, 16, 8.8],
+			"faces": {
+				"north": {"uv": [0, 0, 16, 16], "texture": "#1"},
+				"east": {"uv": [0, 0, 16, 16], "texture": "#1"},
+				"south": {"uv": [0, 0, 16, 16], "texture": "#1"},
+				"west": {"uv": [0, 0, 16, 16], "texture": "#1"},
+				"up": {"uv": [0, 0, 16, 16], "texture": "#1", "cullface": "up"},
+				"down": {"uv": [0, 0, 16, 16], "texture": "#1", "cullface": "down"}
+			}
+		}
+	]
+}

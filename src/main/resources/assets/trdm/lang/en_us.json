@@ -675,5 +675,20 @@
   "block.trdm.ceiling_slab": "Ceiling Slab",
   "block.trdm.marble_floor_1_plate": "Marble Floor Plate (Style 1)",
   "block.trdm.marble_floor_2_plate": "Marble Floor Plate (Style 2)",
-  "block.trdm.ceiling_plate": "Ceiling Plate"
+  "block.trdm.ceiling_plate": "Ceiling Plate",
+  "block.trdm.line_guide_sign": "Exterior Line Guide Sign",
+  "block.trdm.line_guide_sign_pole": "Exterior Line Guide Sign Pole",
+  "block.trdm.pis_2": "Passenger Information Display (Style 2)",
+  "gui.trdm.line_sign.content": "Content",
+  "gui.trdm.line_sign.mode_lines": "Line guide",
+  "gui.trdm.line_sign.mode_metro": "Metro",
+  "gui.trdm.line_sign.arrow": "Arrow direction",
+  "gui.trdm.line_sign.arrow_left": "Left",
+  "gui.trdm.line_sign.arrow_right": "Right",
+  "gui.trdm.line_sign.lines": "Line tags",
+  "gui.trdm.line_sign.lines_hint": "Tick the lines to draw, multiple allowed",
+  "gui.trdm.line_sign.empty": "No lines in the network",
+  "gui.trdm.line_sign.preview_note": "With no line ticked only the arrow and metro logo are drawn",
+  "gui.trdm.line_sign.metro_cjk": "地铁",
+  "gui.trdm.line_sign.metro_en": "Metro"
 }

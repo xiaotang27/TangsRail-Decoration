@@ -13,6 +13,7 @@ import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.HorizontalDirectionalBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import top.xiaotang27.trdm.block.BlockTrdmBigStationSign;
+import top.xiaotang27.trdm.block.BlockTrdmLineGuideSign;
 import top.xiaotang27.trdm.block.BlockTrdmPSDTop;
 import top.xiaotang27.trdm.block.BlockTrdmPis;
 import top.xiaotang27.trdm.block.PsdLightHolder;
@@ -20,6 +21,7 @@ import top.xiaotang27.trdm.block.PsdLightKind;
 import top.xiaotang27.trdm.block.SignRuns;
 import top.xiaotang27.trdm.control.PsdStyles;
 import top.xiaotang27.trdm.net.TrdmControlNetwork;
+import top.xiaotang27.trdm.render.TrdmHeaderTextures;
 
 import java.util.List;
 
@@ -74,6 +76,45 @@ public final class TrdmControlClient {
     /** PIS 屏幕：刷子右键打开设置界面。 */
     public static void openPisSettings(BlockPos targetPos) {
         Minecraft.getInstance().setScreen(new PisSettingsScreen(targetPos));
+    }
+
+    /** 站外线路导向牌：刷子右键打开设置界面（内容模式 / 箭头方向 / 逐条勾线路）。 */
+    public static void openLineGuideSign(BlockPos pos) {
+        final Level level = Minecraft.getInstance().level;
+        if (level == null
+                || !(level.getBlockEntity(pos) instanceof BlockTrdmLineGuideSign.TileEntityTrdmLineGuideSign sign)) {
+            return;
+        }
+        Minecraft.getInstance().setScreen(
+                new LineGuideSignScreen(pos, sign.getMode(), sign.isArrowRight(), sign.getLines()));
+    }
+
+    /**
+     * 站外线路导向牌：把整份内容发回服务端。
+     * <p>
+     * 本地先改一遍：不等服务端回包，界面里勾完牌子当帧就变（服务端随后会同步同样的值）。
+     */
+    public static void sendLineGuideSign(BlockPos pos, int mode, boolean arrowRight,
+                                         List<TrdmHeaderTextures.Badge> lines) {
+        final List<TrdmHeaderTextures.Badge> snapshot = lines == null
+                ? List.of() : new java.util.ArrayList<>(lines);
+        if (Minecraft.getInstance().level != null
+                && Minecraft.getInstance().level.getBlockEntity(pos)
+                instanceof BlockTrdmLineGuideSign.TileEntityTrdmLineGuideSign sign) {
+            sign.setContent(mode, arrowRight, snapshot);
+        }
+        final FriendlyByteBuf buf = PacketByteBufs.create();
+        buf.writeBlockPos(pos);
+        buf.writeVarInt(mode);
+        buf.writeBoolean(arrowRight);
+        buf.writeVarInt(snapshot.size());
+        for (final TrdmHeaderTextures.Badge badge : snapshot) {
+            // 长度上限要和 TrdmControlNetwork 的 readUtf 对上，超长会被那边截断
+            buf.writeInt(badge.color());
+            buf.writeUtf(badge.chineseName() == null ? "" : badge.chineseName(), 32);
+            buf.writeUtf(badge.englishName() == null ? "" : badge.englishName(), 64);
+        }
+        ClientPlayNetworking.send(TrdmControlNetwork.LINE_GUIDE_SIGN, buf);
     }
 
     /** PIS 屏幕：把整份设置发回服务端（同时本地先改，界面里立刻能看到）。 */

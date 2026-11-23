@@ -16,6 +16,7 @@ import top.xiaotang27.trdm.block.BlockTrdmPSDControl;
 import top.xiaotang27.trdm.block.BlockTrdmBigStationSign;
 import top.xiaotang27.trdm.block.BlockTrdmPSDTop;
 import top.xiaotang27.trdm.block.BlockTrdmPis;
+import top.xiaotang27.trdm.block.BlockTrdmLineGuideSign;
 import top.xiaotang27.trdm.block.BlockTrdmStationSign;
 import top.xiaotang27.trdm.block.PsdLightColors;
 import top.xiaotang27.trdm.block.PsdLightHolder;
@@ -52,6 +53,14 @@ public final class TrdmControlNetwork {
 
     /** C2S：BlockPos（PIS 屏幕）+ 跑马文字 + 广告开关 + 广告覆盖项。 */
     public static final ResourceLocation PIS_SETTINGS = Trdm.id("pis_settings");
+
+    /**
+     * C2S：BlockPos（导向牌位置）+ 内容模式 + 箭头方向 + 线路标签列表，整份覆盖。
+     * <p>
+     * 载荷格式见 PLAN §5.1：{@code writeBlockPos} / {@code writeVarInt(mode)} / {@code writeBoolean} /
+     * {@code writeVarInt(count)} / 每项 {@code writeInt(color) + writeUtf(cjk,32) + writeUtf(en,64)}。
+     */
+    public static final ResourceLocation LINE_GUIDE_SIGN = Trdm.id("line_guide_sign");
 
     /**
      * C2S：BlockPos（端门任意一格）+ 开度档位（0 = 全关，{@code BlockTrdmPSDEndGate.OPEN_STEPS} = 全开）。
@@ -130,6 +139,48 @@ public final class TrdmControlNetwork {
             }
             server.execute(() -> handlePisSettings(player, pos, ticker, adsEnabled, order, enabled, times));
         });
+        ServerPlayNetworking.registerGlobalReceiver(LINE_GUIDE_SIGN, (server, player, handler, buf, responseSender) -> {
+            final BlockPos pos = buf.readBlockPos();
+            final int mode = buf.readVarInt();
+            final boolean arrowRight = buf.readBoolean();
+            final int count = buf.readVarInt();
+            final List<top.xiaotang27.trdm.render.TrdmHeaderTextures.Badge> lines = new java.util.ArrayList<>();
+            for (int index = 0; index < count; index++) {
+                final int color = buf.readInt();
+                final String cjk = buf.readUtf(32);
+                final String en = buf.readUtf(64);
+                lines.add(new top.xiaotang27.trdm.render.TrdmHeaderTextures.Badge(color, cjk, en));
+            }
+            server.execute(() -> handleLineGuideSign(player, pos, mode, arrowRight, lines));
+        });
+    }
+
+    /**
+     * 站外线路导向牌：整份内容写回牌子自己的方块实体。
+     * <p>
+     * 和 PIS 一样只校验「在附近 + 手里是刷子 + 那格真是导向牌」，不做任何内容合法性判断
+     * （线路标签只是颜色 + 中英文文字，乱填也只是画得难看）。
+     */
+    private static void handleLineGuideSign(ServerPlayer player, BlockPos pos, int mode, boolean arrowRight,
+                                            List<top.xiaotang27.trdm.render.TrdmHeaderTextures.Badge> lines) {
+        if (player.distanceToSqr(Vec3.atCenterOf(pos)) > MAX_SELECT_DISTANCE_SQR) {
+            return;
+        }
+        if (!BlockTrdmPSDControl.isHoldingBrush(player)) {
+            return;
+        }
+        if (!(player.level() instanceof ServerLevel serverLevel)) {
+            return;
+        }
+        if (!(serverLevel.getBlockEntity(pos)
+                instanceof BlockTrdmLineGuideSign.TileEntityTrdmLineGuideSign sign)) {
+            return;
+        }
+        sign.setContent(mode, arrowRight, lines);
+        if (DEBUG) {
+            Trdm.LOGGER.info("[line guide sign] pos={} mode={} arrowRight={} lines={}", pos, mode, arrowRight,
+                    lines.size());
+        }
     }
 
     /** PIS 屏幕设置：跑马文字 + 广告开关 + 广告覆盖项，写进屏幕自己的方块实体。 */
