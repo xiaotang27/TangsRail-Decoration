@@ -11,7 +11,9 @@ import top.xiaotang27.trdm.render.TrdmHeaderTextures;
 
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 /**
  * 站外线路导向牌的设置界面（刷子右键打开）：内容模式、箭头方向、逐条勾选线路。
@@ -77,9 +79,11 @@ public class LineGuideSignScreen extends TrdmScreenBase {
                 if (badge == null) {
                     continue;
                 }
-                this.selectedLines.add(new TrdmHeaderTextures.Badge(badge.color(),
-                        badge.chineseName() == null ? "" : badge.chineseName(),
-                        badge.englishName() == null ? "" : badge.englishName()));
+                // 旧存档可能带着「||」注释：重新拆一遍名字去掉注释，勾选判等才和列表一致
+                final String[] parts = TrdmBigSignContent.splitRouteName(
+                        (badge.chineseName() == null ? "" : badge.chineseName()) + "|"
+                                + (badge.englishName() == null ? "" : badge.englishName()));
+                this.selectedLines.add(new TrdmHeaderTextures.Badge(badge.color(), parts[0], parts[1]));
             }
         }
     }
@@ -87,7 +91,15 @@ public class LineGuideSignScreen extends TrdmScreenBase {
     @Override
     protected void onInit() {
         routes.clear();
-        routes.addAll(ClientData.ROUTES);
+        // 中文名 + 英文名 + 颜色完全相同的线路（忽略「||」注释）合并成一条勾选：
+        // 「6号线|Line 6||1」和「6号线|Line 6||2」在列表里只出现一次，牌面上也只写一个徽章
+        final Set<String> seen = new HashSet<>();
+        for (final Route route : ClientData.ROUTES) {
+            final TrdmHeaderTextures.Badge badge = badgeOf(route);
+            if (seen.add(badge.color() + "|" + badge.chineseName() + "|" + badge.englishName())) {
+                routes.add(route);
+            }
+        }
         // 按线路名排序：界面每次打开顺序都一样，找线路不用重新扫一遍
         routes.sort(Comparator.comparing((Route route) -> route.name == null ? "" : route.name,
                 String.CASE_INSENSITIVE_ORDER));

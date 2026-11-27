@@ -29,14 +29,14 @@ import top.xiaotang27.trdm.Trdm;
 /**
  * 乘客咨询显示屏（样式 2）：和 PIS 一样是动态版面屏，但换成另一套外壳模型。
  * <p>
- * 和 {@link BlockTrdmPis} 的区别只有两点，其余全部复用：
- * <ul>
- *   <li><b>只占一格</b>：不再自动放配对格，拆的时候也不用管邻居；</li>
- *   <li>方块实体直接继承 {@link BlockTrdmPis.TileEntityTrdmPis}：站台选择、跑马灯、广告设置
- *       全在父类里，{@code TrdmControlNetwork} / {@code TrdmControlClient} 里现成的
- *       {@code instanceof BlockTrdmPis.TileEntityTrdmPis} 判断自动覆盖这个新类型。</li>
- * </ul>
- * 模型和版面由 {@code RenderTrdmPis2} 画（和 JCM 一样是单面一块画面）。
+ * 模型 {@code rv_pids_sil_1.json} 是<b>两格宽的双面灯箱</b>（约 2.1 格宽、1.3 格深），
+ * 所以和样式 1 一样<b>沿「观众右手」方向占两格</b>：放一格自动补上右边那格，拆一格两格一起拆。
+ * 方块实体直接继承 {@link BlockTrdmPis.TileEntityTrdmPis}：站台选择、跑马灯、广告设置全在父类里，
+ * {@code TrdmControlNetwork} / {@code TrdmControlClient} 里现成的
+ * {@code instanceof BlockTrdmPis.TileEntityTrdmPis} 判断自动覆盖这个新类型。
+ * <p>
+ * 外壳和屏幕画面都由 {@code RenderTrdmPis2} 画：屏幕的位置和大小取自模型里 {@code screen} 元素，
+ * 画面按 16:9 铺在这个面上，正面 / 背面各一块。
  */
 public class BlockTrdmPis2 extends BaseEntityBlock {
 
@@ -57,59 +57,51 @@ public class BlockTrdmPis2 extends BaseEntityBlock {
         return defaultBlockState().setValue(FACING, context.getHorizontalDirection().getOpposite());
     }
 
-    /** 配对格在本方块的哪一侧：观众背后的那一格（朝向相同，模型本身跨两格）。 */
-    public static Direction backOf(Direction facing) {
-        return facing.getOpposite();
+    /**
+     * 外壳交给<b>方块实体渲染器</b>（{@code RenderTrdmPis2} 用 {@code TrdmModel.emitModel} 画）：
+     * 模型是 Blockbench 通用格式导出（欧拉角 rotation、坐标超出 [-16,32]、零厚度面板），
+     * 而且整块牌子跨两格、要按 {@code facing} 换轴，走原版模型渲染器没法处理。
+     */
+    @Override
+    public RenderShape getRenderShape(BlockState state) {
+        return RenderShape.INVISIBLE;
     }
 
     /**
-     * 模型 {@code rv_pids_sil_1.json} 的 z 从 −7 一直跨到 32 像素 = <b>两格深</b>
-     * （前半组的屏幕面板在 z=10，后半组在 z=32），所以放一格要补上背后那格，
-     * 两格的朝向相同 —— 模型由前面那一格一次画完。
+     * 碰撞箱：整块牌子约 1.3 格深（比一格略宽，超出方块的部分不编码进碰撞箱）、机身到 12 像素高。
+     * 两格沿横轴拼起来就是一条两格宽的碰撞箱。
      */
     @Override
-    public void setPlacedBy(Level world, BlockPos pos, BlockState state, @Nullable LivingEntity placer,
-                            ItemStack stack) {
+    public VoxelShape getShape(BlockState state, BlockGetter world, BlockPos pos, CollisionContext context) {
+        return Block.box(0, 0, 0, 16, 12, 16);
+    }
+
+    /** 放下一格就顺手把拼成两格宽的另一格放上去（屏幕要占两格）。 */
+    @Override
+    public void setPlacedBy(Level world, BlockPos pos, BlockState state, @Nullable LivingEntity placer, ItemStack stack) {
         super.setPlacedBy(world, pos, state, placer, stack);
         if (world.isClientSide) {
             return;
         }
-        final BlockPos partner = pos.relative(backOf(IBlock.getStatePropertySafe(state, FACING)));
+        final BlockPos partner = pos.relative(BlockTrdmPis.rightOf(IBlock.getStatePropertySafe(state, FACING)));
         if (world.getBlockState(partner).canBeReplaced()) {
             world.setBlock(partner, state, Block.UPDATE_ALL);
         }
     }
 
-    /** 拆一格就把背后那格一起拆掉（只掉一份）。 */
+    /** 拆一格就把配对的另一格一起拆掉（只掉一份）。 */
     @Override
     public void playerWillDestroy(Level world, BlockPos pos, BlockState state, Player player) {
         if (!world.isClientSide) {
-            final BlockPos partner = pos.relative(backOf(IBlock.getStatePropertySafe(state, FACING)));
-            if (world.getBlockState(partner).getBlock() instanceof BlockTrdmPis2) {
-                world.removeBlock(partner, false);
+            final Direction right = BlockTrdmPis.rightOf(IBlock.getStatePropertySafe(state, FACING));
+            for (final Direction direction : new Direction[]{right, right.getOpposite()}) {
+                final BlockPos partner = pos.relative(direction);
+                if (world.getBlockState(partner).getBlock() instanceof BlockTrdmPis2) {
+                    world.removeBlock(partner, false);
+                }
             }
         }
         super.playerWillDestroy(world, pos, state, player);
-    }
-
-    /**
-     * 外壳交给**原版模型渲染器**（和 JCM 的 {@code RVPIDSSIL1Block} 一样）：
-     * 这里返回 {@code MODEL}，外壳朝向由方块状态 {@code facing → y} 决定，
-     * 方块实体渲染器只负责把动态画面铺到正面 —— 和 JCM 的
-     * {@code RVPIDSSILRenderer.renderPIDS} 分工完全相同。
-     */
-    @Override
-    public RenderShape getRenderShape(BlockState state) {
-        return RenderShape.MODEL;
-    }
-
-    /**
-     * 碰撞箱：整格宽、9 像素高（模型 Main 那一块 + 斜翼的下沿）。
-     * JCM 的样式 2 用的是 {@code (0, -2, 0, 16, 9, 16)}，负 Y 的碰撞箱在这里不合法，所以从 0 起算。
-     */
-    @Override
-    public VoxelShape getShape(BlockState state, BlockGetter world, BlockPos pos, CollisionContext context) {
-        return IBlock.getVoxelShapeByDirection(0, 0, 0, 16, 9, 16, IBlock.getStatePropertySafe(state, FACING));
     }
 
     @Override
@@ -125,10 +117,11 @@ public class BlockTrdmPis2 extends BaseEntityBlock {
     @Override
     public InteractionResult use(BlockState state, Level world, BlockPos pos, Player player, InteractionHand hand,
                                  BlockHitResult hitResult) {
-        // 刷子右键 → 复用 PIS 的设置界面（这块屏只有一格，直接就是被点中的那格）
+        // 刷子右键 → 复用 PIS 的设置界面；整块屏由两格里的左边那格负责渲染，设置也写到那一格
         if (BlockTrdmPSDControl.isHoldingBrush(player)) {
-            if (world.isClientSide && world.getBlockEntity(pos) instanceof TileEntityTrdmPis2) {
-                top.xiaotang27.trdm.client.TrdmControlClient.openPisSettings(pos);
+            final BlockPos target = BlockTrdmPis.renderedPos(world, pos, IBlock.getStatePropertySafe(state, FACING));
+            if (world.isClientSide && world.getBlockEntity(target) instanceof TileEntityTrdmPis2) {
+                top.xiaotang27.trdm.client.TrdmControlClient.openPisSettings(target);
             }
             return InteractionResult.SUCCESS;
         }

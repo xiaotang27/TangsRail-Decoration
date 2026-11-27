@@ -64,10 +64,37 @@ public final class TrdmModel {
      *
      * @param rotated 模型里有没有写 {@code rotation}（没有时 angle/axis/origin 无意义）
      * @param axis    0 = X、1 = Y、2 = Z
+     * @param angleX  欧拉角格式（Blockbench 通用格式导出的 {@code rotation{x,y,z}}）的 X 分量；
+     *                单轴格式时三个欧拉角全 0，旋转走 angle/axis
+     * @param angleY  欧拉角 Y 分量
+     * @param angleZ  欧拉角 Z 分量
      */
     public record RotElement(String name, float x1, float y1, float z1, float x2, float y2, float z2,
-                             boolean rotated, float angle, int axis, float ox, float oy, float oz,
-                             Map<Direction, Face> faces) {
+                             boolean rotated, float angle, int axis, float angleX, float angleY, float angleZ,
+                             float ox, float oy, float oz, Map<Direction, Face> faces) {
+
+        /** 欧拉角格式：三个分量只要有一个非零就走 {@link #rotateEuler}。 */
+        public boolean euler() {
+            return angleX != 0F || angleY != 0F || angleZ != 0F;
+        }
+
+        /** 模型空间里绕 pivot 施加本元素的旋转（单轴或欧拉角）。 */
+        public Vec3 rotate(Vec3 point) {
+            if (!rotated) {
+                return point;
+            }
+            final Vec3 pivot = new Vec3(ox, oy, oz);
+            return rotateVector(point.subtract(pivot)).add(pivot);
+        }
+
+        /** 只旋转向量（法线用），不带 pivot 平移。 */
+        public Vec3 rotateVector(Vec3 vector) {
+            if (!rotated) {
+                return vector;
+            }
+            return euler() ? rotateEuler(vector, angleX, angleY, angleZ)
+                    : TrdmModel.rotate(vector, angle, axis);
+        }
     }
 
     private static final Map<ResourceLocation, List<Element>> CACHE = new HashMap<>();
@@ -146,14 +173,25 @@ public final class TrdmModel {
                     boolean rotated = false;
                     float angle = 0F;
                     int axis = 1;
+                    float angleX = 0F;
+                    float angleY = 0F;
+                    float angleZ = 0F;
                     float originX = 0F;
                     float originY = 0F;
                     float originZ = 0F;
                     if (element.has("rotation")) {
                         final JsonObject rotation = element.getAsJsonObject("rotation");
                         rotated = true;
-                        angle = rotation.has("angle") ? rotation.get("angle").getAsFloat() : 0F;
-                        axis = axisIndex(rotation.has("axis") ? rotation.get("axis").getAsString() : "y");
+                        if (rotation.has("angle")) {
+                            // 原版单轴格式：{angle, axis, origin}
+                            angle = rotation.get("angle").getAsFloat();
+                            axis = axisIndex(rotation.has("axis") ? rotation.get("axis").getAsString() : "y");
+                        } else {
+                            // Blockbench 通用格式（format_version 26.x）：{x, y, z, origin} 欧拉角
+                            angleX = rotation.has("x") ? rotation.get("x").getAsFloat() : 0F;
+                            angleY = rotation.has("y") ? rotation.get("y").getAsFloat() : 0F;
+                            angleZ = rotation.has("z") ? rotation.get("z").getAsFloat() : 0F;
+                        }
                         if (rotation.has("origin")) {
                             final float[] pivot = readVec(rotation.getAsJsonArray("origin"));
                             originX = pivot[0];
@@ -162,7 +200,8 @@ public final class TrdmModel {
                         }
                     }
                     elements.add(new RotElement(name, from[0], from[1], from[2], to[0], to[1], to[2],
-                            rotated, angle, axis, originX, originY, originZ, readFaces(element, textures)));
+                            rotated, angle, axis, angleX, angleY, angleZ,
+                            originX, originY, originZ, readFaces(element, textures)));
                 }
                 return elements;
             }
@@ -435,7 +474,6 @@ public final class TrdmModel {
             if (element.faces().isEmpty()) {
                 continue;
             }
-            final Vec3 pivot = new Vec3(element.ox(), element.oy(), element.oz());
             for (final Direction direction : Direction.values()) {
                 final Face face = element.faces().get(direction);
                 if (face == null || face.texture() == null) {
@@ -444,20 +482,19 @@ public final class TrdmModel {
                 final Vec3[] modelCorners = faceCorners(element, direction);
                 final Vec3[] corners = new Vec3[4];
                 for (int index = 0; index < 4; index++) {
-                    final Vec3 rotated = element.rotated()
-                            ? rotate(modelCorners[index].subtract(pivot), element.angle(), element.axis()).add(pivot)
-                            : modelCorners[index];
+                    final Vec3 rotated = element.rotate(modelCorners[index]);
                     corners[index] = mapPoint(rotated, origin, xAxis, yAxis, zAxis,
                             centerX, centerY, centerZ, scale);
                 }
-                final Vec3 normal = faceNormal(direction);
-                final Vec3 rotatedNormal = element.rotated()
-                        ? rotate(normal, element.angle(), element.axis())
-                        : normal;
+                final Vec3 rotatedNormal = element.rotateVector(faceNormal(direction));
+                // 外壳贴图是用 alpha=0（RGB 纯黑）的像素「裁」出板形的，必须用 cutout 层：
+                // MTR 的 getLight() 是 RenderType.beaconBeam，不裁透明像素、也不写深度，
+                // 那些裁边会被画成实心黑块（侧壳上的黑边），还会和别的面混在一起。
+                // 顶点 uv2 仍传满亮 0xF000F0，所以外壳依旧是自发光的灯箱效果。
                 final VertexConsumer vertexConsumer = consumers.computeIfAbsent(face.texture(),
                         texture -> buffers.getBuffer(RenderType.entityCutout(texture)));
                 emitRotatedQuad(pose, vertexConsumer, corners, face,
-                        mapDirection(rotatedNormal, xAxis, yAxis, zAxis), shadeOf(direction), light);
+                        mapDirection(rotatedNormal, xAxis, yAxis, zAxis), 1.0F, 0xF000F0);
             }
         }
     }
@@ -465,8 +502,10 @@ public final class TrdmModel {
     /**
      * 一个面在模型空间里的四个角，顺序是左上 / 右上 / 右下 / 左下 ——
      * 贴图的 {@code u1,v1} 就在左上，往右 u 增大、往下 v 增大（原版的 UV 约定）。
+     * <p>
+     * 公开给 {@code RenderTrdmPis2} 用：它按模型里 {@code screen} 元素的大面算动态画面四边形。
      */
-    private static Vec3[] faceCorners(RotElement element, Direction direction) {
+    public static Vec3[] faceCorners(RotElement element, Direction direction) {
         final double x1 = element.x1();
         final double y1 = element.y1();
         final double z1 = element.z1();
@@ -489,8 +528,8 @@ public final class TrdmModel {
         };
     }
 
-    /** 面在模型空间里的朝外法线。 */
-    private static Vec3 faceNormal(Direction direction) {
+    /** 面在模型空间里的朝外法线（公开给 {@code RenderTrdmPis2} 判断哪一面朝观众）。 */
+    public static Vec3 faceNormal(Direction direction) {
         return switch (direction) {
             case SOUTH -> new Vec3(0, 0, 1);
             case NORTH -> new Vec3(0, 0, -1);
@@ -534,6 +573,25 @@ public final class TrdmModel {
                     vector.y,
                     -vector.x * sin + vector.z * cos);
         };
+    }
+
+    /**
+     * Blockbench 通用格式的欧拉角旋转：先绕 X、再绕 Y、最后绕 Z（各自右手定则），
+     * 和 Blockbench 预览里 {@code rotation{x,y,z}} 的语义一致。
+     * 本项目的模型只出现「x=±180 配 z=±157.5/±180」这类组合，该顺序与导出预览吻合。
+     */
+    private static Vec3 rotateEuler(Vec3 vector, float angleX, float angleY, float angleZ) {
+        Vec3 result = vector;
+        if (angleX != 0F) {
+            result = rotate(result, angleX, 0);
+        }
+        if (angleY != 0F) {
+            result = rotate(result, angleY, 1);
+        }
+        if (angleZ != 0F) {
+            result = rotate(result, angleZ, 2);
+        }
+        return result;
     }
 
     /** 模型空间点 → 世界坐标（中心可指定，见 {@link #emitModel} 的说明）。 */

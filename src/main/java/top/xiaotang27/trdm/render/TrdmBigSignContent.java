@@ -98,9 +98,16 @@ public final class TrdmBigSignContent {
         return closestPlatformId == 0 ? null : ClientData.DATA_CACHE.platformIdToStation.get(closestPlatformId);
     }
 
-    /** 「3号线|Line 3」→「3号线」「Line 3」。 */
+    /**
+     * 「3号线|Line 3」→「3号线」「Line 3」。
+     * 「||」后面是注释（如「6号线|Line 6||1」），中英文与牌面都忽略：在第一个「||」处截断。
+     */
     public static String[] splitRouteName(String routeName) {
-        final String name = routeName == null ? "" : routeName.trim();
+        String name = routeName == null ? "" : routeName.trim();
+        final int comment = name.indexOf("||");
+        if (comment >= 0) {
+            name = name.substring(0, comment).trim();
+        }
         final String[] parts = name.split("\\|");
         if (parts.length == 1) {
             return new String[]{name, ""};
