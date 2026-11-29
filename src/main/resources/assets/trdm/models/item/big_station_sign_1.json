@@ -1,6 +1,6 @@
 {
   "parent": "minecraft:item/generated",
   "textures": {
-    "layer0": "minecraft:block/black_concrete"
+    "layer0": "trdm:item/big_station_sign_1"
   }
 }
