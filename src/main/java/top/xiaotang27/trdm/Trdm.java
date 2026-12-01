@@ -46,6 +46,7 @@ import top.xiaotang27.trdm.block.BlockTicketVendingMachine;
 import top.xiaotang27.trdm.block.BlockCustomerServiceTerminal;
 import top.xiaotang27.trdm.block.BlockTrdmTactilePaving;
 import top.xiaotang27.trdm.block.BlockTrdmTactilePavingStep;
+import top.xiaotang27.trdm.block.BlockTrdmIsolationBarrier;
 import top.xiaotang27.trdm.block.BlockTrdmMarbleFloor;
 import top.xiaotang27.trdm.block.BlockTrdmCeiling;
 import top.xiaotang27.trdm.block.BlockTrdmDecorativeSlab;
@@ -103,6 +104,8 @@ public class Trdm implements ModInitializer {
     public static final BlockTrdmTactilePaving TACTILE_PAVING = new BlockTrdmTactilePaving();
     /** 盲道台阶：半格高（8px）的盲道砖，连接逻辑与贴地盲道一致。 */
     public static final BlockTrdmTactilePavingStep TACTILE_PAVING_STEP = new BlockTrdmTactilePavingStep();
+    /** 隔离带：四邻自动拼成「杆 隔离带 - 中部 - 隔离带 杆」，拐角/丁字/十字自动出杆。 */
+    public static final BlockTrdmIsolationBarrier ISOLATION_BARRIER = new BlockTrdmIsolationBarrier();
     /** 屏蔽门端门：玻璃面板 + 上方不动门楣。 */
     public static final BlockTrdmPSDEndGate PSD_END_GATE = new BlockTrdmPSDEndGate();
     /** 纯技术方块：只为把端门门扇的 4 个模型烘进模型管理器，永远不会被放置、也没有物品。 */
@@ -148,6 +151,7 @@ public class Trdm implements ModInitializer {
     public static final Item PIS_POLE_ITEM = new BlockItem(PIS_POLE, new Item.Properties());
     public static final Item TACTILE_PAVING_ITEM = new BlockItem(TACTILE_PAVING, new Item.Properties());
     public static final Item TACTILE_PAVING_STEP_ITEM = new BlockItem(TACTILE_PAVING_STEP, new Item.Properties());
+    public static final Item ISOLATION_BARRIER_ITEM = new BlockItem(ISOLATION_BARRIER, new Item.Properties());
     public static final ItemTrdmPSD PSD_END_GATE_ITEM = new ItemTrdmPSD(ItemTrdmPSD.Kind.END_GATE);
     public static final Item PSD_EXTENSION_ITEM = new BlockItem(PSD_EXTENSION, new Item.Properties());
     /** 模型 1：墙上的荧光灯管。 */
@@ -213,6 +217,7 @@ public class Trdm implements ModInitializer {
         registerBlock("pis_2", PIS_2);
         registerBlock("tactile_paving", TACTILE_PAVING);
         registerBlock("tactile_paving_step", TACTILE_PAVING_STEP);
+        registerBlock("isolation_barrier", ISOLATION_BARRIER);
         registerBlock("psd_end_gate", PSD_END_GATE);
         registerBlock("psd_end_gate_models", PSD_END_GATE_MODELS);
         registerBlock("psd_extension", PSD_EXTENSION);
@@ -243,6 +248,7 @@ public class Trdm implements ModInitializer {
         registerItem("pis_2", PIS_2_ITEM);
         registerItem("tactile_paving", TACTILE_PAVING_ITEM);
         registerItem("tactile_paving_step", TACTILE_PAVING_STEP_ITEM);
+        registerItem("isolation_barrier", ISOLATION_BARRIER_ITEM);
         registerItem("psd_end_gate", PSD_END_GATE_ITEM);
         registerItem("psd_extension", PSD_EXTENSION_ITEM);
         registerItem("wall_light", WALL_LIGHT_ITEM);
@@ -322,6 +328,7 @@ public class Trdm implements ModInitializer {
                     entries.accept(new ItemStack(PIS_2_ITEM));
                     entries.accept(new ItemStack(TACTILE_PAVING_ITEM));
                     entries.accept(new ItemStack(TACTILE_PAVING_STEP_ITEM));
+                    entries.accept(new ItemStack(ISOLATION_BARRIER_ITEM));
                     entries.accept(new ItemStack(PSD_END_GATE_ITEM));
                     entries.accept(new ItemStack(PSD_EXTENSION_ITEM));
                     entries.accept(new ItemStack(WALL_LIGHT_ITEM));

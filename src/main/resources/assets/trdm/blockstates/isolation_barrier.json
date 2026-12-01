@@ -1,0 +1,20 @@
+{
+	"variants": {
+		"north=false,east=false,south=false,west=false": {"model": "trdm:block/isolation_barrier_pole"},
+		"north=true,east=false,south=false,west=false": {"model": "trdm:block/isolation_barrier_end"},
+		"north=false,east=true,south=false,west=false": {"model": "trdm:block/isolation_barrier_end", "y": 90},
+		"north=false,east=false,south=true,west=false": {"model": "trdm:block/isolation_barrier_end", "y": 180},
+		"north=false,east=false,south=false,west=true": {"model": "trdm:block/isolation_barrier_end", "y": 270},
+		"north=true,east=false,south=true,west=false": {"model": "trdm:block/isolation_barrier_mid"},
+		"north=false,east=true,south=false,west=true": {"model": "trdm:block/isolation_barrier_mid", "y": 90},
+		"north=true,east=true,south=false,west=false": {"model": "trdm:block/isolation_barrier_corner"},
+		"north=false,east=true,south=true,west=false": {"model": "trdm:block/isolation_barrier_corner", "y": 90},
+		"north=false,east=false,south=true,west=true": {"model": "trdm:block/isolation_barrier_corner", "y": 180},
+		"north=true,east=false,south=false,west=true": {"model": "trdm:block/isolation_barrier_corner", "y": 270},
+		"north=true,east=true,south=false,west=true": {"model": "trdm:block/isolation_barrier_tee"},
+		"north=true,east=true,south=true,west=false": {"model": "trdm:block/isolation_barrier_tee", "y": 90},
+		"north=false,east=true,south=true,west=true": {"model": "trdm:block/isolation_barrier_tee", "y": 180},
+		"north=true,east=false,south=true,west=true": {"model": "trdm:block/isolation_barrier_tee", "y": 270},
+		"north=true,east=true,south=true,west=true": {"model": "trdm:block/isolation_barrier_cross"}
+	}
+}
