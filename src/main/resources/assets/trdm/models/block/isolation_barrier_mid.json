@@ -1,11 +1,12 @@
 {
 	"credit": "Modeled by Xiaotang27 · 隔离带（trdm:isolation_barrier）",
-	"textures": {"2": "trdm:block/psd_button_red", "particle": "trdm:block/model_metal"},
+	"textures": {"0": "trdm:block/model_metal", "1": "trdm:block/model_black", "2": "trdm:block/psd_button_red", "particle": "trdm:block/model_metal"},
 	"elements": [
 		{
-			"from": [7.88073, 20.77307, -0.00917],
-			"to": [8.10485, 22.81278, 16.03539],
-			"rotation": {"angle": 0, "axis": "y", "origin": [8.27588, 21.78748, 6.07143]},
+			"name": "red",
+			"from": [7.94364, 17.77307, -0.00917],
+			"to": [8.02097, 19.81278, 16.03539],
+			"rotation": {"angle": 0, "axis": "y", "origin": [8.192, 18.78748, 6.07143]},
 			"faces": {
 				"north": {"uv": [0.13, 0, 0.9, 3.01], "texture": "#2"},
 				"east": {"uv": [0, 0, 0.73, 3.01], "texture": "#2"},

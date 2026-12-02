@@ -51,22 +51,22 @@ public class BlockTrdmIsolationBarrier extends Block {
 
     /** 八角底座（9 × 9 单位）的包围盒。 */
     private static final VoxelShape BASE = pxBox(3.5, 0.0, 3.5, 12.5, 1.02425, 12.5);
-    /** 八角杆：3 单位见方，从底座顶一直立到 24.5 单位（1.53 m）。 */
-    private static final VoxelShape SHAFT = pxBox(6.5, 0.5, 6.5, 9.5, 24.5, 9.5);
+    /** 八角杆：3 单位见方，从底座顶一直立到 20.98 单位（1.31 m）。 */
+    private static final VoxelShape SHAFT = pxBox(6.5, 0.5, 6.5, 9.5, 20.97706, 9.5);
 
-    /** 黑卡座：贴在杆四面、皮带高度的小方块（y 20.3–23.3）。 */
-    private static final VoxelShape CLAMP_N = pxBox(7.60813, 20.30668, 5.84404, 8.37746, 23.3211, 6.57143);
-    private static final VoxelShape CLAMP_S = pxBox(7.60813, 20.30668, 9.42857, 8.37746, 23.3211, 10.15596);
-    private static final VoxelShape CLAMP_E = pxBox(9.42857, 20.30668, 7.60813, 10.15596, 23.3211, 8.37746);
-    private static final VoxelShape CLAMP_W = pxBox(5.84404, 20.30668, 7.60813, 6.57143, 23.3211, 8.37746);
+    /** 黑卡座：贴在杆四面、皮带高度的小方块（y 17.3–20.3）。 */
+    private static final VoxelShape CLAMP_N = pxBox(7.60813, 17.30668, 5.84404, 8.37746, 20.3211, 6.57143);
+    private static final VoxelShape CLAMP_S = pxBox(7.60813, 17.30668, 9.42857, 8.37746, 20.3211, 10.15596);
+    private static final VoxelShape CLAMP_E = pxBox(9.42857, 17.30668, 7.60813, 10.15596, 20.3211, 8.37746);
+    private static final VoxelShape CLAMP_W = pxBox(5.84404, 17.30668, 7.60813, 6.57143, 20.3211, 8.37746);
 
-    /** 红色皮带：端头 / 交汇格是半格（杆心到格边），中部是整格。 */
-    private static final VoxelShape BELT_N = pxBox(7.88073, 20.77307, 0.0, 8.10485, 22.81278, 5.84404);
-    private static final VoxelShape BELT_S = pxBox(7.88073, 20.77307, 10.15596, 8.10485, 22.81278, 16.0);
-    private static final VoxelShape BELT_E = pxBox(10.15596, 20.77307, 7.88073, 16.0, 22.81278, 8.10485);
-    private static final VoxelShape BELT_W = pxBox(0.0, 20.77307, 7.88073, 5.84404, 22.81278, 8.10485);
-    private static final VoxelShape BELT_NS = pxBox(7.88073, 20.77307, 0.0, 8.10485, 22.81278, 16.0);
-    private static final VoxelShape BELT_EW = pxBox(0.0, 20.77307, 7.88073, 16.0, 22.81278, 8.10485);
+    /** 红色皮带：端头 / 交汇格是半格（杆心到格边），中部是整格；y 17.77–19.81 = 1.11–1.24 m。 */
+    private static final VoxelShape BELT_N = pxBox(7.94364, 17.77307, 0.0, 8.02097, 19.81278, 5.84404);
+    private static final VoxelShape BELT_S = pxBox(7.97903, 17.77307, 10.15596, 8.05636, 19.81278, 16.0);
+    private static final VoxelShape BELT_E = pxBox(10.15596, 17.77307, 7.94364, 16.0, 19.81278, 8.02097);
+    private static final VoxelShape BELT_W = pxBox(0.0, 17.77307, 7.97903, 5.84404, 19.81278, 8.05636);
+    private static final VoxelShape BELT_NS = pxBox(7.94364, 17.77307, 0.0, 8.02097, 19.81278, 16.0);
+    private static final VoxelShape BELT_EW = pxBox(0.0, 17.77307, 7.94364, 16.0, 19.81278, 8.02097);
 
     /** 16 种连接状态各自的碰撞箱，按 n=1 / e=2 / s=4 / w=8 编号。 */
     private static final VoxelShape[] SHAPES = new VoxelShape[16];
