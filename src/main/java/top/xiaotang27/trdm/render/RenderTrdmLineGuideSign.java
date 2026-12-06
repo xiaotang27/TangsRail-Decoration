@@ -32,6 +32,8 @@ import java.util.Set;
  * <p>
  * 背面同理：模型背面的三个面和正面镜像对称，但观众站在 -X 一侧，所以 u 走的是相反方向的
  * 三个节点（见下面的段表），贴出来的字两面看都是正的，而不是镜像。
+ * 也正因为背面是正着铺图的，两张版面必须是镜像关系：背面单独烘一张「左右镜像、元素不镜像」的图
+ * （箭头 / 内容换边、编号块顺序倒过来），否则两面观众看到的版面一样、箭头就指向相反的世界方向。
  * <p>
  * 版面是烘出来的静态图（改内容才换一张），所以这里每帧只做「取图 + 铺 6 个四边形」。
  */
@@ -105,7 +107,7 @@ public class RenderTrdmLineGuideSign<T extends BlockTrdmLineGuideSign.TileEntity
         TrdmModel.emitModel(pose, vertexConsumers, TrdmModel.loadRotated(TrdmModel.LINE_GUIDE_SIGN),
                 origin, normal, up, right.scale(-1), 8F, 8F, 0F, 1F / 16F, light, Set.of());
 
-        // ===== 灯箱版面：一张图，按展开长度切成三段，正面 / 背面各贴一遍 =====
+        // ===== 灯箱版面：正反各一张图，按展开长度切成三段，各自贴 3 个四边形 =====
         // 版面是「改了内容才换一张」的静态图，所以这里按内容做一层本地缓存：
         // 每帧都去 getLineGuideSign 会走一遍 primeAll + 精灵查表 + 两个 Component 取值，
         // 一块牌看着不多，一屋子牌就是实打实的每帧开销（实机反馈「放了这些牌子之后特别卡」）。
@@ -116,7 +118,8 @@ public class RenderTrdmLineGuideSign<T extends BlockTrdmLineGuideSign.TileEntity
         }
 
         final VertexConsumer plate = vertexConsumers.getBuffer(MoreRenderLayers.getLight(texture, false));
-        // 背面单独一张：arrowRight 取反 => 箭头镜像成另一侧，文字本身不镜像（参考图的背面效果）
+        // 背面：整块版面镜像（箭头换边 + 编号块顺序倒过来，文字仍然正着画）。
+        // 贴到背面后两面在世界里的箭头方向一致 —— 和屏蔽门装饰线人字纹「两面同向」同一个目的。
         final ResourceLocation textureBack = resolveTexture(entity, pos, true);
         final VertexConsumer plateBack = textureBack == null
                 ? plate : vertexConsumers.getBuffer(MoreRenderLayers.getLight(textureBack, false));
@@ -131,8 +134,10 @@ public class RenderTrdmLineGuideSign<T extends BlockTrdmLineGuideSign.TileEntity
                 FRONT_X, -Z_FLAT, X_FLAT_END_FRONT, -Z_END, COS22, -SIN22, U2, 1F, FULL_BRIGHT);
 
         // 背面（法线 -X）：段表按 z 从 -Z_END 走到 +Z_END，也就是观众翻到 -X 一侧时
-        // 他眼里的「从左往右」正好对应 u 从小往大 —— 两面都<b>正着读</b>，不是镜像；
-        // 箭头和线路标签用的是同一张图，所以箭头跟着标签一起翻，不会被单独调转。
+        // 他眼里的「从左往右」正好对应 u 从小往大 —— 两面都<b>正着读</b>，不是镜像。
+        // 因为贴图是正着铺的，背面不能直接复用正面那张（同一张图铺到背面，观众会看到镜像的版面），
+        // 所以背面单独烘一张<b>镜像版面</b>：箭头 / 内容换边、编号块顺序倒过来、箭头素材也翻过来，
+        // 每个元素本身仍然正着画。这样两面在世界里的箭头朝同一个方向，编号块也落在同一侧。
         emitSegment(pose, plateBack, origin, normal, up, right,
                 X_FLAT_END_BACK, -Z_END, BACK_X, -Z_FLAT, -COS22, -SIN22, 0F, U1, FULL_BRIGHT);
         emitSegment(pose, plateBack, origin, normal, up, right,
@@ -215,28 +220,31 @@ public class RenderTrdmLineGuideSign<T extends BlockTrdmLineGuideSign.TileEntity
     }
 
     /**
-     * 取这块牌当前的版面贴图，并按「内容指纹」缓存。
+     * 取这块牌某一面当前的版面贴图，并按「面 + 内容指纹」缓存。
      * <p>
-     * 内容指纹 = 模式 + 箭头方向 + 线路列表（颜色和名字）。指纹没变就直接返回上次那张，
+     * 内容指纹 = 模式 + 箭头方向 + 正 / 背面 + 线路列表（颜色和名字）。指纹没变就直接返回上次那张，
      * 完全不碰烘焙侧；指纹变了（刷子改过设置）才去要一张新的。
-     * 烘焙中（{@code getLineGuideSign} 返回 null）时先退到上一张，避免闪一帧空白。
+     * 烘焙中（{@code getLineGuideSign} 返回 null）时先退到这一面上一张，避免闪一帧空白 ——
+     * 注意缓存按「位置 + 面」分开存：退到上一张时绝不能退成另一面的图，否则背面会突然
+     * 显示正面的版面（箭头就指反了）。
      */
     private static ResourceLocation resolveTexture(BlockTrdmLineGuideSign.TileEntityTrdmLineGuideSign blockEntity,
                                                    BlockPos pos, boolean backSide) {
+        final PosFace cacheKey = new PosFace(pos, backSide);
         final String key = textureKey(blockEntity, backSide);
-        final Cached cached = CACHE.get(pos);
+        final Cached cached = CACHE.get(cacheKey);
         if (cached != null && cached.key().equals(key)) {
             return cached.texture();
         }
         final ResourceLocation fresh = TrdmHeaderTextures.getLineGuideSign(blockEntity.getMode(),
-                blockEntity.getLines(), blockEntity.isArrowRight() != backSide, false, TEXTURE_ASPECT);
+                blockEntity.getLines(), blockEntity.isArrowRight(), backSide, TEXTURE_ASPECT);
         if (fresh == null) {
             return cached == null ? null : cached.texture();
         }
-        if (CACHE.size() > 512) {
+        if (CACHE.size() > 1024) {
             CACHE.clear();
         }
-        CACHE.put(pos, new Cached(key, fresh));
+        CACHE.put(cacheKey, new Cached(key, fresh));
         return fresh;
     }
 
@@ -253,8 +261,12 @@ public class RenderTrdmLineGuideSign<T extends BlockTrdmLineGuideSign.TileEntity
         return builder.toString();
     }
 
-    /** 一块牌上次取到的贴图和它的内容指纹。 */
+    /** 一块牌的某一面上次取到的贴图和它的内容指纹。 */
     private record Cached(String key, ResourceLocation texture) {
+    }
+
+    /** 「方块位置 + 哪一面」：正反两面各存一条，退避时才不会把另一面的图拿来用。 */
+    private record PosFace(BlockPos pos, boolean back) {
     }
 
     @Override
@@ -262,7 +274,7 @@ public class RenderTrdmLineGuideSign<T extends BlockTrdmLineGuideSign.TileEntity
         return true;
     }
 
-    /** 牌子的内容指纹 → 贴图。改设置才会换，平时每帧只做一次字符串比较。 */
-    private static final Map<BlockPos, Cached> CACHE = new HashMap<>();
+    /** 牌子的「位置 + 面 + 内容指纹」→ 贴图。改设置才会换，平时每帧只做一次字符串比较。 */
+    private static final Map<PosFace, Cached> CACHE = new HashMap<>();
 
 }

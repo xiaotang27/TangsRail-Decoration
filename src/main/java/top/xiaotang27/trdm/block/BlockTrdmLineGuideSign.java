@@ -44,7 +44,7 @@ public class BlockTrdmLineGuideSign extends BaseEntityBlock {
 
     /** 灯箱内容模式：0 = 线路导向（箭头 + 标志 + 线路标签），1 = 地铁 Metro。 */
     public static final String KEY_CONTENT_MODE = "content_mode";
-    /** 箭头画在哪一侧：false = 左边，true = 右边。 */
+    /** 箭头画在哪一侧：false = 左边，true = 右边（<b>正面观众视角</b>；背面自动烘镜像版面）。 */
     public static final String KEY_ARROW_RIGHT = "arrow_right";
     /** 线路标签列表（顺序就是画在牌子上的顺序）。 */
     public static final String KEY_LINES = "lines";

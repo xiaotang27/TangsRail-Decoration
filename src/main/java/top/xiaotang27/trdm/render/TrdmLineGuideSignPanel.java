@@ -6,6 +6,8 @@ import java.awt.FontMetrics;
 import java.awt.Graphics2D;
 import java.awt.RenderingHints;
 import java.awt.image.BufferedImage;
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 
 /**
@@ -20,6 +22,13 @@ import java.util.List;
  * <p>
  * 「内容」两种模式：线路导向是一排线路编号块（和吊板同一套 {@code drawBadge}），
  * 地铁 Metro 是「地铁」大字 + 下面一行「Metro」。
+ * <p>
+ * <b>正反两面为什么烘两张图：</b>牌子两面在世界里看是不同的两面，同一张图直接贴两面时，
+ * 站在另一面的观众看到的是镜像 —— 箭头虽然会跟着镜像指向同一世界方向（屏蔽门人字纹就是
+ * 这么处理的，见 {@code TrdmDecalBand}），但线路名 / 「地铁 Metro」这些字也会反。
+ * 所以背面单独烘一张：把<b>整块版面左右镜像</b>，即箭头和内容换边、编号块顺序倒过来，
+ * 但每个元素本身不镜像（字仍然是正的）。贴到背面之后，两面在<b>世界里</b>的箭头方向、
+ * 编号块左右位置完全一致，正面观众和背面观众各自都能正着读。
  * <p>
  * 所有尺寸都以<b>贴图高度 h</b> 为单位。间距按内容多少分两档：
  * 只有一条线路（或 Metro 字样）时用松间距 {@link #GAP_LOOSE}，否则用紧间距 {@link #GAP_TIGHT} ——
@@ -72,17 +81,18 @@ public final class TrdmLineGuideSignPanel {
      * @param height     贴图高（像素）
      * @param mode       0 = 线路导向、1 = 地铁 Metro
      * @param badges     要画的线路标签（顺序 = 从标志往外画的顺序，可能是 null / 空）
-     * @param arrowRight 箭头画在右边
-     * @param reverseOrder 只把「箭头 / 内容」的左右顺序对调，<b>元素本身不镜像</b> ——
-     *                     背面用这一版：背面观众看的方向和正面相反，把顺序调过来，箭头就仍落在
-     *                     世界里同一侧，而文字依旧是正的
+     * @param arrowRight 箭头画在贴图的右边（<b>贴图坐标</b>；背面已经由调用方取反，
+     *                   所以这里传的是「这一面贴图上箭头在哪边」）
+     * @param backFace   true = 背面：整块版面按贴图坐标左右镜像 —— 编号块顺序倒过来
+     *                   （箭头 / 内容的换边已由 {@code arrowRight} 取反完成），
+     *                   Metro 两行字改成右对齐，文字本身不镜像
      * @param logo       地铁标志（{@code TrdmSignAssets.STATION_LOGO}），画在牌子正中间
-     * @param arrow      箭头（MTR 原版 {@code sign/arrow.png} 着白后的 Sprite）
+     * @param arrow      箭头（MTR 原版 {@code sign/arrow.png} 着白后的 Sprite；背面传镜像版）
      * @param metroCjk   「地铁」两个字（渲染线程取的，烘焙线程不碰语言表）
      * @param metroEn    「Metro」
      */
     public static BufferedImage render(int width, int height, int mode, List<TrdmHeaderTextures.Badge> badges,
-                                       boolean arrowRight, boolean reverseOrder,
+                                       boolean arrowRight, boolean backFace,
                                        TrdmSignAssets.Sprite logo, TrdmSignAssets.Sprite arrow,
                                        String metroCjk, String metroEn) {
         final int safeWidth = Math.max(1, width);
@@ -105,8 +115,17 @@ public final class TrdmLineGuideSignPanel {
             final String en = metroEn == null ? "" : metroEn;
 
             final boolean metro = mode != 0;          // 0 = 线路导向，其余按「地铁 Metro」画
-            final List<TrdmHeaderTextures.Badge> badgeList = badges == null
-                    ? List.<TrdmHeaderTextures.Badge>of() : badges;
+            // 背面：版面整体左右镜像。箭头 / 内容的换边由调用方把 arrowRight 取反完成，
+            // 这里把内容块自己的顺序也倒过来 —— 正面从左到右 3、5，背面烘出来就是从左到右 5、3，
+            // 贴到背面（背面观众眼里的左右和贴图坐标相反）之后，两块牌子在世界里的编号块顺序一致。
+            // 先复制一份再倒：入参可能是 List.copyOf / List.of 这类不可变列表。
+            final List<TrdmHeaderTextures.Badge> badgeList;
+            if (backFace && badges != null && badges.size() > 1) {
+                badgeList = new ArrayList<>(badges);
+                Collections.reverse(badgeList);
+            } else {
+                badgeList = badges == null ? List.<TrdmHeaderTextures.Badge>of() : badges;
+            }
             final int badgeCount = metro ? 0 : badgeList.size();
 
             // 间距分档：一条最松、两条次之、地铁 Metro 稍松、三条以上收紧
@@ -152,11 +171,11 @@ public final class TrdmLineGuideSignPanel {
             final float middleY = h / 2F;
 
             if (centred) {
-                drawCentred(graphics, w, h, middleY, metro, arrowRight, reverseOrder, hasArrow, hasLogo, hasContent,
+                drawCentred(graphics, w, h, middleY, metro, arrowRight, backFace, hasArrow, hasLogo, hasContent,
                         logo, arrow, badgeList, badgeWidths, contentWidth, padding, gap, logoNominal,
                         arrowNominal, badgeHeight, cjk, en);
             } else {
-                drawRow(graphics, w, h, middleY, metro, arrowRight, reverseOrder, hasArrow, hasLogo, hasContent,
+                drawRow(graphics, w, h, middleY, metro, arrowRight, backFace, hasArrow, hasLogo, hasContent,
                         logo, arrow, badgeList, badgeWidths, contentWidth, padding, gap, logoNominal,
                         arrowNominal, badgeHeight, cjk, en);
             }
@@ -173,12 +192,13 @@ public final class TrdmLineGuideSignPanel {
      * 每侧只有半块牌子的宽度可用，按总和算会把内容挤出牌子外面。
      */
     private static void drawCentred(Graphics2D graphics, float w, float h, float middleY, boolean metro,
-                                    boolean arrowRight, boolean reverseOrder, boolean hasArrow, boolean hasLogo, boolean hasContent,
+                                    boolean arrowRight, boolean backFace, boolean hasArrow, boolean hasLogo, boolean hasContent,
                                     TrdmSignAssets.Sprite logo, TrdmSignAssets.Sprite arrow,
                                     List<TrdmHeaderTextures.Badge> badgeList, float[] badgeWidths,
                                     float contentWidth, float padding, float gap, float logoNominal,
                                     float arrowNominal, float badgeHeight, String cjk, String en) {
-        final boolean contentOnLeft = arrowRight != reverseOrder;
+        // arrowRight 是这一面贴图上的箭头侧：箭头在右时内容就在左（箭头在左时内容在右）
+        final boolean contentOnLeft = arrowRight;
         final float logoHalf = logoNominal / 2F;
         final float leftNeighbour = contentOnLeft ? contentWidth : (hasArrow ? arrowNominal : 0F);
         final float rightNeighbour = contentOnLeft ? (hasArrow ? arrowNominal : 0F) : contentWidth;
@@ -211,7 +231,8 @@ public final class TrdmLineGuideSignPanel {
         if (hasContent) {
             final float contentX = contentOnLeft ? leftEdge - drawContentWidth : rightEdge;
             if (metro) {
-                drawMetroText(graphics, contentX, middleY, h, scale, cjk, en);
+                // 背面整块版面左右镜像：文字块贴着标志那一侧对齐，和正面的位置关系一致
+                drawMetroText(graphics, contentX, middleY, h, scale, cjk, en, backFace, drawContentWidth);
             } else {
                 drawBadges(graphics, contentX, middleY, h, scale, badgeList, badgeWidths, drawBadgeHeight, drawGap);
             }
@@ -223,7 +244,7 @@ public final class TrdmLineGuideSignPanel {
      * 先量总宽，超宽就整组等比缩小。
      */
     private static void drawRow(Graphics2D graphics, float w, float h, float middleY, boolean metro,
-                                boolean arrowRight, boolean reverseOrder, boolean hasArrow, boolean hasLogo, boolean hasContent,
+                                boolean arrowRight, boolean backFace, boolean hasArrow, boolean hasLogo, boolean hasContent,
                                 TrdmSignAssets.Sprite logo, TrdmSignAssets.Sprite arrow,
                                 List<TrdmHeaderTextures.Badge> badgeList, float[] badgeWidths,
                                 float contentWidth, float padding, float gap, float logoNominal,
@@ -239,8 +260,8 @@ public final class TrdmLineGuideSignPanel {
         final float drawContentWidth = contentWidth * scale;
 
         // 槽位 0 = 箭头、1 = 标志、2 = 内容；箭头朝左时箭头排最左，朝右时排最右
-            final boolean arrowAtLeft = arrowRight == reverseOrder;
-            final int[] order = arrowAtLeft ? new int[]{0, 1, 2} : new int[]{2, 1, 0};
+        final boolean arrowAtLeft = !arrowRight;
+        final int[] order = arrowAtLeft ? new int[]{0, 1, 2} : new int[]{2, 1, 0};
         // 居中：整行左边界 = (宽 − 总宽) / 2。实机反馈「所有元素都要居中」，不再从左边留白开始排
         float cursor = Math.max(padding * scale, (w - total * scale) / 2F);
         for (final int slot : order) {
@@ -258,7 +279,7 @@ public final class TrdmLineGuideSignPanel {
                 }
             } else if (hasContent) {
                 if (metro) {
-                    drawMetroText(graphics, cursor, middleY, h, scale, cjk, en);
+                    drawMetroText(graphics, cursor, middleY, h, scale, cjk, en, backFace, drawContentWidth);
                 } else {
                     drawBadges(graphics, cursor, middleY, h, scale, badgeList, badgeWidths, drawBadgeHeight, drawGap);
                 }
@@ -283,13 +304,17 @@ public final class TrdmLineGuideSignPanel {
     }
 
     /**
-     * 「地铁」大字 + 下面「Metro」小字，左对齐。
+     * 「地铁」大字 + 下面「Metro」小字。
      * <p>
      * 两行当成<b>一整块</b>在 h/2 上居中：单独给每行居中会让「有没有英文」影响到中文的位置，
      * 切内容模式时字会上下跳。
+     *
+     * @param rightAlign true = 背面：整块版面左右镜像，块内较短的英文行改成右对齐，
+     *                   和正面的位置关系一致（文字本身不镜像，仍然正着读）
+     * @param blockWidth 内容块宽度（用于右对齐；左对齐时不用）
      */
     private static void drawMetroText(Graphics2D graphics, float x, float midY, float h, float scale,
-                                      String cjk, String en) {
+                                      String cjk, String en, boolean rightAlign, float blockWidth) {
         final Font cjkFont = TrdmHeaderTextures.font(METRO_CJK_SIZE * h * scale);
         final Font enFont = TrdmHeaderTextures.latinFont(METRO_EN_SIZE * h * scale);
         final FontMetrics cjkMetrics = graphics.getFontMetrics(cjkFont);
@@ -308,12 +333,14 @@ public final class TrdmLineGuideSignPanel {
             blockHeight += (hasCjk ? lineGap : 0F) + enInk;
         }
 
+        final float cjkX = rightAlign ? x + Math.max(0F, blockWidth - cjkMetrics.stringWidth(cjk)) : x;
+        final float enX = rightAlign ? x + Math.max(0F, blockWidth - enMetrics.stringWidth(en)) : x;
         graphics.setColor(new Color(0xFFFFFFFF, true));
         float baseline = midY - blockHeight / 2F;
         if (hasCjk) {
             baseline += cjkMetrics.getAscent();
             graphics.setFont(cjkFont);
-            graphics.drawString(cjk, x, baseline);
+            graphics.drawString(cjk, cjkX, baseline);
             baseline += cjkMetrics.getDescent();
         }
         if (hasEn) {
@@ -322,7 +349,7 @@ public final class TrdmLineGuideSignPanel {
             }
             baseline += enMetrics.getAscent();
             graphics.setFont(enFont);
-            graphics.drawString(en, x, baseline);
+            graphics.drawString(en, enX, baseline);
         }
     }
 
