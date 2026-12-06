@@ -52,6 +52,13 @@ public class TrdmClient implements ClientModInitializer {
      */
     private static boolean configScreenRequested;
 
+    /**
+     * 「打开立式信息牌编辑器」的请求标记，消费时机同上。
+     * M2 阶段方块与网络包还没做，先用命令开一个本地样例文档，方便验界面。
+     */
+    private static boolean signEditorRequested;
+    private static BlockPos signEditorPos;
+
     @Override
     public void onInitializeClient() {
         // 票务交易结果接收
@@ -71,7 +78,28 @@ public class TrdmClient implements ClientModInitializer {
                                     // 只记下请求，等本 tick 末尾聊天界面关掉后再开。
                                     configScreenRequested = true;
                                     return 1;
-                                }))));
+                                }))
+                                // /trdm sign → 立式信息牌文本编辑器（M2 骨架，暂用本地样例文档）
+                                .then(net.fabricmc.fabric.api.client.command.v2.ClientCommandManager
+                                        .literal("sign").executes(context -> {
+                                            // 同样不能当场 setScreen：命令在 ChatScreen.keyPressed 里
+                                            // 同步执行，执行完聊天界面会 setScreen(null) 把刚开的界面
+                                            // 关掉，所以只排队，等 END_CLIENT_TICK 消费。
+                                            signEditorRequested = true;
+                                            signEditorPos = BlockPos.containing(
+                                                    context.getSource().getPosition());
+                                            final net.minecraft.client.player.LocalPlayer commandPlayer =
+                                                    context.getSource().getPlayer();
+                                            if (commandPlayer != null) {
+                                                final net.minecraft.world.phys.HitResult hit =
+                                                        commandPlayer.pick(6.0D, 0.0F, false);
+                                                if (hit instanceof net.minecraft.world.phys.BlockHitResult blockHit) {
+                                                    signEditorPos = blockHit.getBlockPos();
+                                                }
+                                            }
+                                            Trdm.LOGGER.info("[sign-editor] 命令触发 @ {}", signEditorPos);
+                                            return 1;
+                                        }))));
         BlockEntityRendererRegistry.register(Trdm.PSD_DOOR_1_BE, context -> new RenderTrdmPSDDoor<>(null, 0));
 
         // 通用设置快捷键：默认不绑定按键，玩家在「选项-控制-按键绑定」里自己设一个；单人存档也能用
@@ -83,6 +111,10 @@ public class TrdmClient implements ClientModInitializer {
             if (configScreenRequested) {
                 configScreenRequested = false;
                 openConfigScreen(client);
+            }
+            if (signEditorRequested) {
+                signEditorRequested = false;
+                openSignEditor(client);
             }
             while (configKey.consumeClick()) {
                 openConfigScreen(client);
@@ -111,6 +143,12 @@ public class TrdmClient implements ClientModInitializer {
                         TrdmMtrFonts.requestSync();
                         // 站台门地面箭头缓存的是烘焙模型里的四边形，换资源包后要重新取
                         top.xiaotang27.trdm.render.TrdmPlatformArrows.clearCache();
+                        // 信息牌：贴图目录、缺图判定、源尺寸都按旧包缓存，重载后一律作废
+                        top.xiaotang27.trdm.board.SignCanvas.invalidateTextureCache();
+                        top.xiaotang27.trdm.client.TextureCatalog.invalidate();
+                        top.xiaotang27.trdm.render.TrdmModel.invalidate();
+                        top.xiaotang27.trdm.render.SignSurface.invalidate();
+                        top.xiaotang27.trdm.render.SignTextureBaker.invalidateAll();
                     }
                 });
 
@@ -148,6 +186,12 @@ public class TrdmClient implements ClientModInitializer {
         // 乘客咨询显示屏（样式 2）：复用 PIS 的版面管线，模型换成背靠背双面
         BlockEntityRendererRegistry.register(Trdm.PIS_2_BE, context -> new RenderTrdmPis2<>());
 
+        // 立式信息牌：外壳 + dttt 动态面板；贴图在 WorldRenderEvents.END 里离屏烘焙
+        BlockEntityRendererRegistry.register(Trdm.STANDING_INFO_BOARD_BE,
+                context -> new top.xiaotang27.trdm.render.RenderTrdmStandingInfoBoard<>());
+        net.fabricmc.fabric.api.client.rendering.v1.WorldRenderEvents.END.register(
+                context -> top.xiaotang27.trdm.render.SignTextureBaker.bakePending());
+
         BlockRenderLayerMap.INSTANCE.putBlock(Trdm.PSD_DOOR_1, RenderType.cutout());
         BlockRenderLayerMap.INSTANCE.putBlock(Trdm.PSD_GLASS_1, RenderType.cutout());
         BlockRenderLayerMap.INSTANCE.putBlock(Trdm.PSD_GLASS_END_1, RenderType.cutout());
@@ -176,6 +220,31 @@ public class TrdmClient implements ClientModInitializer {
                     client.getWindow().getGuiScaledWidth(), client.getWindow().getGuiScaledHeight());
         } catch (Throwable e) {
             Trdm.LOGGER.error("[config-screen] 打开界面失败", e);
+        }
+    }
+
+    /**
+     * 打开立式信息牌编辑器（只在客户端 tick 里调用）。
+     * M2 阶段方块与网络包还没做：文档取本地样例，保存回调只写日志，
+     * 等 M1 的方块 / TileEntity / C2S 包就位后换成真实的读写与下发。
+     */
+    private static void openSignEditor(net.minecraft.client.Minecraft client) {
+        try {
+            final BlockPos pos = signEditorPos == null ? BlockPos.ZERO : signEditorPos;
+            // 正对着的方块就是信息牌 → 打开真实文档；否则退回本地样例文档（纯界面调试用）
+            if (client.level != null && client.level.getBlockEntity(pos)
+                    instanceof top.xiaotang27.trdm.block.BlockTrdmStandingInfoBoard.TileEntityTrdmStandingInfoBoard) {
+                top.xiaotang27.trdm.client.TrdmControlClient.openStandingInfoBoard(pos);
+                Trdm.LOGGER.info("[sign-editor] 已打开真实信息牌 @ {}", pos);
+                return;
+            }
+            client.setScreen(new top.xiaotang27.trdm.client.StandingInfoBoardScreen(pos,
+                    top.xiaotang27.trdm.board.SignDocument.demo(), 0,
+                    (targetPos, rev, json) -> Trdm.LOGGER.info("[sign-editor] 样例保存 @ {} rev={} {} 字节",
+                            targetPos, rev, json.length())));
+            Trdm.LOGGER.info("[sign-editor] 已打开样例界面 @ {}", pos);
+        } catch (Throwable e) {
+            Trdm.LOGGER.error("[sign-editor] 打开界面失败", e);
         }
     }
 

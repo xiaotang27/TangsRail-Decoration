@@ -79,6 +79,11 @@ dependencies {
 
 tasks.named('test') {
     useJUnitPlatform()
+    // 有些沙箱不允许往系统临时目录（/var/folders/...）创建目录；
+    // 把 JUnit 的临时目录放进 build/，测试才能跑完 @TempDir 那几个用例。
+    def testTmp = layout.buildDirectory.dir('tmp/test-tmp')
+    systemProperty 'java.io.tmpdir', testTmp.get().asFile.absolutePath
+    doFirst { testTmp.get().asFile.mkdirs() }
 }
 
 processResources {

@@ -16,6 +16,7 @@ import top.xiaotang27.trdm.block.BlockTrdmBigStationSign;
 import top.xiaotang27.trdm.block.BlockTrdmLineGuideSign;
 import top.xiaotang27.trdm.block.BlockTrdmPSDTop;
 import top.xiaotang27.trdm.block.BlockTrdmPis;
+import top.xiaotang27.trdm.block.BlockTrdmStandingInfoBoard;
 import top.xiaotang27.trdm.block.PsdLightHolder;
 import top.xiaotang27.trdm.block.PsdLightKind;
 import top.xiaotang27.trdm.block.SignRuns;
@@ -76,6 +77,26 @@ public final class TrdmControlClient {
     /** PIS 屏幕：刷子右键打开设置界面。 */
     public static void openPisSettings(BlockPos targetPos) {
         Minecraft.getInstance().setScreen(new PisSettingsScreen(targetPos));
+    }
+
+    /** 立式信息牌：刷子右键打开编辑器（真实文档 + rev）。 */
+    public static void openStandingInfoBoard(BlockPos pos) {
+        final Level level = Minecraft.getInstance().level;
+        if (level == null || !(level.getBlockEntity(pos)
+                instanceof BlockTrdmStandingInfoBoard.TileEntityTrdmStandingInfoBoard board)) {
+            return;
+        }
+        Minecraft.getInstance().setScreen(new StandingInfoBoardScreen(pos, board.getDocument(), board.getRev(),
+                TrdmControlClient::sendStandingInfoBoard));
+    }
+
+    /** 立式信息牌：把编辑好的整份文档发回服务端；rev 用来拒绝过期保存。 */
+    public static void sendStandingInfoBoard(BlockPos pos, int rev, String json) {
+        final FriendlyByteBuf buf = PacketByteBufs.create();
+        buf.writeBlockPos(pos);
+        buf.writeVarInt(rev);
+        buf.writeUtf(json == null ? "" : json, 8192);
+        ClientPlayNetworking.send(TrdmControlNetwork.STANDING_INFO_BOARD, buf);
     }
 
     /** 站外线路导向牌：刷子右键打开设置界面（内容模式 / 箭头方向 / 逐条勾线路）。 */

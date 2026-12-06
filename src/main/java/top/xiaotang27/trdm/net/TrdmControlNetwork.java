@@ -17,6 +17,7 @@ import top.xiaotang27.trdm.block.BlockTrdmBigStationSign;
 import top.xiaotang27.trdm.block.BlockTrdmPSDTop;
 import top.xiaotang27.trdm.block.BlockTrdmPis;
 import top.xiaotang27.trdm.block.BlockTrdmLineGuideSign;
+import top.xiaotang27.trdm.block.BlockTrdmStandingInfoBoard;
 import top.xiaotang27.trdm.block.BlockTrdmStationSign;
 import top.xiaotang27.trdm.block.PsdLightColors;
 import top.xiaotang27.trdm.block.PsdLightHolder;
@@ -63,6 +64,12 @@ public final class TrdmControlNetwork {
     public static final ResourceLocation LINE_GUIDE_SIGN = Trdm.id("line_guide_sign");
 
     /**
+     * C2S：BlockPos（信息牌位置）+ int rev（打开界面时的修订号）+ String 文档 JSON。
+     * 服务端按 rev 拒绝过期保存，sanitize 后写方块实体并递增 rev。
+     */
+    public static final ResourceLocation STANDING_INFO_BOARD = Trdm.id("standing_info_board");
+
+    /**
      * C2S：BlockPos（端门任意一格）+ 开度档位（0 = 全关，{@code BlockTrdmPSDEndGate.OPEN_STEPS} = 全开）。
      * <p>
      * 端门的开合<b>完全由客户端决定</b>：短按右键 = 全开/全关，按住右键向下拖动 = 连续给档位
@@ -76,6 +83,9 @@ public final class TrdmControlNetwork {
 
     /** 配置必须在装置旁边操作（防止改包远程改别人的装置）。 */
     private static final double MAX_SELECT_DISTANCE_SQR = 64 * 64;
+
+    /** 信息牌编辑必须在牌子旁边（8 格），比普通设置更严。 */
+    private static final double SIGN_MAX_DISTANCE_SQR = 8 * 8;
 
     /** 打开 {@code -Dtrdm.debugSign=true} 会把大站名牌的出口选择打到日志里。 */
     private static final boolean DEBUG = Boolean.getBoolean("trdm.debugSign");
@@ -153,6 +163,12 @@ public final class TrdmControlNetwork {
             }
             server.execute(() -> handleLineGuideSign(player, pos, mode, arrowRight, lines));
         });
+        ServerPlayNetworking.registerGlobalReceiver(STANDING_INFO_BOARD, (server, player, handler, buf, responseSender) -> {
+            final BlockPos pos = buf.readBlockPos();
+            final int rev = buf.readVarInt();
+            final String json = buf.readUtf(8192);
+            server.execute(() -> handleStandingInfoBoard(player, pos, rev, json));
+        });
     }
 
     /**
@@ -180,6 +196,42 @@ public final class TrdmControlNetwork {
         if (DEBUG) {
             Trdm.LOGGER.info("[line guide sign] pos={} mode={} arrowRight={} lines={}", pos, mode, arrowRight,
                     lines.size());
+        }
+    }
+
+    /** 立式信息牌：整份文档写回方块实体；rev 不一致说明别人改过，直接丢弃这次保存。 */
+    private static void handleStandingInfoBoard(ServerPlayer player, BlockPos pos, int rev, String json) {
+        if (player.distanceToSqr(Vec3.atCenterOf(pos)) > SIGN_MAX_DISTANCE_SQR) {
+            return;
+        }
+        if (!BlockTrdmPSDControl.isHoldingBrush(player)) {
+            return;
+        }
+        if (!(player.level() instanceof ServerLevel serverLevel)) {
+            return;
+        }
+        if (!(serverLevel.getBlockEntity(pos)
+                instanceof BlockTrdmStandingInfoBoard.TileEntityTrdmStandingInfoBoard board)) {
+            return;
+        }
+        if (rev != board.getRev()) {
+            if (DEBUG) {
+                Trdm.LOGGER.info("[sign] 拒绝过期保存 pos={} rev={} current={}", pos, rev, board.getRev());
+            }
+            return;
+        }
+        final top.xiaotang27.trdm.board.SignDocument doc =
+                top.xiaotang27.trdm.board.SignDocument.parse(json);
+        if (doc == null) {
+            return;
+        }
+        doc.sanitize();
+        if (!doc.isWithinSizeLimit()) {
+            return;
+        }
+        board.setDocument(doc.toJsonString());
+        if (DEBUG) {
+            Trdm.LOGGER.info("[sign] 保存 pos={} bytes={}", pos, doc.byteSize());
         }
     }
 

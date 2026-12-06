@@ -41,6 +41,7 @@ import top.xiaotang27.trdm.block.BlockTrdmEndGateModels;
 import top.xiaotang27.trdm.block.BlockTrdmPSDExtension;
 import top.xiaotang27.trdm.block.BlockTrdmWallLight;
 import top.xiaotang27.trdm.block.BlockTrdmPisPole;
+import top.xiaotang27.trdm.block.BlockTrdmStandingInfoBoard;
 import top.xiaotang27.trdm.block.BlockTrdmStationSign;
 import top.xiaotang27.trdm.block.BlockTicketVendingMachine;
 import top.xiaotang27.trdm.block.BlockCustomerServiceTerminal;
@@ -98,6 +99,8 @@ public class Trdm implements ModInitializer {
     public static final BlockTrdmLineGuideSign LINE_GUIDE_SIGN = new BlockTrdmLineGuideSign();
     /** 站外导向牌杆：单独一格的立杆，用来把导向牌抬到 3 米以上。 */
     public static final BlockTrdmLineGuideSignPole LINE_GUIDE_SIGN_POLE = new BlockTrdmLineGuideSignPole();
+    /** 立式信息牌：方座 + 立杆 + 斜面板，面板内容由刷子右键的编辑器生成。 */
+    public static final BlockTrdmStandingInfoBoard STANDING_INFO_BOARD = new BlockTrdmStandingInfoBoard();
     /** 乘客咨询显示屏（样式 2）：单格、背靠背双面，版面管线与 PIS 共用。 */
     public static final BlockTrdmPis2 PIS_2 = new BlockTrdmPis2();
     /** 盲道砖：贴在地面的薄贴片，按四邻自动在「线」和「点」之间切换。 */
@@ -147,6 +150,7 @@ public class Trdm implements ModInitializer {
     public static final Item LINE_GUIDE_SIGN_ITEM = new BlockItem(LINE_GUIDE_SIGN, new Item.Properties());
     /** 导向牌杆同样是纯 BlockItem（无 tooltip）。 */
     public static final Item LINE_GUIDE_SIGN_POLE_ITEM = new BlockItem(LINE_GUIDE_SIGN_POLE, new Item.Properties());
+    public static final Item STANDING_INFO_BOARD_ITEM = new BlockItem(STANDING_INFO_BOARD, new Item.Properties());
     public static final Item PIS_2_ITEM = new BlockItem(PIS_2, new Item.Properties());
     public static final Item PIS_POLE_ITEM = new BlockItem(PIS_POLE, new Item.Properties());
     public static final Item TACTILE_PAVING_ITEM = new BlockItem(TACTILE_PAVING, new Item.Properties());
@@ -190,6 +194,7 @@ public class Trdm implements ModInitializer {
     public static BlockEntityType<BlockTrdmHungBigSign.TileEntityTrdmHungBigSign> HUNG_SIGN_BE;
     public static BlockEntityType<BlockTrdmPis.TileEntityTrdmPis> PIS_BE;
     public static BlockEntityType<BlockTrdmLineGuideSign.TileEntityTrdmLineGuideSign> LINE_GUIDE_SIGN_BE;
+    public static BlockEntityType<BlockTrdmStandingInfoBoard.TileEntityTrdmStandingInfoBoard> STANDING_INFO_BOARD_BE;
     public static BlockEntityType<BlockTrdmPis2.TileEntityTrdmPis2> PIS_2_BE;
     public static BlockEntityType<BlockTrdmPSDEndGate.TileEntityTrdmPSDEndGate> PSD_END_GATE_BE;
 
@@ -214,6 +219,7 @@ public class Trdm implements ModInitializer {
         registerBlock("pis_pole", PIS_POLE);
         registerBlock("line_guide_sign", LINE_GUIDE_SIGN);
         registerBlock("line_guide_sign_pole", LINE_GUIDE_SIGN_POLE);
+        registerBlock("standing_info_board", STANDING_INFO_BOARD);
         registerBlock("pis_2", PIS_2);
         registerBlock("tactile_paving", TACTILE_PAVING);
         registerBlock("tactile_paving_step", TACTILE_PAVING_STEP);
@@ -245,6 +251,7 @@ public class Trdm implements ModInitializer {
         registerItem("pis_pole", PIS_POLE_ITEM);
         registerItem("line_guide_sign", LINE_GUIDE_SIGN_ITEM);
         registerItem("line_guide_sign_pole", LINE_GUIDE_SIGN_POLE_ITEM);
+        registerItem("standing_info_board", STANDING_INFO_BOARD_ITEM);
         registerItem("pis_2", PIS_2_ITEM);
         registerItem("tactile_paving", TACTILE_PAVING_ITEM);
         registerItem("tactile_paving_step", TACTILE_PAVING_STEP_ITEM);
@@ -293,6 +300,9 @@ public class Trdm implements ModInitializer {
         LINE_GUIDE_SIGN_BE = Registry.register(BuiltInRegistries.BLOCK_ENTITY_TYPE, id("line_guide_sign"),
                 BlockEntityType.Builder.of(BlockTrdmLineGuideSign.TileEntityTrdmLineGuideSign::new,
                         LINE_GUIDE_SIGN).build(null));
+        STANDING_INFO_BOARD_BE = Registry.register(BuiltInRegistries.BLOCK_ENTITY_TYPE, id("standing_info_board"),
+                BlockEntityType.Builder.of(BlockTrdmStandingInfoBoard.TileEntityTrdmStandingInfoBoard::new,
+                        STANDING_INFO_BOARD).build(null));
         PIS_2_BE = Registry.register(BuiltInRegistries.BLOCK_ENTITY_TYPE, id("pis_2"),
                 BlockEntityType.Builder.of(BlockTrdmPis2.TileEntityTrdmPis2::new, PIS_2).build(null));
         PSD_END_GATE_BE = Registry.register(BuiltInRegistries.BLOCK_ENTITY_TYPE, id("psd_end_gate"),
@@ -325,6 +335,7 @@ public class Trdm implements ModInitializer {
                     entries.accept(new ItemStack(PIS_POLE_ITEM));
                     entries.accept(new ItemStack(LINE_GUIDE_SIGN_ITEM));
                     entries.accept(new ItemStack(LINE_GUIDE_SIGN_POLE_ITEM));
+                    entries.accept(new ItemStack(STANDING_INFO_BOARD_ITEM));
                     entries.accept(new ItemStack(PIS_2_ITEM));
                     entries.accept(new ItemStack(TACTILE_PAVING_ITEM));
                     entries.accept(new ItemStack(TACTILE_PAVING_STEP_ITEM));

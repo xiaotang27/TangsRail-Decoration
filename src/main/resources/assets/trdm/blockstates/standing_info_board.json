@@ -1,0 +1,8 @@
+{
+  "variants": {
+    "facing=north": { "model": "trdm:block/standing_info_board_particle" },
+    "facing=east": { "model": "trdm:block/standing_info_board_particle" },
+    "facing=south": { "model": "trdm:block/standing_info_board_particle" },
+    "facing=west": { "model": "trdm:block/standing_info_board_particle" }
+  }
+}

@@ -462,6 +462,19 @@ public final class TrdmModel {
                                  Vec3 origin, Vec3 xAxis, Vec3 yAxis, Vec3 zAxis,
                                  float centerX, float centerY, float centerZ, float scale, int light,
                                  Set<String> skipNames) {
+        // 历史行为：灯箱类外壳自发光（PIDS / 站名牌 / 导向牌都靠这个）
+        emitModel(pose, buffers, elements, origin, xAxis, yAxis, zAxis,
+                centerX, centerY, centerZ, scale, light, skipNames, 0xF000F0);
+    }
+
+    /**
+     * 同上，但可以指定外壳顶点的 {@code uv2}：信息牌这类要跟随环境光的方块传世界光照，
+     * 灯箱类继续用满亮 {@code 0xF000F0}。
+     */
+    public static void emitModel(Matrix4f pose, MultiBufferSource buffers, List<RotElement> elements,
+                                 Vec3 origin, Vec3 xAxis, Vec3 yAxis, Vec3 zAxis,
+                                 float centerX, float centerY, float centerZ, float scale, int light,
+                                 Set<String> skipNames, int faceLight) {
         if (elements.isEmpty()) {
             return;
         }
@@ -490,11 +503,10 @@ public final class TrdmModel {
                 // 外壳贴图是用 alpha=0（RGB 纯黑）的像素「裁」出板形的，必须用 cutout 层：
                 // MTR 的 getLight() 是 RenderType.beaconBeam，不裁透明像素、也不写深度，
                 // 那些裁边会被画成实心黑块（侧壳上的黑边），还会和别的面混在一起。
-                // 顶点 uv2 仍传满亮 0xF000F0，所以外壳依旧是自发光的灯箱效果。
                 final VertexConsumer vertexConsumer = consumers.computeIfAbsent(face.texture(),
                         texture -> buffers.getBuffer(RenderType.entityCutout(texture)));
                 emitRotatedQuad(pose, vertexConsumer, corners, face,
-                        mapDirection(rotatedNormal, xAxis, yAxis, zAxis), 1.0F, 0xF000F0);
+                        mapDirection(rotatedNormal, xAxis, yAxis, zAxis), 1.0F, faceLight);
             }
         }
     }
