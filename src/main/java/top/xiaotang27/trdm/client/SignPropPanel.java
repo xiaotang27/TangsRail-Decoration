@@ -78,6 +78,10 @@ public final class SignPropPanel {
         TEXT,
         /** 多行文本框。 */
         BOX,
+        /** 只读双字段（多选时的大小行）。 */
+        DIM_PAIR,
+        /** 多选对齐 / 分布按钮组。 */
+        MULTI_ALIGN,
         /** 灰显不可点（v1 未启用）。 */
         DIM
     }
@@ -122,8 +126,37 @@ public final class SignPropPanel {
             case SignElement.Rect rect -> y = buildRect(rows, y, rect);
             case SignElement.Text text -> y = buildText(rows, y, text, overflowText);
             case SignElement.Image image -> y = buildImage(rows, y, image);
+            case SignElement.Shape shape -> y = buildShape(rows, y, shape);
             default -> y = buildFallback(rows, y);
         }
+        return rows;
+    }
+
+    /**
+     * 多选属性表（UI 方案 §5.2「多选」，v1.5）：
+     * 类型行显示数量 / 位置可整体平移 / 大小只读 / 不透明度一致才可改 / 对齐分布。
+     *
+     * @param opacityMixed 各元素不透明度不一致时显示「混合」且不可编辑
+     */
+    public static java.util.List<Row> buildMulti(final boolean opacityMixed) {
+        final java.util.List<Row> rows = new java.util.ArrayList<>();
+        float y = PROP_TOP;
+        rows.add(Row.of(Kind.TYPE, y, PROP_ROW, null, null));
+        y += PROP_ROW;
+        rows.add(Row.pair(y, "gui.trdm.signeditor.prop.position", "x", "y"));
+        y += PROP_ROW;
+        rows.add(new Row(Kind.DIM_PAIR, y, FIELD_H, "gui.trdm.signeditor.prop.size", "w", "h", null));
+        y += PROP_ROW;
+        rows.add(new Row(Kind.NUMBER, y, FIELD_H, "gui.trdm.signeditor.prop.opacity", "opacity", null,
+                opacityMixed ? "mixed" : null));
+        y += PROP_ROW;
+        rows.add(new Row(Kind.MULTI_ALIGN, y, MINI, "gui.trdm.signeditor.multi_align", null, null, "align"));
+        y += PROP_ROW;
+        rows.add(new Row(Kind.MULTI_ALIGN, y, MINI, "gui.trdm.signeditor.multi_distribute", null, null,
+                "distribute"));
+        y += PROP_ROW;
+        rows.add(new Row(Kind.TEXT, y, FIELD_H, "gui.trdm.signeditor.multi_hint", null, null, "hint"));
+        y += PROP_ROW;
         return rows;
     }
 
@@ -184,17 +217,22 @@ public final class SignPropPanel {
         return y;
     }
 
-    /** 贴图：换图 / 源路径 / 源区域（灰显）/ 染色 / 位置 / 大小 / 不透明度 / 状态。 */
+    /** 贴图：换图 / 源路径 / 源区域裁剪 / 染色 / 位置 / 大小 / 不透明度 / 状态。 */
     private static float buildImage(final java.util.List<Row> rows, float y, final SignElement.Image image) {
         rows.add(new Row(Kind.BUTTON, y, FIELD_H, "gui.trdm.signeditor.prop.replace_image", null, null, null));
         y += PROP_ROW;
         rows.add(new Row(Kind.TEXT, y, FIELD_H, "gui.trdm.signeditor.prop.src", "src", null, "src"));
         y += PROP_ROW;
-        rows.add(new Row(Kind.DIM, y, FIELD_H, "gui.trdm.signeditor.prop.src_uv", "u", "v",
-                "gui.trdm.signeditor.dim.v15"));
+        final ResourceLocation location = SignCanvas.resolveTexture(image.src);
+        final boolean available = location != null && !SignCanvas.isMissing(location);
+        if (available) {
+            // v1.5：可视化框选源区域（裁 GUI 精灵图 / 图标集）
+            rows.add(new Row(Kind.BUTTON, y, FIELD_H, "gui.trdm.signeditor.prop.crop", "crop", null, null));
+            y += PROP_ROW;
+        }
+        rows.add(new Row(Kind.PAIR, y, FIELD_H, "gui.trdm.signeditor.prop.src_uv", "u", "v", null));
         y += PROP_ROW;
-        rows.add(new Row(Kind.DIM, y, FIELD_H, "gui.trdm.signeditor.prop.src_size", "sw", "sh",
-                "gui.trdm.signeditor.dim.v15"));
+        rows.add(new Row(Kind.PAIR, y, FIELD_H, "gui.trdm.signeditor.prop.src_size", "sw", "sh", null));
         y += PROP_ROW;
         rows.add(Row.of(Kind.COLOR, y, FIELD_H, "gui.trdm.signeditor.prop.tint", "tint"));
         y += PROP_ROW;
@@ -205,8 +243,7 @@ public final class SignPropPanel {
         rows.add(Row.of(Kind.NUMBER, y, FIELD_H, "gui.trdm.signeditor.prop.opacity", "opacity"));
         y += PROP_ROW;
         // 状态行：缺图红字 / 动图灰字（UI 方案 §5.2 image 表最后一行）
-        final ResourceLocation location = SignCanvas.resolveTexture(image.src);
-        if (location == null || SignCanvas.isMissing(location)) {
+        if (!available) {
             rows.add(new Row(Kind.TEXT, y, FIELD_H, "gui.trdm.signeditor.prop.missing", "src", null, "missing"));
             y += PROP_ROW;
         } else if (TextureCatalog.isAnimated(image.src)) {
@@ -214,6 +251,35 @@ public final class SignPropPanel {
                     "animated"));
             y += PROP_ROW;
         }
+        return y;
+    }
+
+    /** 形状：填充 / 描边 / 线宽 / 圆环宽 / 三角朝向 / 等比 / 位置 / 大小 / 不透明度。 */
+    private static float buildShape(final java.util.List<Row> rows, float y, final SignElement.Shape shape) {
+        rows.add(Row.of(Kind.COLOR, y, FIELD_H, "gui.trdm.signeditor.prop.fill", "fill"));
+        y += PROP_ROW;
+        rows.add(Row.of(Kind.COLOR, y, FIELD_H, "gui.trdm.signeditor.prop.stroke", "stroke"));
+        y += PROP_ROW;
+        rows.add(Row.of(Kind.NUMBER, y, FIELD_H, "gui.trdm.signeditor.prop.stroke_width", "strokeWidth"));
+        y += PROP_ROW;
+        if (shape.kind == SignElement.Shape.Kind.RING) {
+            rows.add(Row.of(Kind.NUMBER, y, FIELD_H, "gui.trdm.signeditor.prop.ring_width", "ringWidth"));
+            y += PROP_ROW;
+        } else {
+            rows.add(Row.of(Kind.CHECK, y, FIELD_H, "gui.trdm.signeditor.prop.lock_ratio", "lock"));
+            y += PROP_ROW;
+        }
+        if (shape.kind == SignElement.Shape.Kind.TRIANGLE) {
+            rows.add(new Row(Kind.SEGMENT, y, FIELD_H, "gui.trdm.signeditor.prop.direction", "direction",
+                    null, "4"));
+            y += PROP_ROW;
+        }
+        rows.add(Row.pair(y, "gui.trdm.signeditor.prop.position", "x", "y"));
+        y += PROP_ROW;
+        rows.add(Row.pair(y, "gui.trdm.signeditor.prop.size", "w", "h"));
+        y += PROP_ROW;
+        rows.add(Row.of(Kind.NUMBER, y, FIELD_H, "gui.trdm.signeditor.prop.opacity", "opacity"));
+        y += PROP_ROW;
         return y;
     }
 
@@ -245,8 +311,15 @@ public final class SignPropPanel {
             case "outline" -> element instanceof SignElement.Text text && text.outline ? "1" : "0";
             case "fit" -> element instanceof SignElement.Text text ? text.fit.id : "shrink";
             case "lineGap" -> element instanceof SignElement.Text text ? String.valueOf(text.lineGap) : "0";
-            case "strokeWidth" -> element instanceof SignElement.Rect rect ? String.valueOf(rect.strokeWidth) : "0";
+            case "strokeWidth" -> switch (element) {
+                case SignElement.Rect rect -> String.valueOf(rect.strokeWidth);
+                case SignElement.Shape shape -> String.valueOf(shape.strokeWidth);
+                default -> "0";
+            };
             case "radius" -> element instanceof SignElement.Rect rect ? String.valueOf(rect.radius) : "0";
+            case "ringWidth" -> element instanceof SignElement.Shape shape ? String.valueOf(shape.ringWidth) : "3";
+            case "direction" -> element instanceof SignElement.Shape shape ? String.valueOf(shape.direction) : "0";
+            case "lock" -> element instanceof SignElement.Shape shape && shape.lockRatio ? "1" : "0";
             case "u" -> element instanceof SignElement.Image image ? String.valueOf(image.u) : "0";
             case "v" -> element instanceof SignElement.Image image ? String.valueOf(image.v) : "0";
             case "sw" -> element instanceof SignElement.Image image ? String.valueOf(image.sw) : "16";
@@ -284,6 +357,13 @@ public final class SignPropPanel {
         }
         if (element instanceof SignElement.Image image) {
             return "tint".equals(prop) ? image.tint : 0;
+        }
+        if (element instanceof SignElement.Shape shape) {
+            return switch (prop) {
+                case "fill" -> shape.fill;
+                case "stroke" -> shape.stroke;
+                default -> 0;
+            };
         }
         return 0;
     }
@@ -329,10 +409,42 @@ public final class SignPropPanel {
             }
             case "strokeWidth" -> {
                 final Integer number = SignFormat.parseInt(value, 0, SignElement.MAX_STROKE_WIDTH);
-                if (number == null || !(element instanceof SignElement.Rect rect) || rect.strokeWidth == number) {
+                if (number == null) {
                     return false;
                 }
-                rect.strokeWidth = number;
+                if (element instanceof SignElement.Rect rect) {
+                    if (rect.strokeWidth == number) {
+                        return false;
+                    }
+                    rect.strokeWidth = number;
+                } else if (element instanceof SignElement.Shape shape) {
+                    if (shape.strokeWidth == number) {
+                        return false;
+                    }
+                    shape.strokeWidth = number;
+                } else {
+                    return false;
+                }
+            }
+            case "ringWidth" -> {
+                final Integer number = SignFormat.parseInt(value, 1, SignElement.MAX_RING_WIDTH);
+                if (number == null || !(element instanceof SignElement.Shape shape) || shape.ringWidth == number) {
+                    return false;
+                }
+                shape.ringWidth = number;
+            }
+            case "direction" -> {
+                final Integer number = SignFormat.parseInt(value, 0, 3);
+                if (number == null || !(element instanceof SignElement.Shape shape) || shape.direction == number) {
+                    return false;
+                }
+                shape.direction = number;
+            }
+            case "lock" -> {
+                if (!(element instanceof SignElement.Shape shape)) {
+                    return false;
+                }
+                shape.lockRatio = !shape.lockRatio;
             }
             case "radius" -> {
                 final Integer number = SignFormat.parseInt(value, 0, SignElement.MAX_RADIUS);
@@ -345,7 +457,10 @@ public final class SignPropPanel {
                 if (!(element instanceof SignElement.Image image)) {
                     return false;
                 }
-                final Integer number = SignFormat.parseInt(value, 0, SignElement.MAX_SRC_EXTENT);
+                // 源起点允许 0；源尺寸至少 1 像素（超上限由 clamp 与服务端再兜）
+                final Integer number = SignFormat.parseInt(value, "u".equals(prop) || "v".equals(prop) ? 0 : 1,
+                        "u".equals(prop) || "v".equals(prop) ? SignElement.MAX_SRC_EXTENT - 1
+                                : SignElement.MAX_SRC_SIZE);
                 if (number == null) {
                     return false;
                 }
@@ -412,11 +527,25 @@ public final class SignPropPanel {
             }
         } else if (element instanceof SignElement.Image image) {
             image.tint = argb;
+        } else if (element instanceof SignElement.Shape shape) {
+            if ("stroke".equals(prop)) {
+                shape.stroke = argb;
+            } else {
+                shape.fill = argb;
+            }
         }
     }
 
     /** 枚举类属性的下一档（SEGMENT / TWO / STEPPER 按钮用）。 */
     public static boolean cycle(final SignElement element, final String prop, final boolean forward) {
+        if (element instanceof SignElement.Shape shape) {
+            if ("direction".equals(prop)) {
+                final int next = (shape.direction + (forward ? 1 : 3)) % 4;
+                shape.direction = next;
+                return true;
+            }
+            return false;
+        }
         if (element instanceof SignElement.Text text) {
             switch (prop) {
                 case "align" -> {
@@ -452,6 +581,9 @@ public final class SignPropPanel {
 
     /** SEGMENT 的当前档位序号（用于高亮选中钮）。 */
     public static int segmentIndex(final SignElement element, final String prop) {
+        if (element instanceof SignElement.Shape shape && "direction".equals(prop)) {
+            return shape.direction;
+        }
         if (element instanceof SignElement.Text text) {
             return switch (prop) {
                 case "align" -> text.align.ordinal();

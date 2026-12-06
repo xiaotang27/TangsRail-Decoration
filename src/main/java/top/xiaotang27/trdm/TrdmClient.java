@@ -99,7 +99,18 @@ public class TrdmClient implements ClientModInitializer {
                                             }
                                             Trdm.LOGGER.info("[sign-editor] 命令触发 @ {}", signEditorPos);
                                             return 1;
+                                        }))
+                                .then(net.fabricmc.fabric.api.client.command.v2.ClientCommandManager
+                                        .literal("signstats").executes(context -> {
+                                            context.getSource().sendFeedback(net.minecraft.network.chat.Component
+                                                    .literal("[sign] " + top.xiaotang27.trdm.render.SignTextureBaker
+                                                            .stats()));
+                                            return 1;
                                         }))));
+        // 离开世界时释放动态牌贴图（每张 540×384，LRU 上限 64 份唯一内容）
+        net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents.DISCONNECT.register(
+                (handler, client) -> top.xiaotang27.trdm.render.SignTextureBaker.invalidateAll());
+
         BlockEntityRendererRegistry.register(Trdm.PSD_DOOR_1_BE, context -> new RenderTrdmPSDDoor<>(null, 0));
 
         // 通用设置快捷键：默认不绑定按键，玩家在「选项-控制-按键绑定」里自己设一个；单人存档也能用

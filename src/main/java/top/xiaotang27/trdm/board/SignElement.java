@@ -7,7 +7,7 @@ import com.google.gson.JsonObject;
  * 字段直接可改（编辑器赋值后整份序列化做撤销快照），因此不做不可变拷贝。
  * 文档里 {@code elements} 的数组顺序 = 图层顺序，靠后的在上。
  */
-public sealed abstract class SignElement permits SignElement.Text, SignElement.Rect, SignElement.Image {
+public sealed abstract class SignElement permits SignElement.Text, SignElement.Rect, SignElement.Image, SignElement.Shape {
 
     // ===== 上限（主规划 §4.3）=====
     public static final int MAX_ELEMENTS = 32;
@@ -25,6 +25,7 @@ public sealed abstract class SignElement permits SignElement.Text, SignElement.R
     public static final int MAX_LINE_GAP = 8;
     public static final int MAX_RADIUS = 8;
     public static final int MAX_STROKE_WIDTH = 4;
+    public static final int MAX_RING_WIDTH = 8;
     public static final int MAX_SRC_CHARS = 128;
     public static final int MAX_SRC_EXTENT = 8192;
     public static final int MAX_SRC_SIZE = 4096;
@@ -173,7 +174,24 @@ public sealed abstract class SignElement permits SignElement.Text, SignElement.R
                 image.tint = SignColor.parse(readString(json, "tint", null), Image.DEFAULT_TINT);
                 yield image;
             }
+            case SHAPE -> {
+                final Shape.Kind kind = Shape.Kind.fromId(readString(json, "shape", ""));
+                if (kind == null) {
+                    yield null;
+                }
+                final Shape shape = new Shape(id, x, y, w, h, kind);
+                shape.fill = SignColor.parse(readString(json, "fill", null), Shape.DEFAULT_FILL);
+                shape.stroke = SignColor.parse(readString(json, "stroke", null), Shape.DEFAULT_STROKE);
+                shape.strokeWidth = readInt(json, "strokeWidth", 0);
+                shape.ringWidth = readInt(json, "ringWidth", 3);
+                shape.direction = readInt(json, "direction", 0);
+                shape.lockRatio = readBool(json, "lock", true);
+                yield shape;
+            }
         };
+        if (element == null) {
+            return null;
+        }
         element.clamp();
         return element;
     }
@@ -249,7 +267,7 @@ public sealed abstract class SignElement permits SignElement.Text, SignElement.R
     // ===== 类型与枚举 =====
 
     public enum Type {
-        TEXT("text"), RECT("rect"), IMAGE("image");
+        TEXT("text"), RECT("rect"), IMAGE("image"), SHAPE("shape");
 
         public final String id;
 
@@ -416,6 +434,96 @@ public sealed abstract class SignElement permits SignElement.Text, SignElement.R
             clampGeometry();
             strokeWidth = clamp(strokeWidth, 0, MAX_STROKE_WIDTH);
             radius = clamp(radius, 0, MAX_RADIUS);
+        }
+    }
+
+    // ===== 形状（圆 / 圆环 / 三角形，v2）=====
+
+    /**
+     * 圆形 / 圆环 / 三角形。坐标与矩形一样是画布单位；
+     * {@code lockRatio} 为 true 时强制 w=h（圆和圆环默认、三角形可选）。
+     */
+    public static final class Shape extends SignElement {
+
+        public static final int DEFAULT_FILL = 0xFF1E5AA8;
+        public static final int DEFAULT_STROKE = 0xFFFFFFFF;
+
+        /** 形状种类；id 进 JSON。 */
+        public enum Kind {
+            TRIANGLE("triangle"), CIRCLE("circle"), RING("ring");
+
+            public final String id;
+
+            Kind(final String id) {
+                this.id = id;
+            }
+
+            public static Kind fromId(final String id) {
+                for (final Kind kind : values()) {
+                    if (kind.id.equals(id)) {
+                        return kind;
+                    }
+                }
+                return null;
+            }
+        }
+
+        public Kind kind = Kind.CIRCLE;
+        public int fill = DEFAULT_FILL;
+        public int stroke = DEFAULT_STROKE;
+        public int strokeWidth = 0;
+        /** 圆环的环宽（单位），1–8。 */
+        public int ringWidth = 3;
+        /** 三角形朝向：0 上 / 1 下 / 2 左 / 3 右。 */
+        public int direction = 0;
+        public boolean lockRatio = true;
+
+        public Shape(final String id, final float x, final float y, final float w, final float h,
+                     final Kind kind) {
+            super(id, x, y, w, h);
+            this.kind = kind == null ? Kind.CIRCLE : kind;
+        }
+
+        @Override
+        public Type type() {
+            return Type.SHAPE;
+        }
+
+        @Override
+        public JsonObject write() {
+            final JsonObject json = writeCommon(Type.SHAPE.id);
+            json.addProperty("shape", kind.id);
+            json.addProperty("fill", SignColor.format(fill));
+            json.addProperty("stroke", SignColor.format(stroke));
+            json.addProperty("strokeWidth", strokeWidth);
+            json.addProperty("lock", lockRatio);
+            if (kind == Kind.RING) {
+                json.addProperty("ringWidth", ringWidth);
+            }
+            if (kind == Kind.TRIANGLE) {
+                json.addProperty("direction", direction);
+            }
+            return json;
+        }
+
+        @Override
+        public void clamp() {
+            clampGeometry();
+            strokeWidth = clamp(strokeWidth, 0, MAX_STROKE_WIDTH);
+            ringWidth = clamp(ringWidth, 1, MAX_RING_WIDTH);
+            direction = clamp(direction, 0, 3);
+            if (kind == Kind.RING) {
+                // 圆环必须是正圆，否则内外径不好定义
+                lockRatio = true;
+            }
+            if (lockRatio) {
+                final float side = Math.max(MIN_BOX, Math.min(w, h));
+                w = side;
+                h = side;
+            }
+            if (kind == Kind.RING) {
+                ringWidth = Math.min(ringWidth, Math.max(1, (int) (Math.min(w, h) / 2F)));
+            }
         }
     }
 

@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -532,5 +533,130 @@ class SignDocumentTest {
         assertEquals("3.5", SignFormat.trim(3.5F));
         assertEquals("0", SignFormat.trim(0F));
         assertEquals("-1", SignFormat.trim(-1F));
+    }
+
+    // ===== 形状（圆 / 圆环 / 三角形）=====
+
+    @Test
+    void shapeRoundTripKeepsFields() {
+        final SignDocument doc = new SignDocument(0xFF000000);
+        final SignElement.Shape circle = new SignElement.Shape("s1", 10F, 12F, 20F, 20F,
+                SignElement.Shape.Kind.CIRCLE);
+        circle.fill = 0xFF123456;
+        circle.stroke = 0xFFABCDEF;
+        circle.strokeWidth = 2;
+        circle.lockRatio = true;
+        final SignElement.Shape triangle = new SignElement.Shape("", 30F, 20F, 20F, 18F,
+                SignElement.Shape.Kind.TRIANGLE);
+        triangle.direction = 3;
+        triangle.lockRatio = false;
+        doc.elements.add(circle);
+        doc.elements.add(triangle);
+        doc.assignIds();
+        doc.sanitize();
+
+        final SignDocument back = SignDocument.parse(doc.toJsonString());
+        assertNotNull(back);
+        final SignElement.Shape backCircle = (SignElement.Shape) back.byId("s1");
+        assertNotNull(backCircle);
+        assertEquals(SignElement.Shape.Kind.CIRCLE, backCircle.kind);
+        assertEquals(0xFF123456, backCircle.fill);
+        assertEquals(0xFFABCDEF, backCircle.stroke);
+        assertEquals(2, backCircle.strokeWidth);
+        final SignElement.Shape backTriangle = (SignElement.Shape) back.elements.stream()
+                .filter(element -> element instanceof SignElement.Shape shape
+                        && shape.kind == SignElement.Shape.Kind.TRIANGLE)
+                .findFirst().orElseThrow();
+        assertEquals(3, backTriangle.direction);
+        assertFalse(backTriangle.lockRatio);
+    }
+
+    @Test
+    void shapeClampEnforcesRingAndRatio() {
+        final SignElement.Shape ring = new SignElement.Shape("r", 0F, 0F, 30F, 18F,
+                SignElement.Shape.Kind.RING);
+        ring.lockRatio = false;
+        ring.ringWidth = 99;
+        ring.strokeWidth = 99;
+        ring.clamp();
+        assertTrue(ring.lockRatio);
+        assertEquals(18F, ring.w);
+        assertEquals(18F, ring.h);
+        assertEquals(SignElement.MAX_RING_WIDTH, ring.ringWidth);
+        assertEquals(SignElement.MAX_STROKE_WIDTH, ring.strokeWidth);
+
+        final SignElement.Shape circle = new SignElement.Shape("c", 0F, 0F, 30F, 18F,
+                SignElement.Shape.Kind.CIRCLE);
+        circle.lockRatio = true;
+        circle.clamp();
+        assertEquals(18F, circle.w);
+        assertEquals(18F, circle.h);
+
+        final SignElement.Shape triangle = new SignElement.Shape("t", 0F, 0F, 30F, 18F,
+                SignElement.Shape.Kind.TRIANGLE);
+        triangle.lockRatio = false;
+        triangle.direction = 9;
+        triangle.clamp();
+        assertEquals(3, triangle.direction);
+        assertEquals(30F, triangle.w);
+        assertEquals(18F, triangle.h);
+    }
+
+    @Test
+    void unknownShapeKindIsDropped() {
+        assertNull(SignElement.read(com.google.gson.JsonParser.parseString(
+                "{\"type\":\"shape\",\"shape\":\"hexagon\",\"x\":0,\"y\":0,\"w\":10,\"h\":10}")
+                .getAsJsonObject()));
+    }
+
+    // ===== 多选批量操作 =====
+
+    @Test
+    void duplicateAllCopiesEachSelectedElement() {
+        final SignDocument doc = SignDocument.demo();
+        final List<SignElement> copies = doc.duplicateAll(List.of("e1", "e2"));
+
+        assertEquals(2, copies.size());
+        assertEquals(6, doc.elements.size());
+        // 副本获得新 id，并按 +2 单位叠放
+        assertSame(copies.get(0), doc.elements.get(4));
+        assertFalse(copies.get(0).id.equals("e1"));
+        assertEquals(2F, copies.get(0).x);
+        assertEquals(2F, copies.get(0).y);
+    }
+
+    @Test
+    void removeAllDeletesEverySelectedElement() {
+        final SignDocument doc = SignDocument.demo();
+        assertEquals(2, doc.removeAll(List.of("e2", "e4")));
+        assertEquals(2, doc.elements.size());
+        assertNull(doc.byId("e2"));
+        assertNull(doc.byId("e4"));
+        assertNotNull(doc.byId("e1"));
+    }
+
+    @Test
+    void raiseAllMovesGroupUpOneLayer() {
+        final SignDocument doc = SignDocument.demo();
+        assertTrue(doc.raiseAll(List.of("e1", "e2")));
+        assertEquals(List.of("e3", "e1", "e2", "e4"), ids(doc));
+    }
+
+    @Test
+    void lowerAllMovesGroupDownOneLayer() {
+        final SignDocument doc = SignDocument.demo();
+        assertTrue(doc.lowerAll(List.of("e3", "e4")));
+        assertEquals(List.of("e1", "e3", "e4", "e2"), ids(doc));
+    }
+
+    @Test
+    void raiseAllStopsAtTopWithoutCorruptingOrder() {
+        final SignDocument doc = SignDocument.demo();
+        assertFalse(doc.raiseAll(List.of("e4")));
+        assertEquals(List.of("e1", "e2", "e3", "e4"), ids(doc));
+    }
+
+    private static List<String> ids(final SignDocument doc) {
+        return doc.elements.stream().map(element -> element.id).toList();
     }
 }

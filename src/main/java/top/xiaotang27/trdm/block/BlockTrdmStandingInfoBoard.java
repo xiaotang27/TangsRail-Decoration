@@ -18,6 +18,9 @@ import net.minecraft.world.level.block.BaseEntityBlock;
 import net.minecraft.world.level.block.RenderShape;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
+
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import net.minecraft.world.level.block.state.StateDefinition;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.level.block.state.properties.DirectionProperty;
@@ -106,8 +109,8 @@ public class BlockTrdmStandingInfoBoard extends BaseEntityBlock {
 
         private String document = "";
         private int rev;
-        /** 文档字符串哈希缓存：BER 每帧要拿它当贴图缓存键，别每帧重算。 */
-        private int contentHash = Integer.MIN_VALUE;
+        /** 文档内容指纹（SHA-256）：内容相同的牌共享同一张烘焙贴图。 */
+        private String contentKey;
 
         public TileEntityTrdmStandingInfoBoard(BlockPos pos, BlockState state) {
             super(Trdm.STANDING_INFO_BOARD_BE, pos, state);
@@ -127,11 +130,31 @@ public class BlockTrdmStandingInfoBoard extends BaseEntityBlock {
             return rev;
         }
 
-        public int getContentHash() {
-            if (contentHash == Integer.MIN_VALUE) {
-                contentHash = document.hashCode();
+        /**
+         * 内容指纹：SHA-256(document)。同样的文档（比如同一个模板放的很多牌）
+         * 会命中同一张烘焙贴图，避免每块牌各烘一张 540×384。
+         */
+        public String getContentKey() {
+            if (contentKey == null) {
+                contentKey = hash(document);
             }
-            return contentHash;
+            return contentKey;
+        }
+
+        private static String hash(final String text) {
+            try {
+                final MessageDigest digest = MessageDigest.getInstance("SHA-256");
+                final byte[] bytes = digest.digest(text.getBytes(StandardCharsets.UTF_8));
+                final StringBuilder builder = new StringBuilder(bytes.length * 2);
+                for (final byte value : bytes) {
+                    builder.append(Character.forDigit(value >> 4 & 0xF, 16));
+                    builder.append(Character.forDigit(value & 0xF, 16));
+                }
+                return builder.toString();
+            } catch (final Exception e) {
+                // 理论上不会发生；退化到长度+哈希，至少还能用
+                return "fallback:" + text.length() + ":" + Integer.toHexString(text.hashCode());
+            }
         }
 
         /**
@@ -148,7 +171,7 @@ public class BlockTrdmStandingInfoBoard extends BaseEntityBlock {
                 return;
             }
             document = parsed.toJsonString();
-            contentHash = Integer.MIN_VALUE;
+            contentKey = null;
             rev++;
             markSynced();
         }
@@ -172,7 +195,7 @@ public class BlockTrdmStandingInfoBoard extends BaseEntityBlock {
             super.load(tag);
             document = tag.getString(KEY_DOCUMENT);
             rev = tag.getInt(KEY_REV);
-            contentHash = Integer.MIN_VALUE;
+            contentKey = null;
         }
 
         @Override

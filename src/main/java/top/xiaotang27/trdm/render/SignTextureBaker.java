@@ -3,6 +3,7 @@ package top.xiaotang27.trdm.render;
 import com.mojang.blaze3d.pipeline.TextureTarget;
 import com.mojang.blaze3d.platform.GlStateManager;
 import com.mojang.blaze3d.platform.NativeImage;
+import com.mojang.blaze3d.platform.TextureUtil;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.Tesselator;
@@ -14,7 +15,10 @@ import net.minecraft.client.renderer.texture.DynamicTexture;
 import net.minecraft.core.BlockPos;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix4f;
+import org.lwjgl.opengl.GL11;
+import org.lwjgl.opengl.GL30C;
 import top.xiaotang27.trdm.Trdm;
 import top.xiaotang27.trdm.block.BlockTrdmStandingInfoBoard;
 import top.xiaotang27.trdm.board.SignCanvas;
@@ -22,6 +26,7 @@ import top.xiaotang27.trdm.board.SignDocument;
 
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
+import java.nio.IntBuffer;
 import java.util.ArrayList;
 import java.util.Iterator;
 import java.util.HashSet;
@@ -48,23 +53,34 @@ public final class SignTextureBaker {
     public static final int WIDTH = SignDocument.CANVAS_W * SCALE;
     public static final int HEIGHT = SignDocument.CANVAS_H * SCALE;
 
-    /** 缓存上限；每张 540×384 RGBA 约 810 KiB。 */
+    /** 缓存上限（按内容去重后）；每张 540×384 RGBA 约 810 KiB。 */
     private static final int MAX_CACHE = 64;
-    private static final int MAX_BAKES_PER_FRAME = 2;
+    /** 一帧最多花多少纳秒烘图；超了就留到下一帧，避免一次更新多块牌时卡顿。 */
+    private static final long BAKE_BUDGET_NS = 8_000_000L;
+    /** 只给玩家附近的牌排烘焙队列；远处的等走近再烘。 */
+    private static final double BAKE_DISTANCE_SQ = 128D * 128D;
 
-    private record Entry(String key, ResourceLocation location) {
+    private record Entry(ResourceLocation location) {
     }
 
-    private record Request(String key, String json) {
+    private record Request(String key, BlockPos pos, String json) {
     }
 
-    /** 按位置缓存；key = rev + 文档哈希，方块被拆掉重放同一位置时不会串内容。 */
-    private static final Map<BlockPos, Entry> CACHE = new LinkedHashMap<>();
-    private static final Map<BlockPos, Request> PENDING = new LinkedHashMap<>();
+    /**
+     * 按**内容指纹**缓存：同一个模板放的 50 块牌只占一张贴图。
+     * accessOrder = true，BER 每次取用会把条目移到队尾，LRU 淘汰最久没用的。
+     */
+    private static final Map<String, Entry> CACHE = new LinkedHashMap<>(MAX_CACHE, 0.75F, true);
+    private static final Map<String, Request> PENDING = new LinkedHashMap<>();
     /** 烘失败的内容指纹：同一份内容不每帧重试刷日志，资源重载后清空。 */
     private static final Set<String> FAILED = new HashSet<>();
     private static TextureTarget target;
     private static int counter;
+    /** 复用回读缓冲，避免每次烘图都分配 830 KiB。 */
+    private static ByteBuffer readbackBuffer;
+    /** 最近一次烘图耗时（含回读/上传），给调试命令看。 */
+    private static long lastBakeNanos;
+    private static long totalBakes;
 
     private SignTextureBaker() {
     }
@@ -75,19 +91,23 @@ public final class SignTextureBaker {
      */
     public static ResourceLocation textureFor(final BlockPos pos,
                                               final BlockTrdmStandingInfoBoard.TileEntityTrdmStandingInfoBoard board) {
-        final String key = board.getRev() + ":" + board.getContentHash();
-        final Entry entry = CACHE.get(pos);
-        if (entry != null && entry.key().equals(key)) {
+        final String key = board.getContentKey();
+        final Entry entry = CACHE.get(key);
+        if (entry != null) {
             return entry.location();
         }
         if (FAILED.contains(key)) {
-            return entry == null ? null : entry.location();
+            return null;
         }
-        PENDING.put(pos, new Request(key, board.getDocumentJson()));
-        return entry == null ? null : entry.location();
+        // 远处的牌先不烘；走近后 BER 再次调用时会重新排队
+        if (!withinBakeRange(pos)) {
+            return null;
+        }
+        PENDING.put(key, new Request(key, pos, board.getDocumentJson()));
+        return null;
     }
 
-    /** 渲染线程上处理烘焙队列（WorldRenderEvents.END）。 */
+    /** 渲染线程上处理烘焙队列（WorldRenderEvents.END），按每帧时间预算而不是固定张数。 */
     public static void bakePending() {
         if (PENDING.isEmpty()) {
             return;
@@ -98,52 +118,70 @@ public final class SignTextureBaker {
             PENDING.clear();
             return;
         }
-        final List<BlockPos> positions = new ArrayList<>(PENDING.keySet());
-        int baked = 0;
-        for (final BlockPos pos : positions) {
-            if (baked >= MAX_BAKES_PER_FRAME) {
+        final List<String> keys = new ArrayList<>(PENDING.keySet());
+        final long start = System.nanoTime();
+        int processed = 0;
+        for (final String key : keys) {
+            if (processed > 0 && System.nanoTime() - start > BAKE_BUDGET_NS) {
                 break;
             }
-            final Request request = PENDING.remove(pos);
+            final Request request = PENDING.remove(key);
             if (request == null) {
                 continue;
             }
-            if (bake(pos, request, mc, level)) {
-                baked++;
-            }
+            bake(request, mc, level);
+            processed++;
         }
     }
 
-    /**
-     * 烘一张。返回 false 表示请求已过期（方块/内容变了）或被跳过，不算进每帧预算。
-     */
-    private static boolean bake(final BlockPos pos, final Request request, final Minecraft mc,
-                                final Level level) {
-        if (!(level.getBlockEntity(pos)
-                instanceof BlockTrdmStandingInfoBoard.TileEntityTrdmStandingInfoBoard board)) {
+    /** 给 /trdm signstats 用的简短统计。 */
+    public static String stats() {
+        return "cache=" + CACHE.size() + "/" + MAX_CACHE
+                + " pending=" + PENDING.size()
+                + " failed=" + FAILED.size()
+                + " bakes=" + totalBakes
+                + " last=" + String.format(java.util.Locale.ROOT, "%.1f", lastBakeNanos / 1_000_000D) + "ms";
+    }
+
+    private static boolean withinBakeRange(final BlockPos pos) {
+        final Minecraft mc = Minecraft.getInstance();
+        if (mc.player == null) {
             return false;
         }
-        if (!(board.getRev() + ":" + board.getContentHash()).equals(request.key())) {
-            return false;   // 烘焙期间内容又变了，等下一次请求
+        return mc.player.distanceToSqr(Vec3.atCenterOf(pos)) <= BAKE_DISTANCE_SQ;
+    }
+
+    /**
+     * 烘一张。请求按内容指纹去重；代表方块被拆掉或内容又变了就跳过，
+     * 下一帧别的同内容牌会重新排队。
+     */
+    private static void bake(final Request request, final Minecraft mc, final Level level) {
+        if (!(level.getBlockEntity(request.pos())
+                instanceof BlockTrdmStandingInfoBoard.TileEntityTrdmStandingInfoBoard board)) {
+            return;
+        }
+        if (!board.getContentKey().equals(request.key())) {
+            return;
         }
         final SignDocument doc = SignDocument.parse(request.json());
         if (doc == null) {
-            return false;
+            return;
         }
 
         // 空文档 + 透明底：不烘，直接记一个空缓存项，免得每帧重复排队
         if (doc.bg == null && doc.isEmpty()) {
-            final Entry old = CACHE.remove(pos);
+            final Entry old = CACHE.remove(request.key());
             release(old);
-            CACHE.put(pos, new Entry(request.key(), null));
+            CACHE.put(request.key(), new Entry(null));
             trim(mc);
-            return false;
+            return;
         }
 
         if (target == null) {
             target = new TextureTarget(WIDTH, HEIGHT, true, Minecraft.ON_OSX);
         }
 
+        final long bakeStart = System.nanoTime();
         NativeImage image = null;
         boolean imageOwned = false;
         ResourceLocation id = null;
@@ -167,21 +205,21 @@ public final class SignTextureBaker {
             graphics.flush();
             buffers.endBatch();
 
-            image = readback();
+            image = readback(doc.bg == null);
             imageOwned = true;
-            if (doc.bg == null) {
-                unpremultiply(image);
-            }
 
             id = new ResourceLocation(Trdm.MOD_ID, "sign_dynamic/" + (counter++));
-            final DynamicTexture texture = new DynamicTexture(image);
+            final BakedTexture texture = new BakedTexture(image);
             imageOwned = false;
             mc.getTextureManager().register(id, texture);
-            texture.upload();
+            uploadMipmapped(texture);
+            // 上传完就把 NativeImage 释放掉：DynamicTexture 默认会一直持有这份 810 KiB，
+            // 64 张就是 50 MB 的 CPU 内存；贴图本身已经进 GPU，不再需要。
+            texture.releasePixels();
         } catch (final Exception e) {
             FAILED.add(request.key());
-            Trdm.LOGGER.error("[sign] 烘焙信息牌贴图失败 @ {}", pos, e);
-            return false;
+            Trdm.LOGGER.error("[sign] 烘焙信息牌贴图失败 @ {}", request.pos(), e);
+            return;
         } finally {
             if (imageOwned && image != null) {
                 image.close();
@@ -193,11 +231,48 @@ public final class SignTextureBaker {
         }
 
         FAILED.remove(request.key());
-        final Entry old = CACHE.remove(pos);
+        final Entry old = CACHE.remove(request.key());
         release(old);
-        CACHE.put(pos, new Entry(request.key(), id));
+        CACHE.put(request.key(), new Entry(id));
         trim(mc);
-        return true;
+        lastBakeNanos = System.nanoTime() - bakeStart;
+        totalBakes++;
+    }
+
+    /**
+     * 上传后释放 NativeImage 的 DynamicTexture：像素已在 GPU，CPU 侧不再保留副本。
+     * 因为 DynamicTexture.close() 在 pixels 为 null 时不会 releaseId，这里补一个 close 覆写。
+     */
+    private static final class BakedTexture extends DynamicTexture {
+        private BakedTexture(final NativeImage image) {
+            super(image);
+        }
+
+        private void releasePixels() {
+            setPixels(null);
+        }
+
+        @Override
+        public void close() {
+            releaseId();
+        }
+    }
+
+    /**
+     * 上传 + 生成 3 级 mipmap：牌子在远处会被压到很小，没有 mipmap 会闪烁、
+     * 也更容易把 810 KiB 的贴图反复换进缓存。级别只到 1/8，显存增加约 14%。
+     */
+    private static void uploadMipmapped(final DynamicTexture texture) {
+        final int id = texture.getId();
+        // 先按 3 级 mipmap 重新分配存储，再上传 level 0
+        TextureUtil.prepareImage(id, 3, WIDTH, HEIGHT);
+        texture.upload();
+        GlStateManager._bindTexture(id);
+        GlStateManager._texParameter(GL11.GL_TEXTURE_2D, 0x813D, 3); // GL_TEXTURE_MAX_LEVEL
+        GlStateManager._texParameter(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MIN_FILTER,
+                GL11.GL_LINEAR_MIPMAP_LINEAR);
+        GlStateManager._texParameter(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MAG_FILTER, GL11.GL_LINEAR);
+        GL30C.glGenerateMipmap(GL11.GL_TEXTURE_2D);
     }
 
     /** 资源重载 / 字体包变化后全部作废：旧贴图释放，下一次 BER 会重新排队。 */
@@ -208,6 +283,8 @@ public final class SignTextureBaker {
         CACHE.clear();
         PENDING.clear();
         FAILED.clear();
+        totalBakes = 0;
+        lastBakeNanos = 0;
     }
 
     private static void release(final Entry entry) {
@@ -218,7 +295,7 @@ public final class SignTextureBaker {
 
     /** 超上限就淘汰最早插入的一批。 */
     private static void trim(final Minecraft mc) {
-        final Iterator<Map.Entry<BlockPos, Entry>> iterator = CACHE.entrySet().iterator();
+        final Iterator<Map.Entry<String, Entry>> iterator = CACHE.entrySet().iterator();
         while (CACHE.size() > MAX_CACHE && iterator.hasNext()) {
             final Entry entry = iterator.next().getValue();
             release(entry);
@@ -227,55 +304,39 @@ public final class SignTextureBaker {
     }
 
     /**
-     * 直接从当前 FBO 读像素（glReadPixels）。不用 {@link NativeImage#downloadTexture}：
-     * 后者依赖“当前绑定的贴图 + 活动纹理单元”，在 tick 里和 GUI/光照贴图的状态混在一起容易读错，
-     * 而 glReadPixels 只认当前绑定的 framebuffer，稳得多。
+     * 直接从当前 FBO 读像素（glReadPixels），一次读成 IntBuffer，省掉逐字节 get 和第二次
+     * unpremultiply 遍历。RGBA 在内存里是小端，int 正好是 NativeImage 的 ABGR 打包。
      */
-    private static NativeImage readback() {
-        final ByteBuffer buffer = ByteBuffer.allocateDirect(WIDTH * HEIGHT * 4)
-                .order(ByteOrder.nativeOrder());
+    private static NativeImage readback(final boolean unpremultiply) {
+        if (readbackBuffer == null) {
+            readbackBuffer = ByteBuffer.allocateDirect(WIDTH * HEIGHT * 4).order(ByteOrder.nativeOrder());
+        }
+        readbackBuffer.clear();
         GlStateManager._readPixels(0, 0, WIDTH, HEIGHT, org.lwjgl.opengl.GL11.GL_RGBA,
-                org.lwjgl.opengl.GL11.GL_UNSIGNED_BYTE, buffer);
+                org.lwjgl.opengl.GL11.GL_UNSIGNED_BYTE, readbackBuffer);
+        final IntBuffer ints = readbackBuffer.asIntBuffer();
         final NativeImage image = new NativeImage(NativeImage.Format.RGBA, WIDTH, HEIGHT, false);
         for (int y = 0; y < HEIGHT; y++) {
             // glReadPixels 原点在左下，NativeImage 行 0 在顶部，翻一下
-            final int row = (HEIGHT - 1 - y) * WIDTH * 4;
+            final int sourceRow = (HEIGHT - 1 - y) * WIDTH;
             for (int x = 0; x < WIDTH; x++) {
-                final int offset = row + x * 4;
-                final int r = buffer.get(offset) & 0xFF;
-                final int g = buffer.get(offset + 1) & 0xFF;
-                final int b = buffer.get(offset + 2) & 0xFF;
-                final int a = buffer.get(offset + 3) & 0xFF;
-                image.setPixelRGBA(x, y, a << 24 | b << 16 | g << 8 | r);
+                int value = ints.get(sourceRow + x);
+                if (unpremultiply) {
+                    final int alpha = value >>> 24 & 0xFF;
+                    if (alpha != 0 && alpha != 0xFF) {
+                        final int red = value & 0xFF;
+                        final int green = value >>> 8 & 0xFF;
+                        final int blue = value >>> 16 & 0xFF;
+                        value = alpha << 24
+                                | Math.min(255, blue * 255 / alpha) << 16
+                                | Math.min(255, green * 255 / alpha) << 8
+                                | Math.min(255, red * 255 / alpha);
+                    }
+                }
+                image.setPixelRGBA(x, y, value);
             }
         }
         return image;
     }
 
-    // ===== 预乘 alpha 反算 =====
-
-    /**
-     * 透明底烘焙时 FBO 里是预乘 alpha，直接上传会让半透明边缘发黑。
-     * 注意 {@link NativeImage#getPixelRGBA} 名义是 RGBA、实际按 ABGR 打包
-     * （项目里 {@code SignBakeBench} 也在换 R/B）。
-     */
-    private static void unpremultiply(final NativeImage image) {
-        for (int y = 0; y < image.getHeight(); y++) {
-            for (int x = 0; x < image.getWidth(); x++) {
-                final int value = image.getPixelRGBA(x, y);
-                final int alpha = value >>> 24 & 0xFF;
-                if (alpha == 0 || alpha == 0xFF) {
-                    continue;
-                }
-                final int blue = value >>> 16 & 0xFF;
-                final int green = value >>> 8 & 0xFF;
-                final int red = value & 0xFF;
-                final int scale = 255;
-                final int r = Math.min(255, red * scale / alpha);
-                final int g = Math.min(255, green * scale / alpha);
-                final int b = Math.min(255, blue * scale / alpha);
-                image.setPixelRGBA(x, y, alpha << 24 | b << 16 | g << 8 | r);
-            }
-        }
-    }
 }

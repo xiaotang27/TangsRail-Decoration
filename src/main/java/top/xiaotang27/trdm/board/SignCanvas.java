@@ -5,6 +5,7 @@ import com.mojang.blaze3d.vertex.PoseStack;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.packs.resources.Resource;
 import net.minecraft.util.FormattedCharSequence;
@@ -13,9 +14,11 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.Predicate;
 
 /**
  * 画布绘制：把 {@link SignDocument} 的 90×64 单位按整数缩放画到 {@link GuiGraphics}。
@@ -77,7 +80,7 @@ public final class SignCanvas {
      */
     public static void draw(final GuiGraphics gg, final SignDocument doc, final int scale,
                             final boolean drawDecorations) {
-        draw(gg, doc, scale, drawDecorations, true);
+        draw(gg, doc, scale, drawDecorations, true, null);
     }
 
     /**
@@ -86,6 +89,16 @@ public final class SignCanvas {
      */
     public static void draw(final GuiGraphics gg, final SignDocument doc, final int scale,
                             final boolean drawDecorations, final boolean drawText) {
+        draw(gg, doc, scale, drawDecorations, drawText, null);
+    }
+
+    /**
+     * @param textVisible 文本元素是否可见；null = 全画。编辑器用它跳过和下拉菜单/取色器
+     *                    重叠的文字，避免文字批次压到弹层上
+     */
+    public static void draw(final GuiGraphics gg, final SignDocument doc, final int scale,
+                            final boolean drawDecorations, final boolean drawText,
+                            final Predicate<SignElement> textVisible) {
         final Font font = Minecraft.getInstance().font;
         final int width = SignDocument.CANVAS_W * scale;
         final int height = SignDocument.CANVAS_H * scale;
@@ -106,11 +119,12 @@ public final class SignCanvas {
             switch (element) {
                 case SignElement.Rect rect -> drawRect(gg, rect, scale);
                 case SignElement.Text text -> {
-                    if (drawText) {
+                    if (drawText && (textVisible == null || textVisible.test(text))) {
                         drawText(gg, font, text, scale);
                     }
                 }
                 case SignElement.Image image -> drawImage(gg, image, scale);
+                case SignElement.Shape shape -> drawShape(gg, shape, scale);
             }
         }
         gg.flush();
@@ -159,6 +173,197 @@ public final class SignCanvas {
         gg.flush();
     }
 
+    /**
+     * 画布内文本选区高亮：按实际排版行铺半透明蓝条，画在文字之后，文字仍然看得清。
+     *
+     * @param start 选区起点（UTF-16，含）
+     * @param end   选区终点（UTF-16，不含）
+     */
+    public static void drawTextSelection(final GuiGraphics gg, final Font font, final SignElement.Text text,
+                                         final int start, final int end, final int scale) {
+        if (start >= end) {
+            return;
+        }
+        final SignLayout.Result result = SignLayout.layout(font, text);
+        final List<SignTextCaret.LineRange> ranges = SignTextCaret.lineRanges(font, text);
+        final List<String> lines = SignTextCaret.visualLines(font, text);
+        if (result.lines().isEmpty() || ranges.isEmpty()) {
+            return;
+        }
+        final float glyph = SignElement.fontScale(result.size());
+        for (int index = 0; index < result.lines().size() && index < ranges.size(); index++) {
+            final SignTextCaret.LineRange range = ranges.get(index);
+            final int from = Math.max(start, range.start());
+            final int to = Math.min(end, range.end());
+            if (from >= to) {
+                continue;
+            }
+            final String plain = index < lines.size() ? lines.get(index) : "";
+            final int columnStart = Math.max(0, Math.min(plain.length(), from - range.start()));
+            final int columnEnd = Math.max(0, Math.min(plain.length(), to - range.start()));
+            if (columnStart >= columnEnd) {
+                continue;
+            }
+            final SignLayout.Line line = result.lines().get(index);
+            final float x0 = line.x() + font.width(Component.literal(plain.substring(0, columnStart))) * glyph;
+            final float x1 = line.x() + font.width(Component.literal(plain.substring(0, columnEnd))) * glyph;
+            final int py = Math.round(line.y() * scale);
+            final int ph = Math.max(2, Math.round(SignLayout.CHAR_HEIGHT * glyph * scale));
+            gg.fill(Math.round(x0 * scale), py, Math.round(x1 * scale), py + ph, 0x5590C8FF);
+        }
+        gg.flush();
+    }
+
+    // ===== 形状（圆 / 圆环 / 三角形，v2）=====
+
+    /** 圆 / 圆环 / 三角形，全部用 fill 按扫描线拼，像素风格不做抗锯齿。 */
+    public static void drawShape(final GuiGraphics gg, final SignElement.Shape shape, final int scale) {
+        final int x = Math.round(shape.x * scale);
+        final int y = Math.round(shape.y * scale);
+        final int w = Math.round(shape.w * scale);
+        final int h = Math.round(shape.h * scale);
+        if (w <= 0 || h <= 0) {
+            return;
+        }
+        final float cx = x + w / 2F;
+        final float cy = y + h / 2F;
+        final float rx = w / 2F;
+        final float ry = h / 2F;
+        final int stroke = shape.strokeWidth * scale;
+        switch (shape.kind) {
+            case CIRCLE -> {
+                ellipseBand(gg, cx, cy, rx, ry, 0F, shape.fill);
+                if (stroke > 0) {
+                    ellipseBand(gg, cx, cy, rx, ry, stroke, shape.stroke);
+                }
+            }
+            case RING -> {
+                final int ring = Math.max(1, shape.ringWidth * scale);
+                ellipseBand(gg, cx, cy, rx, ry, ring, shape.fill);
+                if (stroke > 0) {
+                    ellipseBand(gg, cx, cy, rx, ry, stroke, shape.stroke);
+                    final float inner = Math.max(0F, Math.min(rx, ry) - ring);
+                    if (inner > 0F) {
+                        final float ix = Math.max(0F, rx - ring + stroke);
+                        final float iy = Math.max(0F, ry - ring + stroke);
+                        ellipseBand(gg, cx, cy, ix, iy, stroke, shape.stroke);
+                    }
+                }
+            }
+            case TRIANGLE -> {
+                triangleFill(gg, x, y, w, h, shape.direction, shape.fill);
+                if (stroke > 0) {
+                    triangleOutline(gg, x, y, w, h, shape.direction, stroke, shape.stroke);
+                }
+            }
+        }
+        gg.flush();
+    }
+
+    /**
+     * 椭圆环带：外半径 (rx,ry)，向内厚 thickness；thickness ≤ 0 表示实心椭圆。
+     * 每行画左右两段，圆环/描边都靠它拼。
+     */
+    private static void ellipseBand(final GuiGraphics gg, final float cx, final float cy, final float rx,
+                                    final float ry, final float thickness, final int color) {
+        if (rx <= 0F || ry <= 0F) {
+            return;
+        }
+        final float innerRx = Math.max(0F, rx - thickness);
+        final float innerRy = Math.max(0F, ry - thickness);
+        final int top = Math.round(cy - ry);
+        final int bottom = Math.round(cy + ry);
+        for (int py = top; py < bottom; py++) {
+            final float dy = py + 0.5F - cy;
+            final float outerT = 1F - (dy * dy) / (ry * ry);
+            if (outerT <= 0F) {
+                continue;
+            }
+            final float halfOuter = rx * (float) Math.sqrt(outerT);
+            final int left = Math.round(cx - halfOuter);
+            final int right = Math.round(cx + halfOuter);
+            if (right <= left) {
+                continue;
+            }
+            if (thickness <= 0F || innerRx <= 0F || innerRy <= 0F) {
+                gg.fill(left, py, right, py + 1, color);
+                continue;
+            }
+            final float innerT = 1F - (dy * dy) / (innerRy * innerRy);
+            if (innerT <= 0F) {
+                gg.fill(left, py, right, py + 1, color);
+                continue;
+            }
+            final float halfInner = innerRx * (float) Math.sqrt(innerT);
+            final int innerLeft = Math.round(cx - halfInner);
+            final int innerRight = Math.round(cx + halfInner);
+            if (innerLeft > left) {
+                gg.fill(left, py, innerLeft, py + 1, color);
+            }
+            if (right > innerRight) {
+                gg.fill(innerRight, py, right, py + 1, color);
+            }
+        }
+    }
+
+    /** 三角形填充：按行（上下朝向）或按列（左右朝向）扫。 */
+    private static void triangleFill(final GuiGraphics gg, final int x, final int y, final int w, final int h,
+                                     final int direction, final int color) {
+        if (direction <= 1) {
+            for (int row = 0; row < h; row++) {
+                final float ratio = h <= 1 ? 1F : (direction == 0 ? (float) row / (h - 1)
+                        : (float) (h - 1 - row) / (h - 1));
+                final float half = w / 2F * ratio;
+                final int left = Math.round(x + w / 2F - half);
+                final int right = Math.round(x + w / 2F + half);
+                if (right > left) {
+                    gg.fill(left, y + row, right, y + row + 1, color);
+                }
+            }
+        } else {
+            for (int col = 0; col < w; col++) {
+                final float ratio = w <= 1 ? 1F : (direction == 2 ? (float) col / (w - 1)
+                        : (float) (w - 1 - col) / (w - 1));
+                final float half = h / 2F * ratio;
+                final int top = Math.round(y + h / 2F - half);
+                final int bottom = Math.round(y + h / 2F + half);
+                if (bottom > top) {
+                    gg.fill(x + col, top, x + col + 1, bottom, color);
+                }
+            }
+        }
+    }
+
+    private static void triangleOutline(final GuiGraphics gg, final int x, final int y, final int w, final int h,
+                                        final int direction, final int thickness, final int color) {
+        final int cx = Math.round(x + w / 2F);
+        final int cy = Math.round(y + h / 2F);
+        final int[][] points = switch (direction) {
+            case 0 -> new int[][]{{cx, y}, {x, y + h}, {x + w, y + h}};
+            case 1 -> new int[][]{{cx, y + h}, {x, y}, {x + w, y}};
+            case 2 -> new int[][]{{x, cy}, {x + w, y}, {x + w, y + h}};
+            default -> new int[][]{{x + w, cy}, {x, y}, {x, y + h}};
+        };
+        for (int index = 0; index < 3; index++) {
+            final int[] from = points[index];
+            final int[] to = points[(index + 1) % 3];
+            drawLine(gg, from[0], from[1], to[0], to[1], Math.max(1, thickness), color);
+        }
+    }
+
+    /** 像素直线：按较长轴采样，每步画一个小方块，粗线也不虚。 */
+    private static void drawLine(final GuiGraphics gg, final int x0, final int y0, final int x1, final int y1,
+                                 final int thickness, final int color) {
+        final int steps = Math.max(1, Math.max(Math.abs(x1 - x0), Math.abs(y1 - y0)));
+        final int half = thickness / 2;
+        for (int step = 0; step <= steps; step++) {
+            final float t = (float) step / steps;
+            final int px = Math.round(x0 + (x1 - x0) * t);
+            final int py = Math.round(y0 + (y1 - y0) * t);
+            gg.fill(px - half, py - half, px - half + thickness, py - half + thickness, color);
+        }
+    }
+
     // ===== 文本 =====
 
     /**
@@ -182,6 +387,35 @@ public final class SignCanvas {
             // 文字攒批，必须 flush 才不压住后面的 fill
             gg.flush();
         }
+    }
+
+    /**
+     * 画布内文本光标（v2）：位置按实际排版结果算，白边黑芯，浅色/深色背景都能看清。
+     *
+     * @param caret 文本下标（UTF-16），调用方保证在 [0, text.length()]
+     */
+    public static void drawCaret(final GuiGraphics gg, final Font font, final SignElement.Text text,
+                                 final int caret, final int scale) {
+        final SignLayout.Result result = SignLayout.layout(font, text);
+        if (result.lines().isEmpty()) {
+            return;
+        }
+        final SignTextCaret.Pos pos = SignTextCaret.atOffset(font, text, caret);
+        final int lineIndex = Math.max(0, Math.min(result.lines().size() - 1, pos.line()));
+        final SignLayout.Line line = result.lines().get(lineIndex);
+        final List<String> visual = SignTextCaret.visualLines(font, text);
+        final String plain = lineIndex < visual.size() ? visual.get(lineIndex) : "";
+        final int column = Math.max(0, Math.min(plain.length(), pos.column()));
+        final float glyph = SignElement.fontScale(result.size());
+        final float x = line.x() + font.width(Component.literal(plain.substring(0, column))) * glyph;
+        final int px = Math.round(x * scale);
+        final int py = Math.round(line.y() * scale);
+        final int height = Math.max(2, Math.round(SignLayout.CHAR_HEIGHT * glyph * scale));
+        final int width = Math.max(1, Math.round(scale / 6F));
+        // 白边黑芯：黑字白底、白字深底都看得见
+        gg.fill(px - 1, py - 1, px + width + 1, py + height + 1, 0xFFFFFFFF);
+        gg.fill(px, py, px + width, py + height, 0xFF000000);
+        gg.flush();
     }
 
     // ===== 贴图 =====

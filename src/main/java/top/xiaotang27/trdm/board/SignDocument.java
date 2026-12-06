@@ -10,6 +10,8 @@ import com.google.gson.stream.JsonToken;
 import java.io.StringReader;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Collection;
+import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -261,6 +263,74 @@ public final class SignDocument {
         }
         elements.add(copy);
         return copy;
+    }
+
+    /**
+     * 批量复制（Ctrl+D / 多选）：按传入顺序依次复制并叠放偏移 2 单位。
+     * 达到元素上限后停止，返回实际复制出的副本（可能为空）。
+     */
+    public List<SignElement> duplicateAll(final Collection<String> ids) {
+        final List<SignElement> copies = new ArrayList<>();
+        if (ids == null) {
+            return copies;
+        }
+        for (final String id : ids) {
+            final SignElement copy = duplicate(id);
+            if (copy == null) {
+                break;
+            }
+            copies.add(copy);
+        }
+        return copies;
+    }
+
+    /** 批量删除，返回删掉的个数。 */
+    public int removeAll(final Collection<String> ids) {
+        if (ids == null) {
+            return 0;
+        }
+        int removed = 0;
+        for (final String id : new ArrayList<>(ids)) {
+            if (remove(id)) {
+                removed++;
+            }
+        }
+        return removed;
+    }
+
+    /**
+     * 批量上移一层：保持选中元素的相对顺序，整组一起越过上方未选中的元素。
+     * 从数组高位往低位移动，相邻的选中元素不会互相卡住。
+     */
+    public boolean raiseAll(final Collection<String> ids) {
+        return shiftAll(ids, true);
+    }
+
+    /** 批量下移一层（与 {@link #raiseAll} 对称，从低位往高位移动）。 */
+    public boolean lowerAll(final Collection<String> ids) {
+        return shiftAll(ids, false);
+    }
+
+    private boolean shiftAll(final Collection<String> ids, final boolean up) {
+        if (ids == null || ids.isEmpty()) {
+            return false;
+        }
+        final List<SignElement> ordered = new ArrayList<>();
+        for (final String id : ids) {
+            final SignElement element = byId(id);
+            if (element != null) {
+                ordered.add(element);
+            }
+        }
+        ordered.sort(Comparator.comparingInt(element -> indexOf(element.id)));
+        if (up) {
+            java.util.Collections.reverse(ordered);
+        }
+        boolean changed = false;
+        for (final SignElement element : ordered) {
+            changed |= up ? moveUp(element.id) : moveDown(element.id);
+        }
+        return changed;
     }
 
     /** 生成一个未占用的 id。 */

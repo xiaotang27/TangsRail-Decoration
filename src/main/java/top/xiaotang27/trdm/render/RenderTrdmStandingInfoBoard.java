@@ -2,6 +2,7 @@ package top.xiaotang27.trdm.render;
 
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.LightTexture;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.RenderType;
@@ -32,6 +33,9 @@ public class RenderTrdmStandingInfoBoard<T extends BlockTrdmStandingInfoBoard.Ti
     /** 面板离背板表面 0.02 像素，避免 z-fighting（沿用 RenderTrdmPis 的做法）。 */
     private static final float SURFACE_GAP = 0.02F / 16F;
 
+    /** 超过这个距离不再提交外壳/面板绘制（方块本身 INVISIBLE，远处看不见就跳过）。 */
+    private static final double RENDER_DISTANCE_SQ = 256D * 256D;
+
     /** 模型坐标 → 世界的映射中心：模型 (8,8,8) 落在方块中心。 */
     private static final float CENTRE_X = 8F;
     private static final float CENTRE_Y = 8F;
@@ -42,6 +46,11 @@ public class RenderTrdmStandingInfoBoard<T extends BlockTrdmStandingInfoBoard.Ti
                        final MultiBufferSource buffers, final int light, final int overlay) {
         final Level level = entity.getLevel();
         if (level == null) {
+            return;
+        }
+        final Minecraft mc = Minecraft.getInstance();
+        if (mc.player != null
+                && mc.player.distanceToSqr(Vec3.atCenterOf(entity.getBlockPos())) > RENDER_DISTANCE_SQ) {
             return;
         }
         final BlockState state = level.getBlockState(entity.getBlockPos());
