@@ -2,6 +2,7 @@ package top.xiaotang27.trdm.board;
 
 import com.mojang.blaze3d.platform.NativeImage;
 import com.mojang.blaze3d.vertex.PoseStack;
+import com.mojang.math.Axis;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
@@ -116,16 +117,7 @@ public final class SignCanvas {
         }
 
         for (final SignElement element : doc.elements) {
-            switch (element) {
-                case SignElement.Rect rect -> drawRect(gg, rect, scale);
-                case SignElement.Text text -> {
-                    if (drawText && (textVisible == null || textVisible.test(text))) {
-                        drawText(gg, font, text, scale);
-                    }
-                }
-                case SignElement.Image image -> drawImage(gg, image, scale);
-                case SignElement.Shape shape -> drawShape(gg, shape, scale);
-            }
+            drawElement(gg, font, element, scale, drawText, textVisible);
         }
         gg.flush();
     }
@@ -214,6 +206,36 @@ public final class SignCanvas {
         gg.flush();
     }
 
+    /** 画单个元素；有旋转时绕元素中心转 Pose，所有类型统一处理。 */
+    private static void drawElement(final GuiGraphics gg, final Font font, final SignElement element,
+                                    final int scale, final boolean drawText,
+                                    final Predicate<SignElement> textVisible) {
+        final boolean rotated = element.rotation != 0F;
+        final PoseStack pose = gg.pose();
+        if (rotated) {
+            final float cx = (element.x + element.w / 2F) * scale;
+            final float cy = (element.y + element.h / 2F) * scale;
+            pose.pushPose();
+            pose.translate(cx, cy, 0F);
+            pose.mulPose(Axis.ZP.rotationDegrees(element.rotation));
+            pose.translate(-cx, -cy, 0F);
+        }
+        switch (element) {
+            case SignElement.Rect rect -> drawRect(gg, rect, scale);
+            case SignElement.Text text -> {
+                if (drawText && (textVisible == null || textVisible.test(text))) {
+                    drawText(gg, font, text, scale);
+                }
+            }
+            case SignElement.Image image -> drawImage(gg, image, scale);
+            case SignElement.Shape shape -> drawShape(gg, shape, scale);
+            case SignElement.Badge badge -> drawBadge(gg, badge, scale);
+        }
+        if (rotated) {
+            pose.popPose();
+        }
+    }
+
     // ===== 形状（圆 / 圆环 / 三角形，v2）=====
 
     /** 圆 / 圆环 / 三角形，全部用 fill 按扫描线拼，像素风格不做抗锯齿。 */
@@ -256,6 +278,7 @@ public final class SignCanvas {
                     triangleOutline(gg, x, y, w, h, shape.direction, stroke, shape.stroke);
                 }
             }
+            case ARROW -> arrowFill(gg, x, y, w, h, shape.direction, shape.fill);
         }
         gg.flush();
     }
@@ -330,6 +353,34 @@ public final class SignCanvas {
                 if (bottom > top) {
                     gg.fill(x + col, top, x + col + 1, bottom, color);
                 }
+            }
+        }
+    }
+
+    /** 箭头：矩形箭杆 + 三角箭头；direction 0 上 / 1 下 / 2 左 / 3 右。 */
+    private static void arrowFill(final GuiGraphics gg, final int x, final int y, final int w, final int h,
+                                  final int direction, final int color) {
+        if (direction <= 1) {
+            final int head = Math.max(2, Math.min(h / 2, Math.max(1, Math.round(w * 0.9F))));
+            final int shaft = Math.max(2, Math.round(w * 0.42F));
+            final int shaftX = x + (w - shaft) / 2;
+            if (direction == 0) {
+                triangleFill(gg, x, y, w, head, 0, color);
+                gg.fill(shaftX, y + Math.max(0, head - 1), shaftX + shaft, y + h, color);
+            } else {
+                triangleFill(gg, x, y + h - head, w, head, 1, color);
+                gg.fill(shaftX, y, shaftX + shaft, y + h - Math.max(0, head - 1), color);
+            }
+        } else {
+            final int head = Math.max(2, Math.min(w / 2, Math.max(1, Math.round(h * 0.9F))));
+            final int shaft = Math.max(2, Math.round(h * 0.42F));
+            final int shaftY = y + (h - shaft) / 2;
+            if (direction == 2) {
+                triangleFill(gg, x, y, head, h, 2, color);
+                gg.fill(x + Math.max(0, head - 1), shaftY, x + w, shaftY + shaft, color);
+            } else {
+                triangleFill(gg, x + w - head, y, head, h, 3, color);
+                gg.fill(x, shaftY, x + w - Math.max(0, head - 1), shaftY + shaft, color);
             }
         }
     }
@@ -415,6 +466,190 @@ public final class SignCanvas {
         // 白边黑芯：黑字白底、白字深底都看得见
         gg.fill(px - 1, py - 1, px + width + 1, py + height + 1, 0xFFFFFFFF);
         gg.fill(px, py, px + width, py + height, 0xFF000000);
+        gg.flush();
+    }
+
+    /** TRDM 线路徽章样式：线路色圆角方块 + 大数字 / 号线 / Line N，使用 MC 字体。 */
+    private static void drawRouteBadge(final GuiGraphics gg, final SignElement.Badge badge, final int scale) {
+        final float sideUnits = Math.min(badge.w, badge.h);
+        final float x = (badge.x + (badge.w - sideUnits) / 2F) * scale;
+        final float y = (badge.y + (badge.h - sideUnits) / 2F) * scale;
+        final int size = Math.max(1, Math.round(sideUnits * scale));
+
+        final SignElement.Rect base = new SignElement.Rect("", x / scale, y / scale, sideUnits, sideUnits);
+        base.fill = badge.routeColor | 0xFF000000;
+        base.stroke = badge.stroke;
+        base.strokeWidth = badge.strokeWidth;
+        base.radius = Math.max(2, Math.round(sideUnits * 0.18F));
+        drawRect(gg, base, scale);
+
+        final String[] route = splitRouteName(badge.routeName);
+        final String chinese = route[0];
+        final String english = route[1];
+        final int textColor = isLightColor(badge.routeColor) ? 0xFF000000 : 0xFFFFFFFF;
+        final Font font = Minecraft.getInstance().font;
+
+        int digitEnd = 0;
+        while (digitEnd < chinese.length() && Character.isDigit(chinese.charAt(digitEnd))) {
+            digitEnd++;
+        }
+        final String number = digitEnd > 0 ? chinese.substring(0, digitEnd) : "";
+        final String suffix = digitEnd > 0 ? chinese.substring(digitEnd).trim() : chinese;
+
+        final float pad = size * 0.06F;
+        final float gap = size * 0.04F;
+        if (!number.isEmpty()) {
+            float numberGlyph = size * 0.72F / 8F;
+            float suffixGlyph = size * 0.25F / 8F;
+            float englishGlyph = size * 0.21F / 8F;
+            float numberWidth = font.width(Component.literal(number)) * numberGlyph;
+            float suffixWidth = suffix.isEmpty() ? 0F : font.width(Component.literal(suffix)) * suffixGlyph;
+            float englishWidth = english.isEmpty() ? 0F : font.width(Component.literal(english)) * englishGlyph;
+            // 「号线」字号按「Line N」的宽度反推，让两行右端一样宽
+            if (!suffix.isEmpty() && !english.isEmpty() && suffixWidth > 0F && englishWidth > 0F) {
+                suffixGlyph *= englishWidth / suffixWidth;
+                suffixWidth = font.width(Component.literal(suffix)) * suffixGlyph;
+            }
+            final float available = size - pad * 2F - gap;
+            float natural = numberWidth + Math.max(suffixWidth, englishWidth);
+            if (natural > available && natural > 0F) {
+                final float shrink = available / natural;
+                numberGlyph *= shrink;
+                suffixGlyph *= shrink;
+                englishGlyph *= shrink;
+                numberWidth = font.width(Component.literal(number)) * numberGlyph;
+                suffixWidth = suffix.isEmpty() ? 0F : font.width(Component.literal(suffix)) * suffixGlyph;
+                englishWidth = english.isEmpty() ? 0F : font.width(Component.literal(english)) * englishGlyph;
+            }
+            // 等宽后若两行纵向太高，再一起缩，宽度仍然保持相等
+            final float columnHeight = 8F * suffixGlyph + (english.isEmpty() ? 0F : gap + 8F * englishGlyph);
+            if (columnHeight > size * 0.9F && columnHeight > 0F) {
+                final float shrink = size * 0.9F / columnHeight;
+                suffixGlyph *= shrink;
+                englishGlyph *= shrink;
+                suffixWidth = suffix.isEmpty() ? 0F : font.width(Component.literal(suffix)) * suffixGlyph;
+                englishWidth = english.isEmpty() ? 0F : font.width(Component.literal(english)) * englishGlyph;
+            }
+            final float numberHeight = 8F * numberGlyph;
+            drawScaledText(gg, font, number, x + pad, y + (size - numberHeight) / 2F, numberGlyph, textColor);
+            final float columnX = x + pad + numberWidth + gap;
+            final float suffixHeight = 8F * suffixGlyph;
+            final float englishHeight = 8F * englishGlyph;
+            float block = 0F;
+            if (!suffix.isEmpty()) {
+                block += suffixHeight;
+            }
+            if (!english.isEmpty()) {
+                block += englishHeight;
+            }
+            if (!suffix.isEmpty() && !english.isEmpty()) {
+                block += gap;
+            }
+            float cursorY = y + (size - block) / 2F;
+            if (!suffix.isEmpty()) {
+                drawScaledText(gg, font, suffix, columnX, cursorY, suffixGlyph, textColor);
+                cursorY += suffixHeight + gap;
+            }
+            if (!english.isEmpty()) {
+                drawScaledText(gg, font, english, columnX, cursorY, englishGlyph, textColor);
+            }
+        } else {
+            // 纯文字线路：中文在上、英文在下，水平居中
+            float nameGlyph = size * 0.38F / 8F;
+            float subGlyph = size * 0.24F / 8F;
+            final float maxWidth = size - pad * 2F;
+            float nameWidth = font.width(Component.literal(chinese)) * nameGlyph;
+            float subWidth = english.isEmpty() ? 0F : font.width(Component.literal(english)) * subGlyph;
+            final float natural = Math.max(nameWidth, subWidth);
+            if (natural > maxWidth && natural > 0F) {
+                final float shrink = maxWidth / natural;
+                nameGlyph *= shrink;
+                subGlyph *= shrink;
+                nameWidth = font.width(Component.literal(chinese)) * nameGlyph;
+                subWidth = english.isEmpty() ? 0F : font.width(Component.literal(english)) * subGlyph;
+            }
+            final float nameHeight = 8F * nameGlyph;
+            final float subHeight = english.isEmpty() ? 0F : 8F * subGlyph;
+            final float block = nameHeight + (english.isEmpty() ? 0F : gap + subHeight);
+            float cursorY = y + (size - block) / 2F;
+            drawScaledText(gg, font, chinese, x + (size - nameWidth) / 2F, cursorY, nameGlyph, textColor);
+            if (!english.isEmpty()) {
+                cursorY += nameHeight + gap;
+                drawScaledText(gg, font, english, x + (size - subWidth) / 2F, cursorY, subGlyph, textColor);
+            }
+        }
+    }
+
+    private static void drawScaledText(final GuiGraphics gg, final Font font, final String text, final float x,
+                                       final float y, final float glyph, final int color) {
+        final PoseStack pose = gg.pose();
+        pose.pushPose();
+        pose.translate(x, y, 0F);
+        pose.scale(glyph, glyph, 1F);
+        gg.drawString(font, Component.literal(text), 0, 0, color, false);
+        pose.popPose();
+    }
+
+    private static String[] splitRouteName(final String raw) {
+        final String name = raw == null ? "" : raw.trim();
+        final String[] parts = name.split("\\|");
+        final StringBuilder english = new StringBuilder();
+        for (int index = 1; index < parts.length; index++) {
+            final String part = parts[index].trim();
+            if (!part.isEmpty()) {
+                if (english.length() > 0) {
+                    english.append(' ');
+                }
+                english.append(part);
+            }
+        }
+        return new String[]{parts.length == 0 ? "" : parts[0].trim(), english.toString()};
+    }
+
+    private static boolean isLightColor(final int color) {
+        final int red = color >> 16 & 0xFF;
+        final int green = color >> 8 & 0xFF;
+        final int blue = color & 0xFF;
+        return 0.299F * red + 0.587F * green + 0.114F * blue > 140F;
+    }
+
+    /** 线路徽章：圆角底 + 居中线路文字；文字按框自动缩到放得下。 */
+    public static void drawBadge(final GuiGraphics gg, final SignElement.Badge badge, final int scale) {
+        if (badge.routeName != null && !badge.routeName.isEmpty()) {
+            drawRouteBadge(gg, badge, scale);
+            return;
+        }
+        final SignElement.Rect base = new SignElement.Rect("", badge.x, badge.y, badge.w, badge.h);
+        base.fill = badge.fill;
+        base.stroke = badge.stroke;
+        base.strokeWidth = badge.strokeWidth;
+        base.radius = badge.radius;
+        drawRect(gg, base, scale);
+
+        final String content = badge.text == null ? "" : badge.text;
+        if (content.isEmpty()) {
+            return;
+        }
+        final Font font = Minecraft.getInstance().font;
+        // 文字随徽章高度一起缩放：默认 12 单位高时 size3 为基准，拉大/缩小整枚徽章时字同步变
+        float glyph = SignElement.fontScale(badge.textSize) * (badge.h / 12F);
+        final float maxW = badge.w * scale - 4F * scale;
+        final float maxH = badge.h * scale - 2F * scale;
+        float textW = font.width(Component.literal(content)) * glyph * scale;
+        float textH = SignLayout.CHAR_HEIGHT * glyph * scale;
+        while ((textW > maxW || textH > maxH) && glyph > 0.2F) {
+            glyph *= 0.9F;
+            textW = font.width(Component.literal(content)) * glyph * scale;
+            textH = SignLayout.CHAR_HEIGHT * glyph * scale;
+        }
+        final float cx = (badge.x + badge.w / 2F) * scale;
+        final float cy = (badge.y + badge.h / 2F) * scale;
+        final PoseStack pose = gg.pose();
+        pose.pushPose();
+        pose.translate(cx - textW / 2F, cy - textH / 2F, 0F);
+        pose.scale(glyph * scale, glyph * scale, 1F);
+        gg.drawString(font, Component.literal(content), 0, 0, badge.textColor, false);
+        pose.popPose();
         gg.flush();
     }
 

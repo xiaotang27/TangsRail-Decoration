@@ -155,7 +155,7 @@ public class TextureCropScreen extends TrdmScreenBase {
 
     @Override
     protected void renderPage(final GuiGraphics gg, final float mx, final float my) {
-        rect(gg, 0, 0, DESIGN_W, DESIGN_H, 0x66000000);
+        rect(gg, 0, 0, DESIGN_W, DESIGN_H, 0xFF171717);
         text(gg, Component.translatable("gui.trdm.crop.title"), TITLE_X, TITLE_Y, F_TITLE, PAPER);
         renderButton(gg, WHOLE_X, BTN_Y, BTN_W, BTN_H, "gui.trdm.crop.whole", available, mx, my);
         renderButton(gg, CANCEL_X, BTN_Y, BTN_W, BTN_H, "gui.trdm.crop.cancel", true, mx, my);

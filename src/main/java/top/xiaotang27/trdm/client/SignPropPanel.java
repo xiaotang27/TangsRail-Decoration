@@ -78,6 +78,8 @@ public final class SignPropPanel {
         TEXT,
         /** 多行文本框。 */
         BOX,
+        /** 单行文本输入（线路徽章文字）。 */
+        INPUT,
         /** 只读双字段（多选时的大小行）。 */
         DIM_PAIR,
         /** 多选对齐 / 分布按钮组。 */
@@ -127,8 +129,14 @@ public final class SignPropPanel {
             case SignElement.Text text -> y = buildText(rows, y, text, overflowText);
             case SignElement.Image image -> y = buildImage(rows, y, image);
             case SignElement.Shape shape -> y = buildShape(rows, y, shape);
+            case SignElement.Badge badge -> y = buildBadge(rows, y, badge);
             default -> y = buildFallback(rows, y);
         }
+        // 所有类型都有的通用字段
+        rows.add(Row.of(Kind.NUMBER, y, FIELD_H, "gui.trdm.signeditor.prop.rotation", "rotation"));
+        y += PROP_ROW;
+        rows.add(Row.of(Kind.CHECK, y, FIELD_H, "gui.trdm.signeditor.prop.locked", "locked"));
+        y += PROP_ROW;
         return rows;
     }
 
@@ -258,22 +266,56 @@ public final class SignPropPanel {
     private static float buildShape(final java.util.List<Row> rows, float y, final SignElement.Shape shape) {
         rows.add(Row.of(Kind.COLOR, y, FIELD_H, "gui.trdm.signeditor.prop.fill", "fill"));
         y += PROP_ROW;
-        rows.add(Row.of(Kind.COLOR, y, FIELD_H, "gui.trdm.signeditor.prop.stroke", "stroke"));
-        y += PROP_ROW;
-        rows.add(Row.of(Kind.NUMBER, y, FIELD_H, "gui.trdm.signeditor.prop.stroke_width", "strokeWidth"));
-        y += PROP_ROW;
+        if (shape.kind != SignElement.Shape.Kind.ARROW) {
+            rows.add(Row.of(Kind.COLOR, y, FIELD_H, "gui.trdm.signeditor.prop.stroke", "stroke"));
+            y += PROP_ROW;
+            rows.add(Row.of(Kind.NUMBER, y, FIELD_H, "gui.trdm.signeditor.prop.stroke_width", "strokeWidth"));
+            y += PROP_ROW;
+        }
         if (shape.kind == SignElement.Shape.Kind.RING) {
             rows.add(Row.of(Kind.NUMBER, y, FIELD_H, "gui.trdm.signeditor.prop.ring_width", "ringWidth"));
             y += PROP_ROW;
-        } else {
+        } else if (shape.kind != SignElement.Shape.Kind.ARROW) {
             rows.add(Row.of(Kind.CHECK, y, FIELD_H, "gui.trdm.signeditor.prop.lock_ratio", "lock"));
             y += PROP_ROW;
         }
-        if (shape.kind == SignElement.Shape.Kind.TRIANGLE) {
+        if (shape.kind == SignElement.Shape.Kind.TRIANGLE || shape.kind == SignElement.Shape.Kind.ARROW) {
             rows.add(new Row(Kind.SEGMENT, y, FIELD_H, "gui.trdm.signeditor.prop.direction", "direction",
                     null, "4"));
             y += PROP_ROW;
         }
+        rows.add(Row.pair(y, "gui.trdm.signeditor.prop.position", "x", "y"));
+        y += PROP_ROW;
+        rows.add(Row.pair(y, "gui.trdm.signeditor.prop.size", "w", "h"));
+        y += PROP_ROW;
+        rows.add(Row.of(Kind.NUMBER, y, FIELD_H, "gui.trdm.signeditor.prop.opacity", "opacity"));
+        y += PROP_ROW;
+        return y;
+    }
+
+    /** 线路徽章：线路选择 / 底色 / 描边 / 圆角 / 自定义文字 / 文字色 / 字号 / 位置 / 大小 / 不透明度。 */
+    private static float buildBadge(final java.util.List<Row> rows, float y, final SignElement.Badge badge) {
+        rows.add(new Row(Kind.BUTTON, y, FIELD_H, "gui.trdm.signeditor.prop.pick_route", "route", null, null));
+        y += PROP_ROW;
+        rows.add(new Row(Kind.TEXT, y, FIELD_H, "gui.trdm.signeditor.prop.route", "routeName", null, "value"));
+        y += PROP_ROW;
+        if (badge.routeName == null || badge.routeName.isEmpty()) {
+            // 没有选线路时保留自定义文字徽章
+            rows.add(Row.of(Kind.COLOR, y, FIELD_H, "gui.trdm.signeditor.prop.fill", "fill"));
+            y += PROP_ROW;
+            rows.add(Row.of(Kind.INPUT, y, FIELD_H, "gui.trdm.signeditor.prop.badge_text", "text"));
+            y += PROP_ROW;
+            rows.add(Row.of(Kind.COLOR, y, FIELD_H, "gui.trdm.signeditor.prop.text_color", "textColor"));
+            y += PROP_ROW;
+            rows.add(new Row(Kind.STEPPER, y, FIELD_H, "gui.trdm.signeditor.prop.text_size", "textSize", null, null));
+            y += PROP_ROW;
+        }
+        rows.add(Row.of(Kind.COLOR, y, FIELD_H, "gui.trdm.signeditor.prop.stroke", "stroke"));
+        y += PROP_ROW;
+        rows.add(Row.of(Kind.NUMBER, y, FIELD_H, "gui.trdm.signeditor.prop.stroke_width", "strokeWidth"));
+        y += PROP_ROW;
+        rows.add(Row.of(Kind.NUMBER, y, FIELD_H, "gui.trdm.signeditor.prop.radius", "radius"));
+        y += PROP_ROW;
         rows.add(Row.pair(y, "gui.trdm.signeditor.prop.position", "x", "y"));
         y += PROP_ROW;
         rows.add(Row.pair(y, "gui.trdm.signeditor.prop.size", "w", "h"));
@@ -303,7 +345,11 @@ public final class SignPropPanel {
             case "y" -> SignFormat.trim(element.y);
             case "w" -> SignFormat.trim(element.w);
             case "h" -> SignFormat.trim(element.h);
-            case "text" -> element instanceof SignElement.Text text ? text.text : "";
+            case "text" -> switch (element) {
+                case SignElement.Text text -> text.text;
+                case SignElement.Badge badge -> badge.text;
+                default -> "";
+            };
             case "size" -> element instanceof SignElement.Text text ? String.valueOf(text.size) : "1";
             case "align" -> element instanceof SignElement.Text text ? text.align.id : "center";
             case "valign" -> element instanceof SignElement.Text text ? text.valign.id : "middle";
@@ -314,12 +360,23 @@ public final class SignPropPanel {
             case "strokeWidth" -> switch (element) {
                 case SignElement.Rect rect -> String.valueOf(rect.strokeWidth);
                 case SignElement.Shape shape -> String.valueOf(shape.strokeWidth);
+                case SignElement.Badge badge -> String.valueOf(badge.strokeWidth);
                 default -> "0";
             };
-            case "radius" -> element instanceof SignElement.Rect rect ? String.valueOf(rect.radius) : "0";
+            case "radius" -> switch (element) {
+                case SignElement.Rect rect -> String.valueOf(rect.radius);
+                case SignElement.Badge badge -> String.valueOf(badge.radius);
+                default -> "0";
+            };
             case "ringWidth" -> element instanceof SignElement.Shape shape ? String.valueOf(shape.ringWidth) : "3";
             case "direction" -> element instanceof SignElement.Shape shape ? String.valueOf(shape.direction) : "0";
             case "lock" -> element instanceof SignElement.Shape shape && shape.lockRatio ? "1" : "0";
+            case "rotation" -> SignFormat.trim(element.rotation);
+            case "locked" -> element.locked ? "1" : "0";
+            case "textColor" -> element instanceof SignElement.Badge badge
+                    ? SignFormat.rgbHex(badge.textColor) : "#FFFFFF";
+            case "textSize" -> element instanceof SignElement.Badge badge ? String.valueOf(badge.textSize) : "3";
+            case "routeName" -> element instanceof SignElement.Badge badge ? badge.routeName : "";
             case "u" -> element instanceof SignElement.Image image ? String.valueOf(image.u) : "0";
             case "v" -> element instanceof SignElement.Image image ? String.valueOf(image.v) : "0";
             case "sw" -> element instanceof SignElement.Image image ? String.valueOf(image.sw) : "16";
@@ -365,6 +422,14 @@ public final class SignPropPanel {
                 default -> 0;
             };
         }
+        if (element instanceof SignElement.Badge badge) {
+            return switch (prop) {
+                case "fill" -> badge.fill;
+                case "stroke" -> badge.stroke;
+                case "textColor" -> badge.textColor;
+                default -> 0;
+            };
+        }
         return 0;
     }
 
@@ -380,18 +445,55 @@ public final class SignPropPanel {
                 if (number == null) {
                     return false;
                 }
-                switch (prop) {
-                    case "x" -> element.x = number;
-                    case "y" -> element.y = number;
-                    case "w" -> element.w = number;
-                    default -> element.h = number;
+                if (element instanceof SignElement.Badge badge && badge.w > 0F && badge.h > 0F
+                        && ("w".equals(prop) || "h".equals(prop))) {
+                    // 徽章只能等比缩放：改宽自动带高，改高自动带宽
+                    final float ratio = badge.w / badge.h;
+                    final float oldHeight = badge.h;
+                    final int oldRadius = badge.radius;
+                    if ("w".equals(prop)) {
+                        badge.w = number;
+                        badge.h = number / ratio;
+                    } else {
+                        badge.h = number;
+                        badge.w = number * ratio;
+                    }
+                    if (oldHeight > 0F) {
+                        badge.radius = Math.max(0, Math.min(SignElement.MAX_RADIUS,
+                                Math.round(oldRadius * (badge.h / oldHeight))));
+                    }
+                } else {
+                    switch (prop) {
+                        case "x" -> element.x = number;
+                        case "y" -> element.y = number;
+                        case "w" -> element.w = number;
+                        default -> element.h = number;
+                    }
                 }
             }
             case "text" -> {
-                if (!(element instanceof SignElement.Text text) || text.text.equals(value)) {
+                if (element instanceof SignElement.Text text) {
+                    if (text.text.equals(value)) {
+                        return false;
+                    }
+                    text.text = value;
+                } else if (element instanceof SignElement.Badge badge) {
+                    final String next = value.length() > SignElement.Badge.MAX_TEXT
+                            ? value.substring(0, SignElement.Badge.MAX_TEXT) : value;
+                    if (badge.text.equals(next)) {
+                        return false;
+                    }
+                    badge.text = next;
+                } else {
                     return false;
                 }
-                text.text = value;
+            }
+            case "textSize" -> {
+                final Integer number = SignFormat.parseInt(value, SignElement.MIN_SIZE, SignElement.MAX_SIZE);
+                if (number == null || !(element instanceof SignElement.Badge badge) || badge.textSize == number) {
+                    return false;
+                }
+                badge.textSize = number;
             }
             case "size" -> {
                 final Integer number = SignFormat.parseInt(value, SignElement.MIN_SIZE, SignElement.MAX_SIZE);
@@ -417,6 +519,11 @@ public final class SignPropPanel {
                         return false;
                     }
                     rect.strokeWidth = number;
+                } else if (element instanceof SignElement.Badge badge) {
+                    if (badge.strokeWidth == number) {
+                        return false;
+                    }
+                    badge.strokeWidth = number;
                 } else if (element instanceof SignElement.Shape shape) {
                     if (shape.strokeWidth == number) {
                         return false;
@@ -446,12 +553,35 @@ public final class SignPropPanel {
                 }
                 shape.lockRatio = !shape.lockRatio;
             }
-            case "radius" -> {
-                final Integer number = SignFormat.parseInt(value, 0, SignElement.MAX_RADIUS);
-                if (number == null || !(element instanceof SignElement.Rect rect) || rect.radius == number) {
+            case "rotation" -> {
+                final Float number = SignFormat.parseUnit(value);
+                if (number == null || number < -180F || number > 180F) {
                     return false;
                 }
-                rect.radius = number;
+                if (Math.abs(element.rotation - number) < 0.0001F) {
+                    return false;
+                }
+                element.rotation = number;
+            }
+            case "locked" -> element.locked = !element.locked;
+            case "radius" -> {
+                final Integer number = SignFormat.parseInt(value, 0, SignElement.MAX_RADIUS);
+                if (number == null) {
+                    return false;
+                }
+                if (element instanceof SignElement.Rect rect) {
+                    if (rect.radius == number) {
+                        return false;
+                    }
+                    rect.radius = number;
+                } else if (element instanceof SignElement.Badge badge) {
+                    if (badge.radius == number) {
+                        return false;
+                    }
+                    badge.radius = number;
+                } else {
+                    return false;
+                }
             }
             case "u", "v", "sw", "sh" -> {
                 if (!(element instanceof SignElement.Image image)) {
@@ -471,7 +601,7 @@ public final class SignPropPanel {
                     default -> image.sh = number;
                 }
             }
-            case "fill", "color", "tint", "stroke" -> {
+            case "fill", "color", "tint", "stroke", "textColor" -> {
                 final Integer rgb = SignFormat.parseRgb(value);
                 if (rgb == null) {
                     return false;
@@ -533,11 +663,25 @@ public final class SignPropPanel {
             } else {
                 shape.fill = argb;
             }
+        } else if (element instanceof SignElement.Badge badge) {
+            switch (prop) {
+                case "stroke" -> badge.stroke = argb;
+                case "textColor" -> badge.textColor = argb;
+                default -> badge.fill = argb;
+            }
         }
     }
 
     /** 枚举类属性的下一档（SEGMENT / TWO / STEPPER 按钮用）。 */
     public static boolean cycle(final SignElement element, final String prop, final boolean forward) {
+        if (element instanceof SignElement.Badge badge && "textSize".equals(prop)) {
+            final int next = badge.textSize + (forward ? 1 : -1);
+            if (next < SignElement.MIN_SIZE || next > SignElement.MAX_SIZE) {
+                return false;
+            }
+            badge.textSize = next;
+            return true;
+        }
         if (element instanceof SignElement.Shape shape) {
             if ("direction".equals(prop)) {
                 final int next = (shape.direction + (forward ? 1 : 3)) % 4;

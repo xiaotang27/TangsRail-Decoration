@@ -7,7 +7,7 @@ import com.google.gson.JsonObject;
  * 字段直接可改（编辑器赋值后整份序列化做撤销快照），因此不做不可变拷贝。
  * 文档里 {@code elements} 的数组顺序 = 图层顺序，靠后的在上。
  */
-public sealed abstract class SignElement permits SignElement.Text, SignElement.Rect, SignElement.Image, SignElement.Shape {
+public sealed abstract class SignElement permits SignElement.Text, SignElement.Rect, SignElement.Image, SignElement.Shape, SignElement.Badge {
 
     // ===== 上限（主规划 §4.3）=====
     public static final int MAX_ELEMENTS = 32;
@@ -35,6 +35,12 @@ public sealed abstract class SignElement permits SignElement.Text, SignElement.R
     public float y;
     public float w;
     public float h;
+    /** 绕元素中心的旋转角（度，正数顺时针）。 */
+    public float rotation;
+    /** 锁定：不能拖动 / 缩放 / 方向键微调，属性与删除仍可用。 */
+    public boolean locked;
+    /** 组 id；同组的元素在编辑器里一起选中、一起移动。 */
+    public String group = "";
 
     protected SignElement(final String id, final float x, final float y, final float w, final float h) {
         this.id = id == null ? "" : id;
@@ -66,11 +72,47 @@ public sealed abstract class SignElement permits SignElement.Text, SignElement.R
     /** 数值 clamp 到合法区间（子类补自己的字段）。 */
     public abstract void clamp();
 
+    /** 点是否落在元素内（已考虑绕中心的旋转）。 */
+    public boolean contains(final float px, final float py) {
+        final float lx = localX(px, py);
+        final float ly = localY(px, py);
+        return lx >= x && lx <= x + w && ly >= y && ly <= y + h;
+    }
+
+    /** 世界/画布点 → 元素未旋转时的坐标（绕元素中心反旋）。 */
+    public float localX(final float px, final float py) {
+        if (rotation == 0F) {
+            return px;
+        }
+        final float cx = x + w / 2F;
+        final float cy = y + h / 2F;
+        final double rad = Math.toRadians(-rotation);
+        final float dx = px - cx;
+        final float dy = py - cy;
+        return (float) (cx + dx * Math.cos(rad) - dy * Math.sin(rad));
+    }
+
+    public float localY(final float px, final float py) {
+        if (rotation == 0F) {
+            return py;
+        }
+        final float cx = x + w / 2F;
+        final float cy = y + h / 2F;
+        final double rad = Math.toRadians(-rotation);
+        final float dx = px - cx;
+        final float dy = py - cy;
+        return (float) (cy + dx * Math.sin(rad) + dy * Math.cos(rad));
+    }
+
     /**
      * 几何 clamp：坐标不出 [-8,98]×[-8,72]，尺寸不小于 2。
      * 线是宽或高 ≤1 的退化矩形，必须在抬到最小值**之前**用原始值判定，否则线会被 clamp 撑成 2 粗。
      */
     public void clampGeometry() {
+        rotation = ((rotation % 360F) + 540F) % 360F - 180F;
+        if (group == null || group.length() > 24) {
+            group = group == null ? "" : group.substring(0, 24);
+        }
         final boolean thin = w <= 1F || h <= 1F;
         x = clamp(x, MIN_X, MAX_X);
         y = clamp(y, MIN_Y, MAX_Y);
@@ -108,6 +150,15 @@ public sealed abstract class SignElement permits SignElement.Text, SignElement.R
         json.addProperty("y", y);
         json.addProperty("w", w);
         json.addProperty("h", h);
+        if (rotation != 0F) {
+            json.addProperty("rotation", rotation);
+        }
+        if (locked) {
+            json.addProperty("locked", true);
+        }
+        if (group != null && !group.isEmpty()) {
+            json.addProperty("group", group);
+        }
         return json;
     }
 
@@ -141,6 +192,9 @@ public sealed abstract class SignElement permits SignElement.Text, SignElement.R
         final float y = readFloat(json, "y", 0F);
         final float w = readFloat(json, "w", 10F);
         final float h = readFloat(json, "h", 10F);
+        final float rotation = readFloat(json, "rotation", 0F);
+        final boolean locked = readBool(json, "locked", false);
+        final String group = readString(json, "group", "");
         final SignElement element = switch (type) {
             case TEXT -> {
                 final Text text = new Text(id, x, y, w, h);
@@ -174,6 +228,19 @@ public sealed abstract class SignElement permits SignElement.Text, SignElement.R
                 image.tint = SignColor.parse(readString(json, "tint", null), Image.DEFAULT_TINT);
                 yield image;
             }
+            case BADGE -> {
+                final Badge badge = new Badge(id, x, y, w, h);
+                badge.text = readString(json, "text", "1");
+                badge.routeName = readString(json, "routeName", "");
+                badge.routeColor = SignColor.parse(readString(json, "routeColor", null), 0xFF1E8E5A);
+                badge.fill = SignColor.parse(readString(json, "fill", null), Badge.DEFAULT_FILL);
+                badge.stroke = SignColor.parse(readString(json, "stroke", null), Badge.DEFAULT_STROKE);
+                badge.strokeWidth = readInt(json, "strokeWidth", 0);
+                badge.radius = readInt(json, "radius", 6);
+                badge.textColor = SignColor.parse(readString(json, "textColor", null), Badge.DEFAULT_TEXT);
+                badge.textSize = readInt(json, "textSize", 3);
+                yield badge;
+            }
             case SHAPE -> {
                 final Shape.Kind kind = Shape.Kind.fromId(readString(json, "shape", ""));
                 if (kind == null) {
@@ -185,13 +252,16 @@ public sealed abstract class SignElement permits SignElement.Text, SignElement.R
                 shape.strokeWidth = readInt(json, "strokeWidth", 0);
                 shape.ringWidth = readInt(json, "ringWidth", 3);
                 shape.direction = readInt(json, "direction", 0);
-                shape.lockRatio = readBool(json, "lock", true);
+                shape.lockRatio = readBool(json, "lock", kind != Shape.Kind.ARROW);
                 yield shape;
             }
         };
         if (element == null) {
             return null;
         }
+        element.rotation = rotation;
+        element.locked = locked;
+        element.group = group;
         element.clamp();
         return element;
     }
@@ -267,7 +337,7 @@ public sealed abstract class SignElement permits SignElement.Text, SignElement.R
     // ===== 类型与枚举 =====
 
     public enum Type {
-        TEXT("text"), RECT("rect"), IMAGE("image"), SHAPE("shape");
+        TEXT("text"), RECT("rect"), IMAGE("image"), SHAPE("shape"), BADGE("badge");
 
         public final String id;
 
@@ -450,7 +520,7 @@ public sealed abstract class SignElement permits SignElement.Text, SignElement.R
 
         /** 形状种类；id 进 JSON。 */
         public enum Kind {
-            TRIANGLE("triangle"), CIRCLE("circle"), RING("ring");
+            TRIANGLE("triangle"), CIRCLE("circle"), RING("ring"), ARROW("arrow");
 
             public final String id;
 
@@ -500,7 +570,7 @@ public sealed abstract class SignElement permits SignElement.Text, SignElement.R
             if (kind == Kind.RING) {
                 json.addProperty("ringWidth", ringWidth);
             }
-            if (kind == Kind.TRIANGLE) {
+            if (kind == Kind.TRIANGLE || kind == Kind.ARROW) {
                 json.addProperty("direction", direction);
             }
             return json;
@@ -516,6 +586,10 @@ public sealed abstract class SignElement permits SignElement.Text, SignElement.R
                 // 圆环必须是正圆，否则内外径不好定义
                 lockRatio = true;
             }
+            if (kind == Kind.ARROW) {
+                // 箭头靠长宽比决定箭杆/箭头比例，不做等比锁
+                lockRatio = false;
+            }
             if (lockRatio) {
                 final float side = Math.max(MIN_BOX, Math.min(w, h));
                 w = side;
@@ -524,6 +598,74 @@ public sealed abstract class SignElement permits SignElement.Text, SignElement.R
             if (kind == Kind.RING) {
                 ringWidth = Math.min(ringWidth, Math.max(1, (int) (Math.min(w, h) / 2F)));
             }
+        }
+    }
+
+    // ===== 线路徽章 =====
+
+    /** 圆角底 + 居中线路文字；作为单个元素插入，旋转/缩放/复制都按整体处理。 */
+    public static final class Badge extends SignElement {
+
+        public static final int DEFAULT_FILL = 0xFF1E5AA8;
+        public static final int DEFAULT_STROKE = 0xFFFFFFFF;
+        public static final int DEFAULT_TEXT = 0xFFFFFFFF;
+        public static final int MAX_TEXT = 8;
+
+        public String text = "1";
+        /** 选中的游戏内线路（MTR 的 "1号线|Line 1" 格式）；非空时按 TRDM 线路徽章样式绘制。 */
+        public String routeName = "";
+        public int routeColor = 0xFF1E8E5A;
+        public int fill = DEFAULT_FILL;
+        public int stroke = DEFAULT_STROKE;
+        public int strokeWidth = 0;
+        public int radius = 6;
+        public int textColor = DEFAULT_TEXT;
+        public int textSize = 3;
+
+        public Badge(final String id, final float x, final float y, final float w, final float h) {
+            super(id, x, y, w, h);
+        }
+
+        @Override
+        public Type type() {
+            return Type.BADGE;
+        }
+
+        @Override
+        public JsonObject write() {
+            final JsonObject json = writeCommon(Type.BADGE.id);
+            json.addProperty("text", text);
+            json.addProperty("routeName", routeName);
+            json.addProperty("routeColor", SignColor.format(routeColor));
+            json.addProperty("fill", SignColor.format(fill));
+            json.addProperty("stroke", SignColor.format(stroke));
+            json.addProperty("strokeWidth", strokeWidth);
+            json.addProperty("radius", radius);
+            json.addProperty("textColor", SignColor.format(textColor));
+            json.addProperty("textSize", textSize);
+            return json;
+        }
+
+        @Override
+        public void clamp() {
+            clampGeometry();
+            text = sanitizeText(text == null ? "" : text.replace('\n', ' '));
+            if (text.length() > MAX_TEXT) {
+                text = text.substring(0, MAX_TEXT);
+            }
+            routeName = routeName == null ? "" : routeName.trim();
+            if (routeName.length() > 64) {
+                routeName = routeName.substring(0, 64);
+            }
+            if (!routeName.isEmpty()) {
+                // TRDM 线路徽章是正方形
+                final float side = Math.max(MIN_BOX, Math.min(w, h));
+                w = side;
+                h = side;
+            }
+            strokeWidth = clamp(strokeWidth, 0, MAX_STROKE_WIDTH);
+            radius = clamp(radius, 0, MAX_RADIUS);
+            textSize = clamp(textSize, MIN_SIZE, MAX_SIZE);
         }
     }
 

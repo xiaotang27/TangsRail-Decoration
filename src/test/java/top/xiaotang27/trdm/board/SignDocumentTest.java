@@ -535,6 +535,56 @@ class SignDocumentTest {
         assertEquals("-1", SignFormat.trim(-1F));
     }
 
+    @Test
+    void commonRotationLockAndGroupRoundTrip() {
+        final SignDocument doc = new SignDocument(0xFF000000);
+        final SignElement.Text text = new SignElement.Text("t1", 10F, 10F, 20F, 10F);
+        text.text = "组";
+        text.rotation = 450F;
+        text.locked = true;
+        text.group = "g7";
+        doc.elements.add(text);
+        doc.assignIds();
+        doc.sanitize();
+
+        final SignDocument back = SignDocument.parse(doc.toJsonString());
+        assertNotNull(back);
+        final SignElement.Text restored = (SignElement.Text) back.byId("t1");
+        assertNotNull(restored);
+        assertEquals(90F, restored.rotation);
+        assertTrue(restored.locked);
+        assertEquals("g7", restored.group);
+    }
+
+    @Test
+    void rotatedElementHitTestUsesLocalSpace() {
+        final SignElement.Rect rect = new SignElement.Rect("r", 10F, 10F, 20F, 10F);
+        rect.rotation = 90F;
+        assertTrue(rect.contains(20F, 15F));
+        // 旋转 90° 后，原来左右方向变成上下方向
+        assertTrue(rect.contains(20F, 23F));
+        assertFalse(rect.contains(30F, 15F));
+    }
+
+    @Test
+    void arrowKeepsAspectAndDirection() {
+        final SignElement.Shape arrow = new SignElement.Shape("a", 4F, 8F, 24F, 10F,
+                SignElement.Shape.Kind.ARROW);
+        arrow.direction = 2;
+        arrow.lockRatio = true;
+        arrow.clamp();
+        assertFalse(arrow.lockRatio);
+        assertEquals(24F, arrow.w);
+        assertEquals(10F, arrow.h);
+        assertEquals(2, arrow.direction);
+        final SignElement back = SignElement.read(arrow.write());
+        assertNotNull(back);
+        final SignElement.Shape restored = (SignElement.Shape) back;
+        assertEquals(SignElement.Shape.Kind.ARROW, restored.kind);
+        assertEquals(2, restored.direction);
+        assertFalse(restored.lockRatio);
+    }
+
     // ===== 形状（圆 / 圆环 / 三角形）=====
 
     @Test
@@ -607,6 +657,51 @@ class SignDocumentTest {
         assertNull(SignElement.read(com.google.gson.JsonParser.parseString(
                 "{\"type\":\"shape\",\"shape\":\"hexagon\",\"x\":0,\"y\":0,\"w\":10,\"h\":10}")
                 .getAsJsonObject()));
+    }
+
+    @Test
+    void badgeRouteNameForcesSquareAndRoundTrips() {
+        final SignElement.Badge badge = new SignElement.Badge("b2", 4F, 8F, 30F, 20F);
+        badge.routeName = "1号线|Line 1";
+        badge.routeColor = 0xFF6AA84F;
+        badge.text = "ignored";
+        badge.clamp();
+        assertEquals(20F, badge.w);
+        assertEquals(20F, badge.h);
+
+        final SignElement back = SignElement.read(badge.write());
+        assertNotNull(back);
+        final SignElement.Badge restored = (SignElement.Badge) back;
+        assertEquals("1号线|Line 1", restored.routeName);
+        assertEquals(0xFF6AA84F, restored.routeColor);
+        assertEquals(20F, restored.w);
+        assertEquals(20F, restored.h);
+    }
+
+    @Test
+    void badgeRoundTripAndClamp() {
+        final SignDocument doc = new SignDocument(0xFF000000);
+        final SignElement.Badge badge = new SignElement.Badge("b1", 10F, 20F, 22F, 12F);
+        badge.text = "123456789012";
+        badge.textColor = 0xFFFF0000;
+        badge.textSize = 9;
+        badge.radius = 99;
+        badge.strokeWidth = 99;
+        doc.elements.add(badge);
+        doc.assignIds();
+        doc.sanitize();
+
+        final SignDocument back = SignDocument.parse(doc.toJsonString());
+        assertNotNull(back);
+        final SignElement.Badge restored = (SignElement.Badge) back.byId("b1");
+        assertNotNull(restored);
+        assertEquals("12345678", restored.text);
+        assertEquals(0xFFFF0000, restored.textColor);
+        assertEquals(SignElement.MAX_SIZE, restored.textSize);
+        assertEquals(SignElement.MAX_RADIUS, restored.radius);
+        assertEquals(SignElement.MAX_STROKE_WIDTH, restored.strokeWidth);
+        assertEquals(22F, restored.w);
+        assertEquals(12F, restored.h);
     }
 
     // ===== 多选批量操作 =====

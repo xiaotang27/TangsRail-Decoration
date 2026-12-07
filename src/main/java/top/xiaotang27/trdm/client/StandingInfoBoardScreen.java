@@ -5,6 +5,7 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.PoseStack;
+import com.mojang.math.Axis;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.core.BlockPos;
@@ -18,7 +19,6 @@ import top.xiaotang27.trdm.board.SignDocument;
 import top.xiaotang27.trdm.board.SignElement;
 import top.xiaotang27.trdm.board.SignFormat;
 import top.xiaotang27.trdm.board.SignLayout;
-import top.xiaotang27.trdm.board.SignTemplates;
 import top.xiaotang27.trdm.board.SignTextCaret;
 
 import java.util.ArrayDeque;
@@ -57,7 +57,7 @@ public class StandingInfoBoardScreen extends TrdmScreenBase {
      * 底下的世界会通过基类 renderBackground 的模糊/压暗透出来；面板和画布仍保持不透明，
      * 避免浅色文字压在世界画面上看不清。
      */
-    private static final int ED_BG = 0x99000000;
+    private static final int ED_BG = 0xFF171717;
     private static final int ED_PANEL = 0xFFD9D9D9;
     private static final int ED_PANEL_HEAD = 0xFF878787;
     private static final int ED_ROW = 0xFFAFAFAF;
@@ -71,6 +71,9 @@ public class StandingInfoBoardScreen extends TrdmScreenBase {
     private static final int ED_WARN = 0xFFFF3B30;
     private static final int ED_SCRIM = 0xA0000000;
     private static final int ED_CHECKER = 0xFFB8B8B8;
+    /** 勾选框选中：深黑灰纯色（不用浅灰，避免和未选中/悬停混在一起）。 */
+    private static final int ED_CHECK_ON = 0xFF2B2B2B;
+    private static final int ED_CHECK_BORDER = 0xFF0F0F0F;
 
     // ===== 字号（设计 px）=====
     private static final float F_TITLE = 25F;
@@ -84,7 +87,7 @@ public class StandingInfoBoardScreen extends TrdmScreenBase {
     private static final float MENU_Y = 30F;
     private static final float MENU_H = 20F;
     private static final float MENU_W = 34F;
-    private static final float[] MENU_X = {194F, 257F, 320F, 383F};
+    private static final float[] MENU_X = {194F, 257F, 320F};
     private static final float BTN_Y = 21F;
     private static final float BTN_W = 108F;
     private static final float BTN_H = 30F;
@@ -161,12 +164,12 @@ public class StandingInfoBoardScreen extends TrdmScreenBase {
     }
 
     private enum Menu {
-        FILE, EDIT, HELP, TEMPLATE, SHAPE, TEXT, IMAGE
+        FILE, EDIT, HELP, SHAPE, TEXT, IMAGE
     }
 
     /** 拖拽状态。 */
     private enum Drag {
-        NONE, MOVE, RESIZE, PAN, MARQUEE
+        NONE, MOVE, RESIZE, ROTATE, PAN, MARQUEE
     }
 
     /** 系统剪贴板里信息牌元素的标记前缀，避免把随便一段文本当元素解析。 */
@@ -199,6 +202,8 @@ public class StandingInfoBoardScreen extends TrdmScreenBase {
     private float propScroll;
     private boolean gridOn = true;
     private boolean snapOn = true;
+    /** 按住空格：画布拖动改成平移。 */
+    private boolean spaceDown;
     private boolean dirty;
     private boolean confirmClose;
 
@@ -240,6 +245,18 @@ public class StandingInfoBoardScreen extends TrdmScreenBase {
     private float dragOriginY;
     private float dragOriginW;
     private float dragOriginH;
+    private int dragOriginRadius;
+    /** 旋转手柄拖拽状态（设计坐标）。 */
+    private float rotateCentreX;
+    private float rotateCentreY;
+    private double rotateStartAngle;
+    private float rotateStartRotation;
+    /** 长按缩放手柄转为旋转：按下时间与位移阈值。 */
+    private static final long LONG_PRESS_MS = 450L;
+    private long resizePressAt;
+    private float resizePressX;
+    private float resizePressY;
+    private boolean resizeMoved;
     private long lastLayerClick;
     private long lastCanvasClick;
 
@@ -425,8 +442,8 @@ public class StandingInfoBoardScreen extends TrdmScreenBase {
     private void renderTopBar(final GuiGraphics gg, final float mx, final float my) {
         text(gg, Component.translatable("gui.trdm.signeditor.title"), TITLE_X, TITLE_Y2, F_TITLE, ED_PAPER);
         final String[] labels = {"gui.trdm.signeditor.menu.file", "gui.trdm.signeditor.menu.edit",
-                "gui.trdm.signeditor.menu.help", "gui.trdm.signeditor.menu.template"};
-        final Menu[] menus = {Menu.FILE, Menu.EDIT, Menu.HELP, Menu.TEMPLATE};
+                "gui.trdm.signeditor.menu.help"};
+        final Menu[] menus = {Menu.FILE, Menu.EDIT, Menu.HELP};
         for (int index = 0; index < labels.length; index++) {
             final float x = MENU_X[index];
             // 英文标签（Templates）比中文长，命中区按实际文字宽度放宽
@@ -507,6 +524,13 @@ public class StandingInfoBoardScreen extends TrdmScreenBase {
                 final SignElement element = reversed.get(index);
                 drawTypeIcon(gg, element, COL_L_X + 7F, rowY + 3F, ink);
                 text(gg, Component.translatable(typeNameKey(element)), COL_L_X + 18F, rowY + 3F, F_LABEL, ink);
+                final float markX = COL_L_X + COL_L_W - 36F;
+                if (element.group != null && !element.group.isEmpty()) {
+                    drawGroupIcon(gg, markX, rowY + 5F, ink);
+                }
+                if (element.locked) {
+                    drawLockIcon(gg, markX + 10F, rowY + 4F, ink);
+                }
                 // 右侧拖拽把手：三横线，提示这一行可以长按拖动排序
                 for (int grip = 0; grip < 3; grip++) {
                     rect(gg, COL_L_X + COL_L_W - 18F, rowY + 4F + grip * 2F, 5F, 1F, ink);
@@ -568,10 +592,22 @@ public class StandingInfoBoardScreen extends TrdmScreenBase {
         // 画布内编辑：选区 + 光标直接画在文字原处（右侧多行框仍同步显示内容）
         if (!confirmClose && boxVisible() && boxCanvasCaret
                 && doc.byId(boxTargetId) instanceof SignElement.Text editing) {
+            final boolean textRotated = editing.rotation != 0F;
+            if (textRotated) {
+                final float cx = (editing.x + editing.w / 2F) * zoom();
+                final float cy = (editing.y + editing.h / 2F) * zoom();
+                pose.pushPose();
+                pose.translate(cx, cy, 0F);
+                pose.mulPose(Axis.ZP.rotationDegrees(editing.rotation));
+                pose.translate(-cx, -cy, 0F);
+            }
             if (hasTextSelection()) {
                 SignCanvas.drawTextSelection(gg, font, editing, selectionStart(), selectionEnd(), zoom());
             }
             SignCanvas.drawCaret(gg, font, editing, boxCaret, zoom());
+            if (textRotated) {
+                pose.popPose();
+            }
         }
         // 智能参考线（拖动时与其它元素/画布中线对齐）
         final int guideColor = 0xFFFF2D9A;
@@ -589,6 +625,8 @@ public class StandingInfoBoardScreen extends TrdmScreenBase {
         scissorOff(gg);
 
         // 选择框与手柄（手柄尺寸不随缩放变，保证好点）
+        // 裁到画布附近，避免元素在画布外时选择框/框选线压到表头或左右面板
+        scissorOn(gg, boardX - 4F, CANVAS_Y - 4F, viewW() + 8F, viewH() + 8F);
         if (!selection.isEmpty()) {
             pose.pushPose();
             pose.translate(originX, originY, 0F);
@@ -596,11 +634,7 @@ public class StandingInfoBoardScreen extends TrdmScreenBase {
             if (isMulti()) {
                 // 每个选中元素一个细框，再画一个并集外框；多选不支持缩放，所以不画手柄
                 for (final SignElement element : selectedElements()) {
-                    final int x = Math.round(unitToDesignX(element.x));
-                    final int y = Math.round(unitToDesignY(element.y));
-                    final int w = Math.round(element.w * zoom());
-                    final int h = Math.round(element.h * zoom());
-                    SignCanvas.selectionBox(gg, x, y, w, h);
+                    drawElementSelection(gg, element, false);
                 }
                 final float[] box = SignArrange.bounds(selectedElements());
                 final int bx = Math.round(unitToDesignX(box[0]));
@@ -611,18 +645,7 @@ public class StandingInfoBoardScreen extends TrdmScreenBase {
             } else {
                 final SignElement element = selected();
                 if (element != null) {
-                    final int x = Math.round(unitToDesignX(element.x));
-                    final int y = Math.round(unitToDesignY(element.y));
-                    final int w = Math.round(element.w * zoom());
-                    final int h = Math.round(element.h * zoom());
-                    if (SignPropPanel.isOverflow(font, element)) {
-                        SignCanvas.overflowBox(gg, x, y, w, h);
-                    } else {
-                        SignCanvas.selectionBox(gg, x, y, w, h);
-                    }
-                    if (tool == Tool.SELECT) {
-                        SignCanvas.handles(gg, x, y, w, h);
-                    }
+                    drawElementSelection(gg, element, true);
                 }
             }
             pose.popPose();
@@ -637,6 +660,7 @@ public class StandingInfoBoardScreen extends TrdmScreenBase {
             rect(gg, x1, y1, w, h, 0x200A7A1E);
             outline(gg, x1, y1, w, h, 0xFF0A7A1E);
         }
+        scissorOff(gg);
 
         if (canvasW() > viewW()) {
             scrollbar(gg, boardX + viewW() - 5F, CANVAS_Y + 2F, viewH() - 4F, canvasW(), viewW(), scrollX);
@@ -691,6 +715,41 @@ public class StandingInfoBoardScreen extends TrdmScreenBase {
         final boolean hovered = hit(mx, my, x, y, SignPropPanel.MINI, SignPropPanel.MINI);
         rect(gg, x, y, SignPropPanel.MINI, SignPropPanel.MINI, hovered ? ED_ROW_HOVER : ED_ROW);
         textCentred(gg, Component.literal(label), x, SignPropPanel.MINI, y + 2F, F_HEAD, ED_INK);
+    }
+
+    /** 画单个元素的选择框；有旋转时把框也转过去，旋转元素不给手柄。 */
+    private void drawElementSelection(final GuiGraphics gg, final SignElement element,
+                                      final boolean primary) {
+        final int x = Math.round(unitToDesignX(element.x));
+        final int y = Math.round(unitToDesignY(element.y));
+        final int w = Math.round(element.w * zoom());
+        final int h = Math.round(element.h * zoom());
+        final boolean rotated = element.rotation != 0F;
+        final PoseStack pose = gg.pose();
+        if (rotated) {
+            final float cx = x + w / 2F;
+            final float cy = y + h / 2F;
+            pose.pushPose();
+            pose.translate(cx, cy, 0F);
+            pose.mulPose(Axis.ZP.rotationDegrees(element.rotation));
+            pose.translate(-cx, -cy, 0F);
+        }
+        if (SignPropPanel.isOverflow(font, element)) {
+            SignCanvas.overflowBox(gg, x, y, w, h);
+        } else {
+            SignCanvas.selectionBox(gg, x, y, w, h);
+        }
+        if (primary && tool == Tool.SELECT && !element.locked) {
+            final float handleX = x + w / 2F;
+            final float handleY = y;
+            rect(gg, handleX - 0.5F, handleY, 1F, y - handleY, 0xFF0A7A1E);
+            rect(gg, handleX - 3F, handleY - 3F, 7F, 7F, 0xFF000000);
+            rect(gg, handleX - 2F, handleY - 2F, 5F, 5F, 0xFFFFFFFF);
+            SignCanvas.handles(gg, x, y, w, h);
+        }
+        if (rotated) {
+            pose.popPose();
+        }
     }
 
     /** 1 设计单位宽的矩形描边（多选并集 / 框选都用它）。 */
@@ -826,8 +885,10 @@ public class StandingInfoBoardScreen extends TrdmScreenBase {
             }
             case PAIR -> {
                 propLabel(gg, row.label(), row.y());
-                renderValueField(gg, element, row.prop(), SignPropPanel.PAIR_X1, row.y(), row.prop());
-                renderValueField(gg, element, row.prop2(), SignPropPanel.PAIR_X2, row.y(), row.prop2());
+                renderValueField(gg, element, row.prop(), SignPropPanel.PAIR_X1, row.y(),
+                        fieldPrefix(row.prop()));
+                renderValueField(gg, element, row.prop2(), SignPropPanel.PAIR_X2, row.y(),
+                        fieldPrefix(row.prop2()));
             }
             case NUMBER -> {
                 propLabel(gg, row.label(), row.y());
@@ -929,6 +990,20 @@ public class StandingInfoBoardScreen extends TrdmScreenBase {
                 }
             }
             case BOX -> renderTextBox(gg, row);
+            case INPUT -> {
+                propLabel(gg, row.label(), row.y());
+                final String id = fieldId(element, row.prop());
+                if (fieldActive(id)) {
+                    field(gg, id, SignPropPanel.PROP_X, row.y(), BOX_W, SignPropPanel.FIELD_H, F_HEAD, null);
+                } else {
+                    fieldFrame(gg, SignPropPanel.PROP_X, row.y(), BOX_W, SignPropPanel.FIELD_H, row.prop(), false);
+                    scissorOn(gg, SignPropPanel.PROP_X + 1F, row.y() + 1F, BOX_W - 2F,
+                            SignPropPanel.FIELD_H - 2F);
+                    text(gg, Component.literal(SignPropPanel.read(element, row.prop())),
+                            SignPropPanel.PROP_X + 3F, row.y() + 2F, F_HEAD, ED_INK);
+                    scissorOff(gg);
+                }
+            }
             case DIM_PAIR -> {
                 propLabel(gg, row.label(), row.y());
                 dimPairField(gg, SignPropPanel.PAIR_X1, row.y(), row.prop(), element);
@@ -946,6 +1021,11 @@ public class StandingInfoBoardScreen extends TrdmScreenBase {
                         SignPropPanel.PROP_RIGHT - SignPropPanel.PROP_X, row.y() + 2F, F_HEAD, ED_DISABLED);
             }
         }
+    }
+
+    /** 单字符字段画前缀；sw/sh 这种两字符前缀会挤掉数值，交给行标签说明。 */
+    private static String fieldPrefix(final String prop) {
+        return prop != null && prop.length() == 1 ? prop : null;
     }
 
     private void propLabel(final GuiGraphics gg, final String key, final float y) {
@@ -1113,7 +1193,7 @@ public class StandingInfoBoardScreen extends TrdmScreenBase {
         }
         final float x;
         final float y;
-        if (menu == Menu.FILE || menu == Menu.EDIT || menu == Menu.HELP || menu == Menu.TEMPLATE) {
+        if (menu == Menu.FILE || menu == Menu.EDIT || menu == Menu.HELP) {
             x = MENU_X[menu.ordinal()] - 3F;
             y = MENU_Y + MENU_H;
         } else {
@@ -1151,18 +1231,19 @@ public class StandingInfoBoardScreen extends TrdmScreenBase {
 
     private String[] menuItems(final Menu menu) {
         return switch (menu) {
-            case FILE -> new String[]{"gui.trdm.signeditor.save", "gui.trdm.signeditor.design_copy",
+            case FILE -> new String[]{"gui.trdm.signeditor.save", "gui.trdm.signeditor.design_import",
+                    "gui.trdm.signeditor.design_export", "gui.trdm.signeditor.design_copy",
                     "gui.trdm.signeditor.design_paste", "gui.trdm.signeditor.cancel",
                     "gui.trdm.signeditor.back"};
             case EDIT -> new String[]{"gui.trdm.signeditor.undo", "gui.trdm.signeditor.redo",
                     "gui.trdm.signeditor.duplicate", "gui.trdm.signeditor.delete",
+                    "gui.trdm.signeditor.group", "gui.trdm.signeditor.ungroup",
                     "gui.trdm.signeditor.grid", "gui.trdm.signeditor.snap"};
             case HELP -> new String[]{"gui.trdm.signeditor.shortcuts", "gui.trdm.signeditor.readability"};
-            case TEMPLATE -> new String[]{"gui.trdm.signeditor.template.station",
-                    "gui.trdm.signeditor.template.exit", "gui.trdm.signeditor.template.notice"};
             case SHAPE -> new String[]{"gui.trdm.signeditor.shape.rect", "gui.trdm.signeditor.shape.line",
                     "gui.trdm.signeditor.shape.triangle", "gui.trdm.signeditor.shape.circle",
-                    "gui.trdm.signeditor.shape.ring"};
+                    "gui.trdm.signeditor.shape.ring", "gui.trdm.signeditor.shape.arrow",
+                    "gui.trdm.signeditor.shape.badge"};
             case TEXT -> new String[]{"gui.trdm.signeditor.type.text"};
             case IMAGE -> new String[]{"gui.trdm.signeditor.browse", "gui.trdm.signeditor.recent"};
         };
@@ -1182,6 +1263,14 @@ public class StandingInfoBoardScreen extends TrdmScreenBase {
             // 剪贴板里没有整份设计时，「粘贴设计」灰显
             if (item.equals("gui.trdm.signeditor.design_paste") && !clipboardHasDesign()) {
                 enabled[index] = false;
+            }
+            // 组合至少两个元素；取消组合要求当前选择里至少有一个组
+            if (item.equals("gui.trdm.signeditor.group")) {
+                enabled[index] = selection.size() >= 2;
+            }
+            if (item.equals("gui.trdm.signeditor.ungroup")) {
+                enabled[index] = selectedElements().stream()
+                        .anyMatch(element -> element.group != null && !element.group.isEmpty());
             }
         }
         return enabled;
@@ -1277,6 +1366,9 @@ public class StandingInfoBoardScreen extends TrdmScreenBase {
             drawImageThumb(gg, image, x, y, 9F);
         } else if (element instanceof SignElement.Shape shape) {
             drawShapeIcon(gg, shape.kind, x, y, ink);
+        } else if (element instanceof SignElement.Badge) {
+            rect(gg, x, y + 1.5F, 9F, 6F, ink);
+            text(gg, Component.literal("1"), x + 3F, y + 1F, 7F, ED_PANEL);
         } else {
             drawImageIcon(gg, x, y, ink);
         }
@@ -1313,6 +1405,12 @@ public class StandingInfoBoardScreen extends TrdmScreenBase {
                 iconLine(gg, x + 4F, y, x, y + 8F, ink);
                 iconLine(gg, x + 4F, y, x + 9F, y + 8F, ink);
                 iconLine(gg, x, y + 8F, x + 9F, y + 8F, ink);
+            }
+            case ARROW -> {
+                rect(gg, x, y + 3F, 7F, 2F, ink);
+                rect(gg, x + 6F, y, 3F, 1F, ink);
+                rect(gg, x + 6F, y + 7F, 3F, 1F, ink);
+                rect(gg, x + 8F, y + 1F, 1F, 6F, ink);
             }
         }
     }
@@ -1438,6 +1536,21 @@ public class StandingInfoBoardScreen extends TrdmScreenBase {
         }
     }
 
+    /** 图层行上的组标记：两个相连的小方块。 */
+    private void drawGroupIcon(final GuiGraphics gg, final float x, final float y, final int ink) {
+        rect(gg, x, y, 3F, 3F, ink);
+        rect(gg, x + 4F, y, 3F, 3F, ink);
+        rect(gg, x + 3F, y + 1F, 1F, 1F, ink);
+    }
+
+    /** 图层行上的锁标记。 */
+    private void drawLockIcon(final GuiGraphics gg, final float x, final float y, final int ink) {
+        rect(gg, x + 1F, y, 3F, 1F, ink);
+        rect(gg, x, y + 1F, 1F, 2F, ink);
+        rect(gg, x + 4F, y + 1F, 1F, 2F, ink);
+        rect(gg, x, y + 3F, 5F, 4F, ink);
+    }
+
     /** 多选图标：两个叠放的方框。 */
     private void drawMultiIcon(final GuiGraphics gg, final float x, final float y, final int ink) {
         drawRectIcon(gg, x, y, ink);
@@ -1529,11 +1642,18 @@ public class StandingInfoBoardScreen extends TrdmScreenBase {
     }
 
     private void checkboxLight(final GuiGraphics gg, final float x, final float y, final boolean on) {
-        rect(gg, x, y, CHECK_SIZE, CHECK_SIZE, on ? ED_ROW_SEL : ED_FIELD_BORDER);
-        if (on) {
-            rect(gg, x + 2F, y + 3F, 1F, 1F, ED_PAPER);
-            rect(gg, x + 3F, y + 4F, 2F, 1F, ED_PAPER);
+        if (!on) {
+            rect(gg, x, y, CHECK_SIZE, CHECK_SIZE, ED_FIELD_BORDER);
+            return;
         }
+        rect(gg, x, y, CHECK_SIZE, CHECK_SIZE, ED_CHECK_BORDER);
+        rect(gg, x + 1F, y + 1F, CHECK_SIZE - 2F, CHECK_SIZE - 2F, ED_CHECK_ON);
+        // 2px 粗的白勾，深色底上足够明显
+        rect(gg, x + 1F, y + 3F, 1F, 2F, ED_PAPER);
+        rect(gg, x + 2F, y + 4F, 1F, 2F, ED_PAPER);
+        rect(gg, x + 3F, y + 3F, 1F, 2F, ED_PAPER);
+        rect(gg, x + 4F, y + 2F, 1F, 2F, ED_PAPER);
+        rect(gg, x + 5F, y + 1F, 1F, 2F, ED_PAPER);
     }
 
     private Component ellipsis(final String value, final float maxWidth) {
@@ -1559,6 +1679,9 @@ public class StandingInfoBoardScreen extends TrdmScreenBase {
         }
         if (element instanceof SignElement.Shape shape) {
             return "gui.trdm.signeditor.type." + shape.kind.id;
+        }
+        if (element instanceof SignElement.Badge) {
+            return "gui.trdm.signeditor.type.badge";
         }
         return "gui.trdm.signeditor.type.unknown";
     }
@@ -1635,9 +1758,9 @@ public class StandingInfoBoardScreen extends TrdmScreenBase {
     }
 
     private boolean clickTopBar(final float mx, final float my) {
-        final Menu[] menus = {Menu.FILE, Menu.EDIT, Menu.HELP, Menu.TEMPLATE};
+        final Menu[] menus = {Menu.FILE, Menu.EDIT, Menu.HELP};
         final String[] labels = {"gui.trdm.signeditor.menu.file", "gui.trdm.signeditor.menu.edit",
-                "gui.trdm.signeditor.menu.help", "gui.trdm.signeditor.menu.template"};
+                "gui.trdm.signeditor.menu.help"};
         for (int index = 0; index < menus.length; index++) {
             final float width = Math.max(MENU_W,
                     textWidth(Component.translatable(labels[index]), F_MENU) + 10F);
@@ -1749,15 +1872,22 @@ public class StandingInfoBoardScreen extends TrdmScreenBase {
         if (!hit(mx, my, canvasX(), CANVAS_Y, viewW(), viewH())) {
             return false;
         }
+        if (spaceDown) {
+            drag = Drag.PAN;
+            return true;
+        }
         final float unitX = designToUnitX(mx);
         final float unitY = designToUnitY(my);
 
-        // 先判手柄（缩放）；多选没有手柄
+        // 先判旋转手柄 / 缩放手柄；都按元素本地（未旋转）坐标命中
         final SignElement current = selected();
-        if (tool == Tool.SELECT && current != null && !isMulti()) {
-            final SignCanvas.Handle handle = SignCanvas.hitHandle(mx, my,
-                    Math.round(unitToDesignX(current.x)), Math.round(unitToDesignY(current.y)),
-                    Math.round(current.w * zoom()), Math.round(current.h * zoom()));
+        if (tool == Tool.SELECT && current != null && !isMulti() && !current.locked) {
+            final float[] local = toLocalDesign(current, mx, my);
+            final int x = Math.round(unitToDesignX(current.x));
+            final int y = Math.round(unitToDesignY(current.y));
+            final int w = Math.round(current.w * zoom());
+            final int h = Math.round(current.h * zoom());
+            final SignCanvas.Handle handle = SignCanvas.hitHandle(local[0], local[1], x, y, w, h);
             if (handle != null) {
                 beginResize(current, handle, unitX, unitY);
                 return true;
@@ -1767,8 +1897,7 @@ public class StandingInfoBoardScreen extends TrdmScreenBase {
         // 命中元素：从上往下（数组倒序＝图层顺序）
         for (int index = doc.elements.size() - 1; index >= 0; index--) {
             final SignElement element = doc.elements.get(index);
-            if (unitX >= element.x && unitX <= element.x + element.w
-                    && unitY >= element.y && unitY <= element.y + element.h) {
+            if (element.contains(unitX, unitY)) {
                 final long now = System.currentTimeMillis();
                 // Shift 点元素＝加选 / 减选，不进入拖动
                 if (shift) {
@@ -1779,6 +1908,10 @@ public class StandingInfoBoardScreen extends TrdmScreenBase {
                 final boolean already = isSelected(element.id);
                 if (!already) {
                     select(element.id);
+                }
+                if (element.locked) {
+                    lastCanvasClick = now;
+                    return true;
                 }
                 if (element instanceof SignElement.Text text && already
                         && now - lastCanvasClick < DOUBLE_CLICK_MS) {
@@ -1984,15 +2117,21 @@ public class StandingInfoBoardScreen extends TrdmScreenBase {
             }
             case CHECK -> toggleProp(element, row.prop());
             case BUTTON -> {
-                // 换图 / 框选源区域：都只对图片元素生效
+                // 换图 / 框选源区域：都只对图片元素生效；线路徽章的选择线路按钮
                 if (element instanceof SignElement.Image image) {
                     if ("crop".equals(row.prop())) {
                         openCrop(image);
                     } else {
                         openTexturePicker(image, false);
                     }
+                } else if (element instanceof SignElement.Badge badge && "route".equals(row.prop())) {
+                    openRoutePicker(badge);
                 }
             }
+            case INPUT -> beginField(fieldId(element, row.prop()), SignPropPanel.PROP_X + 2F,
+                    row.y() - propScroll, BOX_W - 4F, SignPropPanel.FIELD_H,
+                    SignPropPanel.read(element, row.prop()), SignElement.Badge.MAX_TEXT, F_HEAD,
+                    value -> commitValue(element, row.prop(), value));
             case BOX -> {
                 if (element instanceof SignElement.Text text) {
                     if (!(boxActive && text.id.equals(boxTargetId))) {
@@ -2194,8 +2333,10 @@ public class StandingInfoBoardScreen extends TrdmScreenBase {
             case FILE -> {
                 switch (index) {
                     case 0 -> save();
-                    case 1 -> copyDesign();
-                    case 2 -> pasteDesign();
+                    case 1 -> openImport();
+                    case 2 -> openExport();
+                    case 3 -> copyDesign();
+                    case 4 -> pasteDesign();
                     default -> requestClose();
                 }
             }
@@ -2205,8 +2346,10 @@ public class StandingInfoBoardScreen extends TrdmScreenBase {
                     case 1 -> redo();
                     case 2 -> duplicateSelected();
                     case 3 -> deleteSelected();
-                    case 4 -> gridOn = !gridOn;
-                    case 5 -> snapOn = !snapOn;
+                    case 4 -> groupSelected();
+                    case 5 -> ungroupSelected();
+                    case 6 -> gridOn = !gridOn;
+                    case 7 -> snapOn = !snapOn;
                     default -> {
                     }
                 }
@@ -2218,13 +2361,10 @@ public class StandingInfoBoardScreen extends TrdmScreenBase {
                     case 2 -> addShape(SignElement.Shape.Kind.TRIANGLE);
                     case 3 -> addShape(SignElement.Shape.Kind.CIRCLE);
                     case 4 -> addShape(SignElement.Shape.Kind.RING);
+                    case 5 -> addShape(SignElement.Shape.Kind.ARROW);
+                    case 6 -> addBadge();
                     default -> {
                     }
-                }
-            }
-            case TEMPLATE -> {
-                if (index >= 0 && index < SignTemplates.Preset.values().length) {
-                    applyTemplate(SignTemplates.Preset.values()[index]);
                 }
             }
             case TEXT -> addText();
@@ -2322,9 +2462,39 @@ public class StandingInfoBoardScreen extends TrdmScreenBase {
         commitBox();
         endField(true);
         selection.clear();
-        selection.add(id);
+        addGroupMembers(id, selection);
         selectedId = id;
         propScroll = 0F;
+    }
+
+    /** 把 id 所在组的全部成员加进 target；没有组就只加自己。 */
+    private void addGroupMembers(final String id, final java.util.LinkedHashSet<String> target) {
+        final SignElement element = doc.byId(id);
+        if (element == null) {
+            return;
+        }
+        if (element.group == null || element.group.isEmpty()) {
+            target.add(id);
+            return;
+        }
+        for (final SignElement item : doc.elements) {
+            if (element.group.equals(item.group)) {
+                target.add(item.id);
+            }
+        }
+    }
+
+    private List<SignElement> groupMembers(final String group) {
+        final List<SignElement> members = new ArrayList<>();
+        if (group == null || group.isEmpty()) {
+            return members;
+        }
+        for (final SignElement item : doc.elements) {
+            if (group.equals(item.group)) {
+                members.add(item);
+            }
+        }
+        return members;
     }
 
     /** Shift 加选 / 减选（画布与图层列表共用）。 */
@@ -2334,12 +2504,23 @@ public class StandingInfoBoardScreen extends TrdmScreenBase {
         }
         commitBox();
         endField(true);
-        if (selection.remove(id)) {
-            if (id.equals(selectedId)) {
+        final SignElement element = doc.byId(id);
+        final List<String> members = new ArrayList<>();
+        if (element != null && element.group != null && !element.group.isEmpty()) {
+            for (final SignElement item : groupMembers(element.group)) {
+                members.add(item.id);
+            }
+        } else {
+            members.add(id);
+        }
+        final boolean allSelected = selection.containsAll(members);
+        if (allSelected) {
+            selection.removeAll(members);
+            if (!selection.contains(selectedId)) {
                 selectedId = selection.isEmpty() ? null : lastOf(selection);
             }
         } else {
-            selection.add(id);
+            selection.addAll(members);
             selectedId = id;
         }
         propScroll = 0F;
@@ -2357,9 +2538,16 @@ public class StandingInfoBoardScreen extends TrdmScreenBase {
         dragAnchorY = element.y;
         dragElements.clear();
         dragElementOrigins.clear();
-        final List<SignElement> moving = selectedElements();
+        final List<SignElement> moving = new ArrayList<>();
+        for (final SignElement item : selectedElements()) {
+            if (!item.locked) {
+                moving.add(item);
+            }
+        }
         if (moving.isEmpty()) {
-            moving.add(element);
+            drag = Drag.NONE;
+            pendingSnapshot = null;
+            return;
         }
         for (final SignElement item : moving) {
             dragElements.add(item);
@@ -2380,6 +2568,36 @@ public class StandingInfoBoardScreen extends TrdmScreenBase {
         dragOriginY = element.y;
         dragOriginW = element.w;
         dragOriginH = element.h;
+        dragOriginRadius = element instanceof SignElement.Badge badge ? badge.radius : 0;
+        resizePressAt = System.currentTimeMillis();
+        resizePressX = unitX;
+        resizePressY = unitY;
+        resizeMoved = false;
+    }
+
+    private void beginRotate(final SignElement element, final float mx, final float my) {
+        drag = Drag.ROTATE;
+        guideX = Float.NaN;
+        guideY = Float.NaN;
+        pendingSnapshot = doc.toJsonString();
+        rotateCentreX = unitToDesignX(element.x + element.w / 2F);
+        rotateCentreY = unitToDesignY(element.y + element.h / 2F);
+        rotateStartAngle = Math.atan2(my - rotateCentreY, mx - rotateCentreX);
+        rotateStartRotation = element.rotation;
+    }
+
+    /** 设计坐标鼠标 → 元素未旋转时（绕中心反旋）的设计坐标。 */
+    private float[] toLocalDesign(final SignElement element, final float mx, final float my) {
+        final float cx = unitToDesignX(element.x + element.w / 2F);
+        final float cy = unitToDesignY(element.y + element.h / 2F);
+        if (element.rotation == 0F) {
+            return new float[]{mx, my};
+        }
+        final double rad = Math.toRadians(-element.rotation);
+        final float dx = mx - cx;
+        final float dy = my - cy;
+        return new float[]{(float) (cx + dx * Math.cos(rad) - dy * Math.sin(rad)),
+                (float) (cy + dx * Math.sin(rad) + dy * Math.cos(rad))};
     }
 
     @Override
@@ -2426,6 +2644,20 @@ public class StandingInfoBoardScreen extends TrdmScreenBase {
         }
         if (boxVisible()) {
             placeCaret(mx, my + propScroll, boxY + propScroll, true);
+            return true;
+        }
+        if (drag == Drag.ROTATE) {
+            final SignElement element = selected();
+            if (element != null) {
+                final float angle = (float) Math.atan2(my - rotateCentreY, mx - rotateCentreX);
+                float next = rotateStartRotation + (float) Math.toDegrees(angle - rotateStartAngle);
+                if (hasShiftDown()) {
+                    next = Math.round(next / 15F) * 15F;
+                }
+                element.rotation = next;
+                element.clamp();
+                dirty = true;
+            }
             return true;
         }
         if (drag == Drag.MOVE && !dragElements.isEmpty()) {
@@ -2486,7 +2718,26 @@ public class StandingInfoBoardScreen extends TrdmScreenBase {
         final float dx = designToUnitX(mx) - dragStartUnitX;
         final float dy = designToUnitY(my) - dragStartUnitY;
         if (drag == Drag.RESIZE && dragHandle != null) {
-            applyResize(element, dx, dy);
+            if (!resizeMoved) {
+                final float pressDistance = Math.abs(designToUnitX(mx) - resizePressX)
+                        + Math.abs(designToUnitY(my) - resizePressY);
+                if (System.currentTimeMillis() - resizePressAt >= LONG_PRESS_MS) {
+                    // 先长按、再拖＝旋转；直接拖动仍按原逻辑缩放
+                    beginRotate(element, mx, my);
+                    return true;
+                }
+                if (pressDistance >= 3F) {
+                    resizeMoved = true;
+                }
+            }
+            float localDx = dx;
+            float localDy = dy;
+            if (element.rotation != 0F) {
+                final double rad = Math.toRadians(-element.rotation);
+                localDx = (float) (dx * Math.cos(rad) - dy * Math.sin(rad));
+                localDy = (float) (dx * Math.sin(rad) + dy * Math.cos(rad));
+            }
+            applyResize(element, localDx, localDy);
         }
         element.clamp();
         dirty = true;
@@ -2654,6 +2905,15 @@ public class StandingInfoBoardScreen extends TrdmScreenBase {
         return Math.max(lower, Math.min(upper, move));
     }
 
+    private static float[] rotatePoint(final float px, final float py, final float cx, final float cy,
+                                       final float degrees) {
+        final double rad = Math.toRadians(degrees);
+        final float dx = px - cx;
+        final float dy = py - cy;
+        return new float[]{(float) (cx + dx * Math.cos(rad) - dy * Math.sin(rad)),
+                (float) (cy + dx * Math.sin(rad) + dy * Math.cos(rad))};
+    }
+
     private void applyResize(final SignElement element, final float dx, final float dy) {
         final SignCanvas.Handle handle = dragHandle;
         float nx = dragOriginX;
@@ -2700,10 +2960,44 @@ public class StandingInfoBoardScreen extends TrdmScreenBase {
         final float min = element.isLine() ? 0F : SignElement.MIN_BOX;
         nw = Math.max(min, nw);
         nh = Math.max(min, nh);
+        if (element instanceof SignElement.Badge && dragOriginW > 0F && dragOriginH > 0F) {
+            // 徽章只能等比缩放；边手柄也按比例带上另一轴
+            final float ratio = dragOriginW / dragOriginH;
+            if (nw / nh > ratio) {
+                nh = nw / ratio;
+            } else {
+                nw = nh * ratio;
+            }
+            if ((left || right) && !up && !down) {
+                ny = dragOriginY + (dragOriginH - nh) / 2F;
+            }
+            if ((up || down) && !left && !right) {
+                nx = dragOriginX + (dragOriginW - nw) / 2F;
+            }
+        }
+        if (element.rotation != 0F) {
+            // 旋转元素：缩放后把"对角锚点"转回原来的世界位置，避免元素整体漂移
+            final float oldCx = dragOriginX + dragOriginW / 2F;
+            final float oldCy = dragOriginY + dragOriginH / 2F;
+            final float newCx = nx + nw / 2F;
+            final float newCy = ny + nh / 2F;
+            final float anchorX = left ? dragOriginX + dragOriginW : right ? dragOriginX
+                    : dragOriginX + dragOriginW / 2F;
+            final float anchorY = up ? dragOriginY + dragOriginH : down ? dragOriginY
+                    : dragOriginY + dragOriginH / 2F;
+            final float[] oldPoint = rotatePoint(anchorX, anchorY, oldCx, oldCy, element.rotation);
+            final float[] newPoint = rotatePoint(anchorX, anchorY, newCx, newCy, element.rotation);
+            nx += oldPoint[0] - newPoint[0];
+            ny += oldPoint[1] - newPoint[1];
+        }
         element.x = snap(nx);
         element.y = snap(ny);
         element.w = snap(nw);
         element.h = snap(nh);
+        if (element instanceof SignElement.Badge badge && dragOriginH > 0F) {
+            badge.radius = Math.max(0, Math.min(SignElement.MAX_RADIUS,
+                    Math.round(dragOriginRadius * (nh / dragOriginH))));
+        }
     }
 
     @Override
@@ -2727,7 +3021,7 @@ public class StandingInfoBoardScreen extends TrdmScreenBase {
                 select(dragAnchorId);
             }
             commitPending();
-        } else if (drag == Drag.RESIZE) {
+        } else if (drag == Drag.RESIZE || drag == Drag.ROTATE) {
             commitPending();
         }
         drag = Drag.NONE;
@@ -2763,7 +3057,9 @@ public class StandingInfoBoardScreen extends TrdmScreenBase {
         if (!marqueeAdditive) {
             selection.clear();
         }
-        selection.addAll(hits);
+        for (final String hit : hits) {
+            addGroupMembers(hit, selection);
+        }
         selectedId = hits.isEmpty()
                 ? (selection.isEmpty() ? null : lastOf(selection))
                 : hits.get(hits.size() - 1);
@@ -2830,6 +3126,15 @@ public class StandingInfoBoardScreen extends TrdmScreenBase {
     // ===== 键盘 =====
 
     @Override
+    public boolean keyReleased(final int keyCode, final int scanCode, final int modifiers) {
+        if (keyCode == GLFW.GLFW_KEY_SPACE) {
+            spaceDown = false;
+            return true;
+        }
+        return super.keyReleased(keyCode, scanCode, modifiers);
+    }
+
+    @Override
     public boolean keyPressed(final int keyCode, final int scanCode, final int modifiers) {
         if (boxActive) {
             return boxKeyPressed(keyCode, modifiers);
@@ -2860,6 +3165,14 @@ public class StandingInfoBoardScreen extends TrdmScreenBase {
                 }
                 case GLFW.GLFW_KEY_V -> {
                     pasteSelected();
+                    return true;
+                }
+                case GLFW.GLFW_KEY_G -> {
+                    if (shift) {
+                        ungroupSelected();
+                    } else {
+                        groupSelected();
+                    }
                     return true;
                 }
                 case GLFW.GLFW_KEY_S -> {
@@ -2906,6 +3219,10 @@ public class StandingInfoBoardScreen extends TrdmScreenBase {
                 save();
                 return true;
             }
+            case GLFW.GLFW_KEY_SPACE -> {
+                spaceDown = true;
+                return true;
+            }
             // 工具快捷键 V / R / T / I（UI 方案 §6）
             case GLFW.GLFW_KEY_V -> {
                 tool = Tool.SELECT;
@@ -2934,7 +3251,12 @@ public class StandingInfoBoardScreen extends TrdmScreenBase {
 
     /** 方向键微调 1 单位，Shift 5（UI 方案 §6）；多选时整组同向移动。 */
     private void nudge(final int keyCode, final boolean big) {
-        final List<SignElement> elements = selectedElements();
+        final List<SignElement> elements = new ArrayList<>();
+        for (final SignElement element : selectedElements()) {
+            if (!element.locked) {
+                elements.add(element);
+            }
+        }
         if (elements.isEmpty()) {
             return;
         }
@@ -2990,8 +3312,11 @@ public class StandingInfoBoardScreen extends TrdmScreenBase {
     /** 新建圆 / 圆环 / 三角形：默认 20×20（三角 20×18），居中放在画布上。 */
     private void addShape(final SignElement.Shape.Kind kind) {
         snapshotUndo();
-        float w = 20F;
-        float h = kind == SignElement.Shape.Kind.TRIANGLE ? 18F : 20F;
+        float w = kind == SignElement.Shape.Kind.ARROW ? 24F : 20F;
+        float h = kind == SignElement.Shape.Kind.TRIANGLE || kind == SignElement.Shape.Kind.ARROW ? 10F : 20F;
+        if (kind == SignElement.Shape.Kind.TRIANGLE) {
+            h = 18F;
+        }
         final float x = (SignDocument.CANVAS_W - w) / 2F;
         final float y = (SignDocument.CANVAS_H - h) / 2F;
         final SignElement.Shape shape = new SignElement.Shape(doc.nextId(), x, y, w, h, kind);
@@ -3002,8 +3327,36 @@ public class StandingInfoBoardScreen extends TrdmScreenBase {
         if (kind == SignElement.Shape.Kind.RING) {
             shape.ringWidth = 3;
         }
+        if (kind == SignElement.Shape.Kind.ARROW) {
+            shape.direction = 3;
+            shape.lockRatio = false;
+        }
         if (doc.add(shape)) {
             select(shape.id);
+            dirty = true;
+            tool = Tool.SELECT;
+            openMenu = null;
+        } else {
+            undoStack.pollLast();
+        }
+    }
+
+    /** 线路徽章：单个元素，圆角底 + 居中线路文字；旋转/缩放/复制都按整体处理。 */
+    private void addBadge() {
+        snapshotUndo();
+        final float w = 22F;
+        final float h = 12F;
+        final SignElement.Badge badge = new SignElement.Badge(doc.nextId(),
+                (SignDocument.CANVAS_W - w) / 2F, (SignDocument.CANVAS_H - h) / 2F, w, h);
+        badge.text = "1";
+        badge.fill = 0xFF1E5AA8;
+        badge.stroke = 0xFFFFFFFF;
+        badge.strokeWidth = 0;
+        badge.radius = 6;
+        badge.textColor = 0xFFFFFFFF;
+        badge.textSize = 3;
+        if (doc.add(badge)) {
+            select(badge.id);
             dirty = true;
             tool = Tool.SELECT;
             openMenu = null;
@@ -3041,6 +3394,24 @@ public class StandingInfoBoardScreen extends TrdmScreenBase {
             } else {
                 applyImage(target, pick);
             }
+        }));
+    }
+
+    /** 从游戏内 MTR 线路里选一条给线路徽章；选「清除线路」回到自定义文字。 */
+    private void openRoutePicker(final SignElement.Badge badge) {
+        Minecraft.getInstance().setScreen(new SignRoutePickerScreen(this, option -> {
+            snapshotUndo();
+            if (option == null) {
+                badge.routeName = "";
+            } else {
+                badge.routeName = option.name();
+                badge.routeColor = option.color();
+                final float side = Math.min(badge.w, badge.h);
+                badge.w = side;
+                badge.h = side;
+            }
+            badge.clamp();
+            dirty = true;
         }));
     }
 
@@ -3121,6 +3492,80 @@ public class StandingInfoBoardScreen extends TrdmScreenBase {
         dirty = true;
     }
 
+    /** 把当前多选打成一个组；组只是标记，不改变图层顺序。 */
+    private void groupSelected() {
+        if (selection.size() < 2) {
+            return;
+        }
+        final String groupId = nextGroupId();
+        snapshotUndo();
+        for (final SignElement element : selectedElements()) {
+            element.group = groupId;
+        }
+        dirty = true;
+    }
+
+    /** 拆掉当前选择里所有组标记。 */
+    private void ungroupSelected() {
+        final List<SignElement> elements = selectedElements();
+        boolean any = false;
+        for (final SignElement element : elements) {
+            if (element.group != null && !element.group.isEmpty()) {
+                any = true;
+                break;
+            }
+        }
+        if (!any) {
+            return;
+        }
+        snapshotUndo();
+        for (final SignElement element : elements) {
+            element.group = "";
+        }
+        dirty = true;
+    }
+
+    private String nextGroupId() {
+        final java.util.Set<String> used = new java.util.HashSet<>();
+        for (final SignElement element : doc.elements) {
+            if (element.group != null && !element.group.isEmpty()) {
+                used.add(element.group);
+            }
+        }
+        int index = 1;
+        while (used.contains("g" + index)) {
+            index++;
+        }
+        return "g" + index;
+    }
+
+    /** 复制/粘贴后给副本换新的组 id，避免和原组粘在一起。 */
+    private void assignFreshGroups(final List<SignElement> elements) {
+        final java.util.Set<String> used = new java.util.HashSet<>();
+        for (final SignElement element : doc.elements) {
+            if (element.group != null && !element.group.isEmpty()) {
+                used.add(element.group);
+            }
+        }
+        final java.util.Map<String, String> mapping = new java.util.HashMap<>();
+        int index = 1;
+        for (final SignElement element : elements) {
+            if (element.group == null || element.group.isEmpty()) {
+                continue;
+            }
+            String next = mapping.get(element.group);
+            if (next == null) {
+                while (used.contains("g" + index)) {
+                    index++;
+                }
+                next = "g" + index;
+                used.add(next);
+                mapping.put(element.group, next);
+            }
+            element.group = next;
+        }
+    }
+
     private void duplicateSelected() {
         final List<String> ids = selectedIds();
         if (ids.isEmpty()) {
@@ -3132,6 +3577,7 @@ public class StandingInfoBoardScreen extends TrdmScreenBase {
             undoStack.pollLast();
             return;
         }
+        assignFreshGroups(copies);
         selection.clear();
         for (final SignElement copy : copies) {
             selection.add(copy.id);
@@ -3236,6 +3682,7 @@ public class StandingInfoBoardScreen extends TrdmScreenBase {
             undoStack.pollLast();
             return;
         }
+        assignFreshGroups(added);
         selection.clear();
         for (final SignElement element : added) {
             selection.add(element.id);
@@ -3278,7 +3725,9 @@ public class StandingInfoBoardScreen extends TrdmScreenBase {
     /** @param extend true = Shift 扩选，保留锚点；false = 落点即新锚点 */
     private void placeCanvasCaret(final SignElement.Text text, final float mx, final float my,
                                   final boolean extend) {
-        boxCaret = SignTextCaret.offsetAt(font, text, designToUnitX(mx), designToUnitY(my));
+        final float unitX = designToUnitX(mx);
+        final float unitY = designToUnitY(my);
+        boxCaret = SignTextCaret.offsetAt(font, text, text.localX(unitX, unitY), text.localY(unitX, unitY));
         if (!extend) {
             boxAnchor = boxCaret;
         }
@@ -3314,8 +3763,10 @@ public class StandingInfoBoardScreen extends TrdmScreenBase {
     private boolean insideTextBox(final SignElement.Text text, final float mx, final float my) {
         final float unitX = designToUnitX(mx);
         final float unitY = designToUnitY(my);
-        return unitX >= text.x - 1F && unitX <= text.x + text.w + 1F
-                && unitY >= text.y - 1F && unitY <= text.y + text.h + 1F;
+        final float localX = text.localX(unitX, unitY);
+        final float localY = text.localY(unitX, unitY);
+        return localX >= text.x - 1F && localX <= text.x + text.w + 1F
+                && localY >= text.y - 1F && localY <= text.y + text.h + 1F;
     }
 
     /** 提交多行框：实时预览已经把文字写进文档了，这里只负责入撤销栈。 */
@@ -3620,13 +4071,32 @@ public class StandingInfoBoardScreen extends TrdmScreenBase {
 
     // ===== 模板 / 整份设计复制 =====
 
-    /** 一键套用内置模板（可撤销）。 */
-    private void applyTemplate(final SignTemplates.Preset preset) {
+    /** 文件菜单：导入 JSON；列表按最近修改时间排。 */
+    private void openImport() {
         commitBox();
         endField(true);
+        Minecraft.getInstance().setScreen(new SignImportScreen(this, this::applyImportedDocument));
+    }
+
+    /** 文件菜单：导出当前设计到 trdm_signs/*.json。 */
+    private void openExport() {
+        commitBox();
+        endField(true);
+        Minecraft.getInstance().setScreen(new SignExportScreen(this, doc.toJsonString(),
+                fileName -> showNotice("gui.trdm.signeditor.design_exported", false)));
+    }
+
+    private void applyImportedDocument(final SignDocument imported) {
+        commitBox();
+        endField(true);
+        imported.sanitize();
+        if (!imported.isWithinSizeLimit()) {
+            showNotice("gui.trdm.signeditor.design_too_large", true);
+            return;
+        }
         snapshotUndo();
-        replaceDocument(SignTemplates.build(preset));
-        showNotice("gui.trdm.signeditor.template_applied", false);
+        replaceDocument(imported);
+        showNotice("gui.trdm.signeditor.design_imported", false);
     }
 
     /** 复制整份设计到系统剪贴板（带前缀，可在另一块牌的编辑器里粘贴）。 */
