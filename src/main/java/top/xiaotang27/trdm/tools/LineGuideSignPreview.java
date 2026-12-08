@@ -17,7 +17,8 @@ import java.util.List;
  * <p>
  * 每份内容烘两张：{@code _front} 是正面观众看到的版面，{@code _back} 是背面那张
  * （贴图坐标里整块版面镜像：箭头 / 内容换边、编号块顺序倒过来，每个元素仍然正着画）。
- * 两张图并排看，箭头应该指向「同一个世界方向」—— 背面观众站在另一侧看这张镜像图，
+ * 两张图上下拼成 {@code _atlas}，就是游戏里真正注册的那张贴图（v 0~0.5 正面、0.5~1 背面）。
+ * 两张图上下对照，箭头应该指向「同一个世界方向」—— 背面观众站在另一侧看这张镜像图，
  * 视线里的箭头和正面观众看到的正好相反，合起来才是世界里同一侧。
  * <p>
  * 和 {@link BigStationSignPreview} 同一套做法：素材走 {@code primeFromDirectory}，
@@ -38,14 +39,14 @@ public final class LineGuideSignPreview {
         System.out.println("logo: "
                 + (TrdmSignAssets.sprite(TrdmSignAssets.STATION_LOGO) == null ? "missing" : "loaded"));
         System.out.println("arrow: "
-                + (TrdmSignAssets.tintedSprite(TrdmSignAssets.ARROW, 0xFFFFFF, false) == null
+                + (TrdmSignAssets.tintedSprite(TrdmSignAssets.MTR_ARROW, 0xFFFFFF, false) == null
                 ? "missing" : "loaded"));
 
-        // sign/arrow.png 原图是右箭头，箭头朝左时要镜像；true 的 sprite 朝右、false 的朝左。
+        // 和游戏里一样用 MTR 原版 arrow.png：原图朝左，镜像后朝右。
         final TrdmSignAssets.Sprite arrowRightSprite = TrdmSignAssets.tintedSprite(
-                TrdmSignAssets.ARROW, 0xFFFFFF, false);
+                TrdmSignAssets.MTR_ARROW, 0xFFFFFF, true);
         final TrdmSignAssets.Sprite arrowLeftSprite = TrdmSignAssets.tintedSprite(
-                TrdmSignAssets.ARROW, 0xFFFFFF, true);
+                TrdmSignAssets.MTR_ARROW, 0xFFFFFF, false);
 
         // 和用户实机截图同款：3 号线（蓝）+ 5 号线（橙），箭头朝右
         write(outDir, "line_sign_lines_35_right", 0,
@@ -55,6 +56,9 @@ public final class LineGuideSignPreview {
                 badges("3号线|Line 3", 0x1B86B8, "5号线|Line 5", 0xF07F13), false,
                 arrowLeftSprite, arrowRightSprite);
         write(outDir, "line_sign_lines_1", 0, badges("8号线|Line 8", 0x8B1A8B), false,
+                arrowLeftSprite, arrowRightSprite);
+        // 实机反馈里那块「1 号线 + 箭头朝右」的牌子：背面应该镜像成箭头朝左，字仍然正着
+        write(outDir, "line_sign_lines_1_right", 0, badges("1号线|Line 1", 0x9CB46D), true,
                 arrowLeftSprite, arrowRightSprite);
         write(outDir, "line_sign_metro_right", 1, List.of(), true, arrowLeftSprite, arrowRightSprite);
         write(outDir, "line_sign_metro_left", 1, List.of(), false, arrowLeftSprite, arrowRightSprite);
@@ -84,22 +88,35 @@ public final class LineGuideSignPreview {
         return result;
     }
 
+    /**
+     * @param arrowRight 正面观众看到的箭头侧（true = 在右）；和 BE 里存的 arrowRight 相反
+     */
     private static void write(Path outDir, String name, int mode, List<TrdmHeaderTextures.Badge> badges,
                               boolean arrowRight, TrdmSignAssets.Sprite arrowLeftSprite,
                               TrdmSignAssets.Sprite arrowRightSprite) throws Exception {
         final TrdmHeaderTextures.TextureSize size = TrdmHeaderTextures.bigSignTextureSize(ASPECT);
         final TrdmSignAssets.Sprite logo = TrdmSignAssets.sprite(TrdmSignAssets.STATION_LOGO);
-        // 正面：贴图坐标和世界一致，arrowRight 原样传；箭头素材朝右 / 朝左跟着 arrowRight
+        // 这里的 arrowRight 是「正面观众看到的箭头侧」，和游戏 BE 里存的 arrowRight 正好相反：
+        // 上半 = 正面观众看到的版面；下半 = 整块版面左右镜像（箭头换边、编号块顺序倒过来、
+        // 箭头素材也翻）。贴到背面后两面同向，字仍然正着。
         final BufferedImage front = TrdmLineGuideSignPanel.render(size.width(), size.height(), mode, badges,
                 arrowRight, false, logo, arrowRight ? arrowRightSprite : arrowLeftSprite, "地铁", "Metro");
-        // 背面：贴图坐标是正面的镜像 —— arrowRight 取反、编号块顺序由 panel 倒过来、箭头素材也跟着翻，
-        // 和 TrdmHeaderTextures.getLineGuideSign(..., backFace=true) 完全同一套参数
         final BufferedImage back = TrdmLineGuideSignPanel.render(size.width(), size.height(), mode, badges,
                 !arrowRight, true, logo, arrowRight ? arrowLeftSprite : arrowRightSprite, "地铁", "Metro");
+        final BufferedImage atlas = new BufferedImage(size.width(), size.height() * 2, BufferedImage.TYPE_INT_ARGB);
+        final java.awt.Graphics2D graphics = atlas.createGraphics();
+        try {
+            graphics.drawImage(front, 0, 0, null);
+            graphics.drawImage(back, 0, size.height(), null);
+        } finally {
+            graphics.dispose();
+        }
         final Path frontPath = outDir.resolve(name + "_front.png");
         final Path backPath = outDir.resolve(name + "_back.png");
+        final Path atlasPath = outDir.resolve(name + "_atlas.png");
         ImageIO.write(front, "PNG", frontPath.toFile());
         ImageIO.write(back, "PNG", backPath.toFile());
-        System.out.println("wrote " + frontPath.toAbsolutePath() + "  " + size.width() + "x" + size.height());
+        ImageIO.write(atlas, "PNG", atlasPath.toFile());
+        System.out.println("wrote " + atlasPath.toAbsolutePath() + "  " + size.width() + "x" + (size.height() * 2));
     }
 }

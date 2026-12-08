@@ -44,7 +44,11 @@ public class BlockTrdmLineGuideSign extends BaseEntityBlock {
 
     /** 灯箱内容模式：0 = 线路导向（箭头 + 标志 + 线路标签），1 = 地铁 Metro。 */
     public static final String KEY_CONTENT_MODE = "content_mode";
-    /** 箭头画在哪一侧：false = 左边，true = 右边（<b>正面观众视角</b>；背面自动烘镜像版面）。 */
+    /**
+     * 箭头画在哪一侧：false = <b>正面观众看到的箭头在右侧</b>，true = 在左侧（贴图上半）。
+     * 背面会自动烘一张左右镜像的版面，所以两面在世界里的箭头方向一致；NBT 键名沿用
+     * {@code arrow_right}，但值是「正面观众看到的箭头侧」的<b>反向</b>存储，避免改旧存档的键名。
+     */
     public static final String KEY_ARROW_RIGHT = "arrow_right";
     /** 线路标签列表（顺序就是画在牌子上的顺序）。 */
     public static final String KEY_LINES = "lines";

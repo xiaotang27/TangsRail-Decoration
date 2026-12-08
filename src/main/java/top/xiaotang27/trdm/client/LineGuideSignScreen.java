@@ -123,11 +123,12 @@ public class LineGuideSignScreen extends TrdmScreenBase {
                 Component.translatable(mode == MODE_LINES
                         ? "gui.trdm.line_sign.mode_lines" : "gui.trdm.line_sign.mode_metro"),
                 mode == MODE_METRO);
-        // 2) 箭头方向：开关打开 = 箭头在右侧
+        // 2) 箭头方向：这里显示的是「正面观众看到的箭头侧」。
+        //    BE 里的 arrowRight 存的是背面版的箭头侧（正面自动镜像），所以显示时要取反。
         toggleRow(guiGraphics, "gui.trdm.line_sign.arrow", ARROW_Y,
                 Component.translatable(arrowRight
-                        ? "gui.trdm.line_sign.arrow_right" : "gui.trdm.line_sign.arrow_left"),
-                arrowRight);
+                        ? "gui.trdm.line_sign.arrow_left" : "gui.trdm.line_sign.arrow_right"),
+                !arrowRight);
 
         // 3) 线路标签（多选，勾选顺序就是牌面上的顺序）
         final Component linesTitle = Component.translatable("gui.trdm.line_sign.lines");

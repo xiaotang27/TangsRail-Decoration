@@ -88,6 +88,9 @@ tasks.named('test') {
 
 processResources {
     // 把 Gradle version 展开进 fabric.mod.json 的 ${version}。
+    // 把 version 声明成输入：只改 gradle.properties 的版本号时，processResources 也必须重跑，
+    // 否则增量构建会把旧版本的 fabric.mod.json 原样打进 jar（jar 文件名变了、mod 版本没变）。
+    inputs.property "version", version
     filesMatching('fabric.mod.json') {
         expand "version": version
     }

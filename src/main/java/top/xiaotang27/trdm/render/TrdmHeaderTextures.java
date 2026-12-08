@@ -267,43 +267,67 @@ public final class TrdmHeaderTextures {
     }
 
     /**
-     * 站外线路导向牌的灯箱版面：箭头 + 地铁标志 + 内容（线路标签 / 「地铁 Metro」）。
+     * 站外线路导向牌的灯箱版面（<b>一张贴图装正反两面</b>）：上半 = 正面版面，下半 = 背面版面。
      * <p>
-     * 两面各烘一张：{@code backFace} = true 时整块版面按贴图坐标左右镜像（箭头 / 内容换边、
-     * 编号块顺序倒过来、箭头素材本身左右翻），每个元素仍然正着画。这样贴到模型背面之后，
-     * 两面在世界里的箭头方向一致、编号块左右位置也一致，而且两面的字都是正的。
-     * （屏蔽门装饰线的人字纹是「同一张图铺两面、靠镜像天然同向」；牌子带文字不能直接共用，
-     * 所以改成烘一张镜像版面，效果等价。）
+     * 两面必须各有一份「布局左右镜像、元素本身不镜像」的版面：这样正面 / 背面观众看到的箭头
+     * 在世界里指向同一个方向，线路标签也落在牌子的同一侧，而字本身仍然是正的。
+     * 以前两面各注册一张动态贴图，背面一旦取图失败就会退回正面那张，背面箭头会指反；
+     * 现在合成一张，两面只是 v 坐标不同，不可能再拿到对方的版面 —— 从结构上杜绝这个 bug。
+     * <p>
+     * 贴图尺寸 = 宽 W、高 2H（H 由牌面宽高比换算）；渲染器把 v 0~0.5 给正面、0.5~1 给背面。
      *
-     * @param mode       0 = 线路导向（画线路标签）、1 = 地铁 Metro
-     * @param arrowRight 正面观众视角的箭头方向：true = 内容在左、箭头在右（PLAN §0 的两种排法）
-     * @param backFace   true = 背面（贴图坐标是正面的镜像）
-     * @param aspect     牌子宽高比（版面宽高 = 贴图宽高，换算见 {@link #bigSignTextureSize(float)}）
+     * @param mode       0 = 线路导向、1 = 地铁 Metro
+     * @param arrowRight 存储的箭头设置：false = 正面观众看到的箭头在右、true = 在左；
+     *                   背面版自动取镜像（箭头换边、编号块顺序倒过来，字不翻转）
+     * @param aspect     单个牌面的宽高比（贴图宽度 / 半个贴图高度）
      */
-    public static ResourceLocation getLineGuideSign(int mode, List<Badge> badges, boolean arrowRight,
-                                                   boolean backFace, float aspect) {
+    public static ResourceLocation getLineGuideSign(int mode, List<Badge> badges, boolean arrowRight, float aspect) {
         final List<Badge> badgeSnapshot = new ArrayList<>(badges);
-        // 背面贴图坐标和正面相反：箭头换到贴图另一侧、素材也翻过来，贴回世界后方向才和正面一致
-        final boolean textureArrowRight = arrowRight != backFace;
-        final String key = "linesign|" + mode + "|" + badgeKey(badgeSnapshot) + "|" + textureArrowRight
-                + "|" + backFace + "|" + formatAspect(aspect);
+        final String key = "linesign|" + mode + "|" + badgeKey(badgeSnapshot) + "|" + arrowRight
+                + "|" + formatAspect(aspect);
         // 素材、文案都在渲染线程准备好，烘焙线程只读（语言表不是线程安全的）
         TrdmSignAssets.primeAll();
         final TrdmSignAssets.Sprite logo = TrdmSignAssets.sprite(TrdmSignAssets.STATION_LOGO);
-        // sign/arrow.png 是黑色剪影，着白才是参考图里的白箭头
-        // MTR 原版的 arrow.png 是**朝左**的白色正方箭头：贴图坐标里箭头朝右时镜像一次。
-        // 用它而不是 trdm 自己那张 574×339 的宽扁剪影 —— 那张画出来比地铁标志宽一截，
-        // 和线路编号块排在一起轻重不匀（实机反馈）。
-        final TrdmSignAssets.Sprite arrow = TrdmSignAssets.tintedSprite(TrdmSignAssets.MTR_ARROW, 0xFFFFFF,
-                textureArrowRight);
+        // MTR 原版 arrow.png 是朝左的白色箭头：版面上箭头朝右时镜像一次。
+        // 正面的箭头侧 = arrowRight；背面版面整体镜像，所以箭头素材和箭头侧都要反过来。
+        final TrdmSignAssets.Sprite frontArrow = TrdmSignAssets.tintedSprite(TrdmSignAssets.MTR_ARROW, 0xFFFFFF,
+                arrowRight);
+        final TrdmSignAssets.Sprite backArrow = TrdmSignAssets.tintedSprite(TrdmSignAssets.MTR_ARROW, 0xFFFFFF,
+                !arrowRight);
         final String metroCjk = Component.translatable("gui.trdm.line_sign.metro_cjk").getString();
         final String metroEn = Component.translatable("gui.trdm.line_sign.metro_en").getString();
         // 同步烘焙：勾选 / 取消一条线路，牌子当帧就换
         return resolveNow(key, () -> {
             final TextureSize size = bigSignTextureSize(aspect);
-            return toNativeImage(TrdmLineGuideSignPanel.render(size.width(), size.height(), mode, badgeSnapshot,
-                    textureArrowRight, backFace, logo, arrow, metroCjk, metroEn));
+            final int width = size.width();
+            final int height = size.height();
+            // 上半 = 正面观众看到的版面：布局和「背面版」同构（箭头换到另一侧、编号块顺序倒过来），
+            // 这样正面观众看到的箭头仍然在他选的那一侧；下半 = 把上半左右镜像，贴到背面后两面同向。
+            final BufferedImage front = TrdmLineGuideSignPanel.render(width, height, mode, badgeSnapshot,
+                    !arrowRight, true, logo, backArrow, metroCjk, metroEn);
+            final BufferedImage back = TrdmLineGuideSignPanel.render(width, height, mode, badgeSnapshot,
+                    arrowRight, false, logo, frontArrow, metroCjk, metroEn);
+            return toNativeImage(composeLineGuideSignAtlas(front, back));
         });
+    }
+
+    /**
+     * 把正面 / 背面两张同尺寸版面上下拼成一张贴图：上半正面、下半背面。
+     * <p>
+     * 抽出来单独放，是为了离线预览和单元测试能直接核对拼接结果（不需要 Minecraft 客户端）。
+     */
+    public static BufferedImage composeLineGuideSignAtlas(BufferedImage front, BufferedImage back) {
+        final int width = Math.max(front.getWidth(), back.getWidth());
+        final int height = front.getHeight() + back.getHeight();
+        final BufferedImage atlas = new BufferedImage(width, height, BufferedImage.TYPE_INT_ARGB);
+        final Graphics2D graphics = atlas.createGraphics();
+        try {
+            graphics.drawImage(front, 0, 0, null);
+            graphics.drawImage(back, 0, front.getHeight(), null);
+        } finally {
+            graphics.dispose();
+        }
+        return atlas;
     }
 
     /**
