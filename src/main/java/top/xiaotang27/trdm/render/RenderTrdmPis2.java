@@ -4,7 +4,7 @@ import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import mtr.block.IBlock;
 import mtr.data.IGui;
-import mtr.render.MoreRenderLayers;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -15,6 +15,7 @@ import org.joml.Matrix4f;
 import top.xiaotang27.trdm.block.BlockTrdmPis;
 import top.xiaotang27.trdm.block.BlockTrdmPis2;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 
@@ -30,6 +31,9 @@ import java.util.Set;
  * 取朝观众那一面（法线贴着屏幕法线 22.5° 内倾的那几块），把它们的 4 个角投到屏幕平面的
  * 横向 / 纵向坐标上求包围盒，于是<b>画面高 = black 内衬板的高</b>，
  * 横向按 <b>16:9</b> 由高算出来并居中（不拉伸）；画面贴在 black 外表面再往外 0.02 像素。
+ *
+ * <p>画面内容和样式 1 共用同一套三层（版面 / 媒体 / 跑马灯），见 {@link RenderTrdmPis#drawContent}：
+ * 版面按内容共享、视频所有屏共用一张贴图、跑马灯只滚 UV。
  *
  * <p>模型坐标 → 世界：{@code -X → 方块朝向}（屏幕正对观众）、{@code +Y → 上}、
  * {@code +Z → 观众右手}，映射中心是模型的对称中心 {@code (8, 8, 15)}。
@@ -64,12 +68,18 @@ public class RenderTrdmPis2<T extends BlockTrdmPis2.TileEntityTrdmPis2> extends 
 
     /** 模型里如果还留着参考用的 {@code screen} 元素，外壳渲染时跳过它（它只是位置参考，不是外壳）。 */
     private static final String SCREEN_ELEMENT = "screen";
+    private static final Set<String> SHELL_SKIP = Set.of(SCREEN_ELEMENT);
 
     /** 画面离内衬板表面往外挪多少格，避免和模型面共面闪烁（0.02 像素）。 */
     private static final float PLATE_GAP = 0.02F / 16F;
 
     /** 16:9：动态贴图的长宽比，宽由「屏幕高」按这个比例算出来，保证画面不拉伸。 */
     private static final float ASPECT = 16F / 9F;
+
+    /** 超过这个距离不提交绘制（和样式 1 一致）。 */
+    private static final double RENDER_DISTANCE_SQ = 256D * 256D;
+    /** 超过这个距离视频 / gif 只显示最后一帧。 */
+    private static final double ANIMATE_DISTANCE_SQ = 64D * 64D;
 
     public RenderTrdmPis2() {
     }
@@ -86,22 +96,15 @@ public class RenderTrdmPis2<T extends BlockTrdmPis2.TileEntityTrdmPis2> extends 
         if (!(state.getBlock() instanceof BlockTrdmPis2)) {
             return;
         }
+        final Minecraft minecraft = Minecraft.getInstance();
+        final Vec3 camera = minecraft.gameRenderer.getMainCamera().getPosition();
+        final double distanceSq = camera.distanceToSqr(pos.getX() + 0.5D, pos.getY() + 0.5D, pos.getZ() + 0.5D);
+        if (distanceSq > RENDER_DISTANCE_SQ) {
+            return;
+        }
+        final boolean animate = distanceSq <= ANIMATE_DISTANCE_SQ;
 
-        // ===== 版面：和父类逐行一致（站台 → 跑马灯偏移 → 版面视图 → 广告 → 合成上传）=====
-        final long now = System.currentTimeMillis();
-        final long platformId = TrdmPisData.resolvePlatformId(pos, entity.getPlatformId());
-        final float tickerOffset = (now % 60_000L) / 1000F * TrdmPisPanel.TICKER_SPEED;
-        final TrdmPisPanel.View view = TrdmPisData.view(platformId,
-                TrdmPisGlobal.combined(entity.getTicker()), tickerOffset);
-
-        final Holder holder = HOLDERS.computeIfAbsent(pos, ignored -> new Holder());
-        final boolean adsEnabled = entity.isAdsEnabled();
-        final TrdmPisAds.Ad ad = adsEnabled
-                ? TrdmPisAds.current(resolveAdOrder(entity), entity.getAdEnabled(), entity.getAdTimes())
-                : null;
-        updatePlate(holder, view, ad, adsEnabled);
-
-        // ===== 两格拼成一整块屏：只让左边那格画一遍（和样式 1 同一套判定），画的时候挪到两格交界上 =====
+        // ===== 两格拼成一整块屏：只让左边那格画一遍（和样式 1 同一套判定）=====
         final Direction facing = IBlock.getStatePropertySafe(state, BlockTrdmPis2.FACING);
         final Direction rightDirection = BlockTrdmPis.rightOf(facing);
         final boolean hasRight = world.getBlockState(pos.relative(rightDirection)).getBlock() instanceof BlockTrdmPis2;
@@ -110,6 +113,10 @@ public class RenderTrdmPis2<T extends BlockTrdmPis2.TileEntityTrdmPis2> extends 
             return;
         }
         final double pairShift = hasRight ? 0.5D : 0D;
+
+        final long now = System.currentTimeMillis();
+        final ScreenState screen = STATES.computeIfAbsent(pos.immutable(), ignored -> new ScreenState());
+        screen.refresh(entity, pos, now);
 
         final Vec3 normal = Vec3.atLowerCornerOf(facing.getNormal());
         final Vec3 up = new Vec3(0, 1, 0);
@@ -121,11 +128,8 @@ public class RenderTrdmPis2<T extends BlockTrdmPis2.TileEntityTrdmPis2> extends 
         final List<TrdmModel.RotElement> elements = TrdmModel.loadRotated(TrdmModel.PIDS2);
         TrdmModel.emitModel(pose, vertexConsumers, elements, origin,
                 normal.scale(-1), up, right,
-                CENTRE_X, CENTRE_Y, CENTRE_Z, 1F / 16F, light, Set.of(SCREEN_ELEMENT));
+                CENTRE_X, CENTRE_Y, CENTRE_Z, 1F / 16F, light, SHELL_SKIP);
 
-        if (holder.plateId == null) {
-            return;
-        }
         // ===== 屏幕：矩形从 black 内衬板反推（高 = black 的高），背面是同尺寸的镜像 =====
         final Plate front = screenPlate(elements, origin, normal, up, right);
         if (front == null) {
@@ -133,24 +137,10 @@ public class RenderTrdmPis2<T extends BlockTrdmPis2.TileEntityTrdmPis2> extends 
         }
         final Plate back = mirrored(front, origin, normal, up);
 
-        final VertexConsumer plate = vertexConsumers.getBuffer(MoreRenderLayers.getLight(holder.plateId, false));
-        emitPlate(pose, plate, front, 0F, 0F, 1F, 1F, 0F);
-        emitPlate(pose, plate, back, 0F, 0F, 1F, 1F, 0F);
-
-        // ===== 视频广告：单独一张贴图、单独一个四边形压在版面里的广告区上 =====
-        // 不跟版面一起烘，所以视频帧一到就能上屏（不受版面 30Hz 合成节流），播 30fps 也顺。
-        // 四边形只取广告区那一段，贴图是整帧 0~1（和样式 1 一样），否则画面会被裁掉一圈。
-        if (holder.videoFrame != null && uploadVideoFrame(holder)) {
-            final int[] rect = TrdmPisPanel.adRect(PLATE_WIDTH);
-            final float u0 = rect[0] / (float) PLATE_WIDTH;
-            final float u1 = (rect[0] + rect[2]) / (float) PLATE_WIDTH;
-            final float v0 = rect[1] / (float) PLATE_HEIGHT;
-            final float v1 = (rect[1] + rect[3]) / (float) PLATE_HEIGHT;
-            final VertexConsumer video = vertexConsumers.getBuffer(
-                    MoreRenderLayers.getLight(holder.videoId, false));
-            emitPlate(pose, video, front, u0, v0, u1, v1, VIDEO_LAYER_GAP);
-            emitPlate(pose, video, back, u0, v0, u1, v1, VIDEO_LAYER_GAP);
-        }
+        final List<Surface> surfaces = new ArrayList<>(2);
+        surfaces.add(new TiltedSurface(front));
+        surfaces.add(new TiltedSurface(back));
+        drawContent(pose, vertexConsumers, surfaces, screen, now, animate);
     }
 
     /**
@@ -169,6 +159,24 @@ public class RenderTrdmPis2<T extends BlockTrdmPis2.TileEntityTrdmPis2> extends 
                     .add(outward.scale(push));
             return new Plate(moved, uAxis, vAxis,
                     (u1 - u0) * halfU, (v1 - v0) * halfV, outward);
+        }
+    }
+
+    /** 斜置的屏幕表面：把版面画布坐标映射到模型反推出来的那块倾斜平面。 */
+    private static final class TiltedSurface implements Surface {
+        private final Plate plate;
+
+        private TiltedSurface(Plate plate) {
+            this.plate = plate;
+        }
+
+        @Override
+        public void emit(Matrix4f pose, VertexConsumer consumer,
+                         float u0, float v0, float u1, float v1,
+                         float tu0, float tv0, float tu1, float tv1, float push) {
+            final Plate sub = plate.sub(u0, v0, u1, v1, push);
+            emitQuad(pose, consumer, sub.centre(), sub.uAxis(), sub.vAxis(), sub.halfU(), sub.halfV(),
+                    sub.outward(), IGui.ARGB_WHITE, MAX_LIGHT_GLOWING, tu0, tv0, tu1, tv1);
         }
     }
 
@@ -262,17 +270,6 @@ public class RenderTrdmPis2<T extends BlockTrdmPis2.TileEntityTrdmPis2> extends 
         final Vec3 vAxis = upOnPlane.lengthSqr() < 1E-8D ? front.vAxis() : upOnPlane.normalize();
         final Vec3 uAxis = vAxis.cross(outward).normalize();
         return new Plate(centre, uAxis, vAxis, front.halfU(), front.halfV(), outward);
-    }
-
-    /**
-     * 画一块画面：{@code (u0,v0)-(u1,v1)} 决定<b>画在外壳上的哪一段</b>（版面 / 广告区），
-     * 贴图始终整张铺满这一段 —— 视频广告就是靠这个压在版面里的广告区上，不会裁边。
-     */
-    private static void emitPlate(Matrix4f pose, VertexConsumer vertexConsumer, Plate plate,
-                                  float u0, float v0, float u1, float v1, float push) {
-        final Plate sub = plate.sub(u0, v0, u1, v1, push);
-        emitQuad(pose, vertexConsumer, sub.centre(), sub.uAxis(), sub.vAxis(), sub.halfU(), sub.halfV(),
-                sub.outward(), IGui.ARGB_WHITE, MAX_LIGHT_GLOWING);
     }
 
     /** 模型空间点 → 世界坐标（看 {@link #CENTRE_X} 那一组常量的说明）。 */

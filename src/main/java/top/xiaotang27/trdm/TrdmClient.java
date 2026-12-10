@@ -58,6 +58,8 @@ public class TrdmClient implements ClientModInitializer {
      */
     private static boolean signEditorRequested;
     private static BlockPos signEditorPos;
+    /** PIS 每秒一次的清理节拍（视频解码器 / 拆掉的屏的状态）。 */
+    private static int pisHousekeepingTicks;
 
     @Override
     public void onInitializeClient() {
@@ -109,10 +111,23 @@ public class TrdmClient implements ClientModInitializer {
                                                     .literal("[sign] " + top.xiaotang27.trdm.render.SignTextureBaker
                                                             .stats()));
                                             return 1;
+                                        }))
+                                // /trdm pisstats → PIS 版面 / 跑马灯 / 视频贴图的缓存情况
+                                .then(net.fabricmc.fabric.api.client.command.v2.ClientCommandManager
+                                        .literal("pisstats").executes(context -> {
+                                            context.getSource().sendFeedback(net.minecraft.network.chat.Component
+                                                    .literal("[pis] "
+                                                            + top.xiaotang27.trdm.render.TrdmPisTextures.stats()
+                                                            + " " + top.xiaotang27.trdm.render.TrdmPisMedia.stats()
+                                                            + " " + top.xiaotang27.trdm.render.TrdmPisVideo.stats()));
+                                            return 1;
                                         }))));
         // 离开世界时释放动态牌贴图（每张 540×384，LRU 上限 64 份唯一内容）
         net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents.DISCONNECT.register(
-                (handler, client) -> top.xiaotang27.trdm.render.SignTextureBaker.invalidateAll());
+                (handler, client) -> {
+                    top.xiaotang27.trdm.render.SignTextureBaker.invalidateAll();
+                    invalidatePis();
+                });
 
         BlockEntityRendererRegistry.register(Trdm.PSD_DOOR_1_BE, context -> new RenderTrdmPSDDoor<>(null, 0));
 
@@ -141,6 +156,15 @@ public class TrdmClient implements ClientModInitializer {
             }
             // 把 TRDM 字体灌进 MTR 的牌面缓存（MTR 初始化好 / 资源重载之后各来一次）
             TrdmMtrFonts.tick();
+            // PIS：每秒清一次没人看的视频解码器 / 拆掉的屏的缓存状态。
+            // 放在 tick（而不是世界渲染里）是为了不在渲染中途释放 GL 贴图。
+            if (++pisHousekeepingTicks >= 20) {
+                pisHousekeepingTicks = 0;
+                top.xiaotang27.trdm.render.TrdmPisVideo.sweep();
+                top.xiaotang27.trdm.render.TrdmPisMedia.releaseRetired();
+                top.xiaotang27.trdm.render.TrdmPisTextures.maintain();
+                top.xiaotang27.trdm.render.RenderTrdmPis.tick();
+            }
         });
 
         // 资源重载（F3+T、换资源包）之后，等下一 tick 再把字体灌回 MTR 的缓存
@@ -163,6 +187,8 @@ public class TrdmClient implements ClientModInitializer {
                         top.xiaotang27.trdm.render.TrdmModel.invalidate();
                         top.xiaotang27.trdm.render.SignSurface.invalidate();
                         top.xiaotang27.trdm.render.SignTextureBaker.invalidateAll();
+                        // PIS：版面 / 跑马灯 / 广告图都按旧资源包缓存过，重载后全部作废
+                        invalidatePis();
                     }
                 });
 
@@ -204,7 +230,11 @@ public class TrdmClient implements ClientModInitializer {
         BlockEntityRendererRegistry.register(Trdm.STANDING_INFO_BOARD_BE,
                 context -> new top.xiaotang27.trdm.render.RenderTrdmStandingInfoBoard<>());
         net.fabricmc.fabric.api.client.rendering.v1.WorldRenderEvents.END.register(
-                context -> top.xiaotang27.trdm.render.SignTextureBaker.bakePending());
+                context -> {
+                    top.xiaotang27.trdm.render.SignTextureBaker.bakePending();
+                    // PIS 的版面 / 跑马灯贴图在渲染线程注册（后台只烘像素）
+                    top.xiaotang27.trdm.render.TrdmPisTextures.uploadPending();
+                });
 
         BlockRenderLayerMap.INSTANCE.putBlock(Trdm.PSD_DOOR_1, RenderType.cutout());
         BlockRenderLayerMap.INSTANCE.putBlock(Trdm.PSD_GLASS_1, RenderType.cutout());
@@ -220,10 +250,21 @@ public class TrdmClient implements ClientModInitializer {
         // 门被刷子/其他逻辑先吃掉的情况也能拦到；返回 SUCCESS 后原版不会再把这个交互发给服务端，
         ClientLifecycleEvents.CLIENT_STOPPING.register(client -> {
             top.xiaotang27.trdm.render.TrdmHeaderTextures.shutdown();
-            top.xiaotang27.trdm.render.TrdmPisVideo.clear();
+            invalidatePis();
         });
 
         UseBlockCallback.EVENT.register(TrdmClient::onUseBlock);
+    }
+
+    /** PIS 的全部动态贴图 / 解码器 / 数据缓存作废（渲染线程调用）。 */
+    private static void invalidatePis() {
+        top.xiaotang27.trdm.render.RenderTrdmPis.invalidate();
+        top.xiaotang27.trdm.render.TrdmPisTextures.invalidateAll();
+        top.xiaotang27.trdm.render.TrdmPisMedia.invalidateAll();
+        // 里面会顺带 TrdmPisVideo.clear()（释放视频贴图）
+        top.xiaotang27.trdm.render.TrdmPisAssets.clear();
+        top.xiaotang27.trdm.render.TrdmPisData.clear();
+        top.xiaotang27.trdm.render.TrdmPisAds.invalidate();
     }
 
     /** 真正把通用设置界面推到最前面（只在客户端 tick 里调用）。 */

@@ -294,6 +294,24 @@ tasks.register('previewPis', JavaExec) {
     mainClass = 'top.xiaotang27.trdm.tools.PisPreview'
 }
 
+// 一次性工具：离线量 PIS 版面 / 视频帧 / 跑马灯的 CPU 成本（不开游戏），
+// 用来对比「每块屏每帧重烘」和「按内容共享贴图」两条路线的开销。
+tasks.register('benchPis', JavaExec) {
+    group = 'trdm'
+    description = 'Measures CPU cost of PIS plate, video frame and ticker bakes'
+    classpath = sourceSets.main.runtimeClasspath
+    mainClass = 'top.xiaotang27.trdm.tools.PisBakeBench'
+}
+
+// 一次性工具：离线核对 PIS 分层渲染（版面 / 广告 / 跑马灯）的几何与 UV，
+// 把重新合成的图和旧版整张版面逐像素比较。
+tasks.register('previewPisLayers', JavaExec) {
+    group = 'trdm'
+    description = 'Verifies the split PIS layers reconstruct the old composite'
+    classpath = sourceSets.main.runtimeClasspath
+    mainClass = 'top.xiaotang27.trdm.tools.PisLayerPreview'
+}
+
 // 一次性工具：生成 PIS 广告示例资源包（两张 png + 一个 mp4），输出到 build/sample-pack/。
 tasks.register('makeSamplePack', JavaExec) {
     group = 'trdm'

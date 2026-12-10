@@ -40,6 +40,7 @@ public final class TrdmPisAds {
     }
 
     private static List<Ad> cached;
+    private static List<String> cachedIds;
     private static boolean loaded;
 
     private TrdmPisAds() {
@@ -52,13 +53,27 @@ public final class TrdmPisAds {
         }
         loaded = true;
         cached = read();
+        cachedIds = null;
         return cached;
+    }
+
+    /** 没写广告顺序的屏幕按 json 顺序播：这个列表也是共享的，不要每块屏每帧新建一遍。 */
+    public static synchronized List<String> ids() {
+        if (cachedIds == null) {
+            final List<String> ids = new ArrayList<>();
+            for (final Ad ad : list()) {
+                ids.add(ad.id());
+            }
+            cachedIds = List.copyOf(ids);
+        }
+        return cachedIds;
     }
 
     /** 资源包变了 / 按了「重新扫描」：清缓存，下次重新读。 */
     public static synchronized void invalidate() {
         loaded = false;
         cached = null;
+        cachedIds = null;
     }
 
     /** 广告配置里一共有几条（界面显示用）。 */

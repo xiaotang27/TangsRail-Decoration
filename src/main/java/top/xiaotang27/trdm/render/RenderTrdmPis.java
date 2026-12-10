@@ -1,6 +1,5 @@
 package top.xiaotang27.trdm.render;
 
-import com.mojang.blaze3d.platform.NativeImage;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import mtr.block.IBlock;
@@ -10,27 +9,35 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.RenderType;
 import net.minecraft.client.renderer.blockentity.BlockEntityRenderer;
-import net.minecraft.client.renderer.texture.DynamicTexture;
 import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix4f;
-import top.xiaotang27.trdm.Trdm;
 import top.xiaotang27.trdm.block.BlockTrdmPis;
 
-import java.awt.image.BufferedImage;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
 /**
- * PIS 屏幕渲染器：<b>模型 + 镜像复制出来的另一半 + 铺在面板上的动态贴图</b>，全部在这里画。
- * <p>
+ * PIS 屏幕渲染器：<b>模型 + 镜像复制出来的另一半 + 面板上的三层画面</b>。
+ *
+ * <h2>三层画面（每帧只画几个四边形，几乎不做 CPU 计算）</h2>
+ * <ol>
+ *   <li><b>版面层</b>：背景 + 到站 + 时钟 + 日期 + 车厢。按内容指纹缓存，同一站台的所有屏
+ *       共用一张贴图；只有分钟数 / 车次 / 日期变了才在后台重烘（见 {@link TrdmPisTextures}）。</li>
+ *   <li><b>媒体层</b>：mp4 / gif / 静态广告。mp4 一条视频只有一张共享贴图、一帧上传一次；
+ *       所有屏共用（见 {@link TrdmPisMedia} / {@link TrdmPisVideo}）。</li>
+ *   <li><b>跑马灯层</b>：一整轮文字烘成一条贴图，滚动只改四边形 UV，不再重画版面。</li>
+ * </ol>
+ * 原来每块屏各自 10 Hz 重烘 768×432 版面、30 Hz 重合成并上传，一块屏每秒就要三百多毫秒
+ * 渲染线程时间；现在屏的数量基本只影响顶点数，不再影响贴图上传量。
  */
 public class RenderTrdmPis<T extends BlockTrdmPis.TileEntityTrdmPis>
         implements BlockEntityRenderer<T>, IBlock, IGui {
@@ -49,18 +56,8 @@ public class RenderTrdmPis<T extends BlockTrdmPis.TileEntityTrdmPis>
     private static final float SCREEN_HALF_HEIGHT = 11F / (16F / 9F) / 16F;
     /** 贴图往挡板外面挪一点，别和板面深度打架（0.02 像素）。 */
     static final float SURFACE_GAP = 0.02F / 16F;
-    /** 广告区在屏幕贴图里的位置（画布单位，和 TrdmPisPanel 的 AD_X/Y/W/H 一致）。 */
-    private static final float AD_U_MIN = 36F / TrdmPisPanel.CANVAS_WIDTH;
-    private static final float AD_U_MAX = 126F / TrdmPisPanel.CANVAS_WIDTH;
-    private static final float AD_V_MIN = 2F / TrdmPisPanel.CANVAS_HEIGHT;
-    private static final float AD_V_MAX = 56F / TrdmPisPanel.CANVAS_HEIGHT;
-    /** 视频四边形在屏幕平面上的半宽 / 半高和中心偏移（相对屏幕中心）。 */
-    private static final float AD_HALF_U = (AD_U_MAX - AD_U_MIN) * SCREEN_HALF_WIDTH;
-    private static final float AD_HALF_V = (AD_V_MAX - AD_V_MIN) * SCREEN_HALF_HEIGHT;
-    private static final float AD_CENTRE_U = ((AD_U_MIN + AD_U_MAX) / 2F - 0.5F) * 2F * SCREEN_HALF_WIDTH;
-    private static final float AD_CENTRE_V = (0.5F - (AD_V_MIN + AD_V_MAX) / 2F) * 2F * SCREEN_HALF_HEIGHT;
-    /** 视频那一层再往外面挪一丁点，压在屏幕贴图上。 */
-    static final float VIDEO_LAYER_GAP = 0.0008F;
+    /** 媒体 / 跑马灯比版面再往外挪 0.0008 格，压在版面上。 */
+    static final float LAYER_GAP = 0.0008F;
     /** 吊杆从模型立杆一直伸到 1.5 格高（模型立杆本身只到 y = 16）。 */
     private static final float ROD_TOP_PX = 24F;
     /** 模型里立杆元素的名字：它的位置就是吊杆接口，交给 {@link #emitRods} 单独画。 */
@@ -81,48 +78,13 @@ public class RenderTrdmPis<T extends BlockTrdmPis.TileEntityTrdmPis>
 
     static final int MAX_LIGHT_GLOWING = 0xF000F0;
 
-    /**
-     * 版面贴图缩放：128×72 画布 × 6 = 768×432。
-     * 每块屏要占「底图 + 合成 + NativeImage」三张这个尺寸的图，8 太吃内存，6 在游戏里看不出区别。
-     */
-    private static final int PLATE_SCALE = 6;
-    static final int PLATE_WIDTH = TrdmPisPanel.CANVAS_WIDTH * PLATE_SCALE;
-    static final int PLATE_HEIGHT = TrdmPisPanel.CANVAS_HEIGHT * PLATE_SCALE;
-    /** 版面（背景 / 到站 / 时钟 / 跑马灯 / 车厢）重画的最低间隔：10 Hz。 */
-    static final long PLATE_INTERVAL_MS = 100L;
-    /**
-     * 动图广告贴帧的最高频率：<b>1000 / 30 ≈ 33 ms = 30 fps</b>。
-     * 动图只在版面底图上贴一次广告区（几十微秒），不重画整张版面，所以 30fps 也不疼。
-     */
-    private static final long ANIMATED_INTERVAL_MS = 1000L / 30L;
+    /** 超过这个距离不提交绘制（和立式信息牌一致）。 */
+    private static final double RENDER_DISTANCE_SQ = 256D * 256D;
+    /** 超过这个距离视频 / gif 只显示最后一帧，不再上传（远看只有几个像素）。 */
+    private static final double ANIMATE_DISTANCE_SQ = 64D * 64D;
 
-    static final Map<BlockPos, Holder> HOLDERS = new HashMap<>();
-    private static int counter;
-
-    /**
-     * 每块屏的版面缓存。包级可见：{@code RenderTrdmPis2} 复用同一套 Holder / updatePlate 管线。
-     * 字段同样是包级，两个渲染器可以互相读。
-     */
-    static final class Holder {
-        DynamicTexture plate;
-        ResourceLocation plateId;
-        /** 真的那张 NativeImage（原地改像素后 upload，避免每帧新建 2.4MB）。 */
-        NativeImage nativeImage;
-        /** 不含广告的版面底图。 */
-        BufferedImage base;
-        long baseStamp;
-        /** 版面 + 当前广告帧。 */
-        BufferedImage composite;
-        String plateKey = "";
-        long plateStamp;
-        /** 视频广告：单独一张贴图 + 单独一个四边形，帧到就传，不受版面合成节流。 */
-        BufferedImage videoFrame;
-        int videoSeq = -1;
-        int videoUploadedSeq = -1;
-        DynamicTexture videoTexture;
-        ResourceLocation videoId;
-        NativeImage videoNative;
-    }
+    /** 每块屏的轻量状态：解析好的站台 / 版面数据 / 当前持有的共享贴图。 */
+    static final Map<BlockPos, ScreenState> STATES = new HashMap<>();
 
     public RenderTrdmPis() {
     }
@@ -138,6 +100,14 @@ public class RenderTrdmPis<T extends BlockTrdmPis.TileEntityTrdmPis>
         if (!(state.getBlock() instanceof BlockTrdmPis)) {
             return;
         }
+        final Minecraft minecraft = Minecraft.getInstance();
+        final Vec3 camera = minecraft.gameRenderer.getMainCamera().getPosition();
+        final double distanceSq = camera.distanceToSqr(pos.getX() + 0.5D, pos.getY() + 0.5D, pos.getZ() + 0.5D);
+        if (distanceSq > RENDER_DISTANCE_SQ) {
+            return;
+        }
+        final boolean animate = distanceSq <= ANIMATE_DISTANCE_SQ;
+
         final Direction facing = IBlock.getStatePropertySafe(state, BlockTrdmPis.FACING);
         // 整块屏占两格：左边那格统一画整份模型（居中在两格交界上），右边那格不画，免得叠两层
         final Direction rightDirection = BlockTrdmPis.rightOf(facing);
@@ -150,21 +120,8 @@ public class RenderTrdmPis<T extends BlockTrdmPis.TileEntityTrdmPis>
         final double pairShift = hasRight ? 0.5D : 0D;
 
         final long now = System.currentTimeMillis();
-        final long platformId = TrdmPisData.resolvePlatformId(pos, entity.getPlatformId());
-        final float tickerOffset = (now % 60_000L) / 1000F * TrdmPisPanel.TICKER_SPEED;
-        // 跑马灯：先滚全局文字，再滚这块屏自己的（见 TrdmPisGlobal）
-        final TrdmPisPanel.View view = TrdmPisData.view(platformId,
-                TrdmPisGlobal.combined(entity.getTicker()), tickerOffset);
-
-        final Holder holder = HOLDERS.computeIfAbsent(pos, ignored -> new Holder());
-        final boolean adsEnabled = entity.isAdsEnabled();
-        final TrdmPisAds.Ad ad = adsEnabled
-                ? TrdmPisAds.current(resolveAdOrder(entity), entity.getAdEnabled(), entity.getAdTimes())
-                : null;
-        updatePlate(holder, view, ad, adsEnabled);
-        if (holder.plateId == null) {
-            return;
-        }
+        final ScreenState screen = STATES.computeIfAbsent(pos.immutable(), ignored -> new ScreenState());
+        screen.refresh(entity, pos, now);
 
         // ===== 坐标轴：模型 +X → facing，模型 +Z → -right（观众右手方向的反向），+Y → 上 =====
         final Vec3 normal = Vec3.atLowerCornerOf(facing.getNormal());
@@ -182,62 +139,229 @@ public class RenderTrdmPis<T extends BlockTrdmPis.TileEntityTrdmPis>
         // ===== 屏幕：盖在挡板外表面上，正面一块、背面一块 =====
         final Vec3 middle = origin.add(up.scale(SCREEN_CENTRE_Y));
         final double faceOffset = PLATE_FACE_PX / 16D + SURFACE_GAP;
-        final VertexConsumer plate = vertexConsumers.getBuffer(MoreRenderLayers.getLight(holder.plateId, false));
-        emitQuad(pose, plate, middle.add(normal.scale(faceOffset)), right, up,
-                SCREEN_HALF_WIDTH, SCREEN_HALF_HEIGHT, normal, IGui.ARGB_WHITE, MAX_LIGHT_GLOWING);
-        emitQuad(pose, plate, middle.subtract(normal.scale(faceOffset)), right.scale(-1), up,
-                SCREEN_HALF_WIDTH, SCREEN_HALF_HEIGHT, normal.scale(-1), IGui.ARGB_WHITE, MAX_LIGHT_GLOWING);
+        final List<Surface> surfaces = new ArrayList<>(2);
+        surfaces.add(new RectSurface(middle.add(normal.scale(faceOffset)), right, up, normal,
+                SCREEN_HALF_WIDTH, SCREEN_HALF_HEIGHT));
+        surfaces.add(new RectSurface(middle.subtract(normal.scale(faceOffset)), right.scale(-1), up,
+                normal.scale(-1), SCREEN_HALF_WIDTH, SCREEN_HALF_HEIGHT));
+        drawContent(pose, vertexConsumers, surfaces, screen, now, animate);
+    }
 
-        // ===== 视频广告：单独一张贴图、单独一个四边形压在广告区上 =====
-        // 不跟版面一起烘，所以视频帧一到就能上屏（不受版面 30Hz 合成节流），播 30fps 也顺
-        if (holder.videoFrame != null && uploadVideoFrame(holder)) {
-            final Vec3 adMiddle = middle.add(up.scale(AD_CENTRE_V));
-            final double layer = faceOffset + VIDEO_LAYER_GAP;
-            final VertexConsumer video = vertexConsumers.getBuffer(
-                    MoreRenderLayers.getLight(holder.videoId, false));
-            // 正面：u 轴向右，广告区中心在 +right 一侧
-            emitQuad(pose, video, adMiddle.add(right.scale(AD_CENTRE_U)).add(normal.scale(layer)), right, up,
-                    AD_HALF_U, AD_HALF_V, normal, IGui.ARGB_WHITE, MAX_LIGHT_GLOWING);
-            // 背面：u 轴反过来，广告区中心也跟着翻到 -right 一侧，否则和版面里的广告位错开
-            emitQuad(pose, video, adMiddle.subtract(right.scale(AD_CENTRE_U)).subtract(normal.scale(layer)),
-                    right.scale(-1), up, AD_HALF_U, AD_HALF_V, normal.scale(-1),
-                    IGui.ARGB_WHITE, MAX_LIGHT_GLOWING);
+    /**
+     * 把一个屏幕表面的三层画面全部提交掉（样式 1 / 样式 2 共用）。
+     * 每层只在贴图存在时画，都是 2 个四边形/面，没有逐像素工作。
+     */
+    static void drawContent(Matrix4f pose, MultiBufferSource buffers, List<Surface> surfaces,
+                            ScreenState screen, long now, boolean animate) {
+        // ===== 1. 版面层（共享贴图，内容不变时一直复用）=====
+        final TrdmPisTextures.PlateEntry plate = screen.plate();
+        if (plate != null) {
+            final VertexConsumer consumer = buffers.getBuffer(MoreRenderLayers.getLight(plate.id, false));
+            for (final Surface surface : surfaces) {
+                surface.emit(pose, consumer, 0F, 0F, 1F, 1F, 0F, 0F, 1F, 1F, 0F);
+            }
+        }
+
+        // ===== 2. 媒体层（视频 / gif / 静态广告，所有屏共用一张贴图）=====
+        final ResourceLocation media = screen.adsEnabled()
+                ? TrdmPisMedia.texture(screen.ad(), now, animate)
+                : null;
+        if (media != null) {
+            final int[] rect = TrdmPisPanel.adRect(TrdmPisTextures.PLATE_WIDTH);
+            final float u0 = rect[0] / (float) TrdmPisTextures.PLATE_WIDTH;
+            final float v0 = rect[1] / (float) TrdmPisTextures.PLATE_HEIGHT;
+            final float u1 = (rect[0] + rect[2]) / (float) TrdmPisTextures.PLATE_WIDTH;
+            final float v1 = (rect[1] + rect[3]) / (float) TrdmPisTextures.PLATE_HEIGHT;
+            final VertexConsumer consumer = buffers.getBuffer(MoreRenderLayers.getLight(media, false));
+            for (final Surface surface : surfaces) {
+                surface.emit(pose, consumer, u0, v0, u1, v1, 0F, 0F, 1F, 1F, LAYER_GAP);
+            }
+        }
+
+        // ===== 3. 跑马灯层（整条贴图 + UV 平移）=====
+        final TrdmPisTextures.TickerEntry ticker = screen.ticker();
+        if (ticker != null) {
+            final float[] rect = TrdmPisPanel.tickerRect();
+            final float v0 = rect[1] / (float) TrdmPisPanel.CANVAS_HEIGHT;
+            final float v1 = rect[3] / (float) TrdmPisPanel.CANVAS_HEIGHT;
+            // 用 epoch 秒算连续滚动相位（double 取模后再转 float）：
+            // 不再像旧实现那样每分钟把 offset 归零，跑马灯不会跳回去/整段空白。
+            final double seconds = now / 1000.0D;
+            final float offsetUnits = (float) ((seconds * TrdmPisPanel.TICKER_SPEED) % ticker.loopUnits);
+            final List<TrdmPisPanel.TickerSegment> segments =
+                    TrdmPisPanel.tickerSegments(offsetUnits, ticker.loopUnits);
+            if (!segments.isEmpty()) {
+                final VertexConsumer consumer = buffers.getBuffer(MoreRenderLayers.getLight(ticker.id, false));
+                for (final TrdmPisPanel.TickerSegment segment : segments) {
+                    for (final Surface surface : surfaces) {
+                        surface.emit(pose, consumer, segment.u0(), v0, segment.u1(), v1,
+                                segment.tu0(), 0F, segment.tu1(), 1F, LAYER_GAP);
+                    }
+                }
+            }
+        }
+    }
+
+    /** 一块屏幕表面：把版面画布坐标映射到世界，再把贴图 UV 贴上去。 */
+    interface Surface {
+
+        /**
+         * @param u0/u1/v0/v1 画布坐标（0~1，v 从上往下）
+         * @param tu0/tu1     贴图横向 UV（跑马灯滚动用）
+         */
+        void emit(Matrix4f pose, VertexConsumer consumer,
+                  float u0, float v0, float u1, float v1,
+                  float tu0, float tv0, float tu1, float tv1, float push);
+    }
+
+    /** 平面屏幕（样式 1）：整个版面就是一块矩形。 */
+    static final class RectSurface implements Surface {
+        private final Vec3 centre;
+        private final Vec3 uAxis;
+        private final Vec3 vAxis;
+        private final Vec3 outward;
+        private final float halfU;
+        private final float halfV;
+
+        RectSurface(Vec3 centre, Vec3 uAxis, Vec3 vAxis, Vec3 outward, float halfU, float halfV) {
+            this.centre = centre;
+            this.uAxis = uAxis;
+            this.vAxis = vAxis;
+            this.outward = outward;
+            this.halfU = halfU;
+            this.halfV = halfV;
+        }
+
+        @Override
+        public void emit(Matrix4f pose, VertexConsumer consumer,
+                         float u0, float v0, float u1, float v1,
+                         float tu0, float tv0, float tu1, float tv1, float push) {
+            final float centreU = (u0 + u1) / 2F - 0.5F;
+            final float centreV = 0.5F - (v0 + v1) / 2F;
+            final Vec3 moved = centre
+                    .add(uAxis.scale(centreU * 2F * halfU))
+                    .add(vAxis.scale(centreV * 2F * halfV))
+                    .add(outward.scale(push));
+            emitQuad(pose, consumer, moved, uAxis, vAxis,
+                    (u1 - u0) * halfU, (v1 - v0) * halfV, outward,
+                    IGui.ARGB_WHITE, MAX_LIGHT_GLOWING, tu0, tv0, tu1, tv1);
         }
     }
 
     /**
-     * 视频帧有变化才上传（尺寸变了就重建贴图）。
-     *
-     * @return 现在这张视频贴图能不能用
+     * 每块屏的状态：解析站台 / 版面数据的节流缓存 + 当前持有的共享贴图。
+     * 原来这些数据（到站列表复制排序、SimpleDateFormat、广告轮播计算）都是每块屏每帧算一遍。
      */
-    static boolean uploadVideoFrame(Holder holder) {
-        final BufferedImage frame = holder.videoFrame;
-        if (frame == null) {
-            return false;
+    static final class ScreenState {
+        /** 版面数据 / 广告 100 ms 刷新一次（显示粒度是分钟，够用）。 */
+        private static final long REFRESH_MS = 100L;
+        /** 自动跟随最近站台的查询 1 s 一次（它会遍历所有站台）。 */
+        private static final long PLATFORM_MS = 1000L;
+        private static final TrdmPisPanel.View EMPTY_VIEW = new TrdmPisPanel.View(
+                null, null, "", "", "", 0F);
+
+        private TrdmPisPanel.View view = EMPTY_VIEW;
+        /** 和 view 一起算好的版面内容指纹，避免每帧重新拼字符串。 */
+        private String plateKey = "";
+        private String tickerText = "";
+        private TrdmPisAds.Ad ad;
+        private boolean adsEnabled;
+        private long refreshAt;
+        private long platformId;
+        private long platformAt;
+        private long lastStored = Long.MIN_VALUE;
+        private TrdmPisTextures.PlateEntry plate;
+        private TrdmPisTextures.TickerEntry ticker;
+        long lastSeen;
+
+        void refresh(BlockTrdmPis.TileEntityTrdmPis entity, BlockPos pos, long now) {
+            lastSeen = now;
+            final long stored = entity.getPlatformId();
+            if (stored != lastStored) {
+                // 手动选站台 / 清回自动：立刻按新值算，别等缓存过期
+                lastStored = stored;
+                platformId = stored;
+                platformAt = 0L;
+            }
+            if (stored != 0) {
+                platformId = stored;
+            } else if (platformId == 0L || now - platformAt >= PLATFORM_MS) {
+                platformId = TrdmPisData.resolvePlatformId(pos, 0L);
+                platformAt = now;
+            }
+            if (now - refreshAt >= REFRESH_MS) {
+                refreshAt = now;
+                final TrdmPisData.Snapshot snapshot = TrdmPisData.snapshot(platformId);
+                tickerText = TrdmPisGlobal.combined(entity.getTicker());
+                view = new TrdmPisPanel.View(snapshot.first(), snapshot.second(),
+                        snapshot.clock(), snapshot.date(), tickerText, 0F);
+                plateKey = TrdmPisPanel.contentKey(view);
+                adsEnabled = entity.isAdsEnabled();
+                ad = adsEnabled
+                        ? TrdmPisAds.current(resolveAdOrder(entity), entity.getAdEnabled(), entity.getAdTimes())
+                        : null;
+            }
         }
-        final boolean sameSize = holder.videoNative != null && holder.videoTexture != null
-                && holder.videoNative.getWidth() == frame.getWidth()
-                && holder.videoNative.getHeight() == frame.getHeight();
-        if (sameSize) {
-            if (holder.videoSeq == holder.videoUploadedSeq) {
+
+        TrdmPisAds.Ad ad() {
+            return ad;
+        }
+
+        boolean adsEnabled() {
+            return adsEnabled;
+        }
+
+        /** 当前版面贴图：内容没变就用手里这张；变了就排后台重烘，先继续画旧的。 */
+        TrdmPisTextures.PlateEntry plate() {
+            final TrdmPisTextures.PlateEntry current = plate;
+            // 每帧都走一次缓存查询：命中时会刷新 LRU 顺序，正在显示的贴图不会被淘汰，
+            // 避免「可见内容比缓存上限多」时每帧互相踢掉、无限重烘。
+            final TrdmPisTextures.PlateEntry ready = TrdmPisTextures.plate(plateKey, view);
+            if (ready != null) {
+                plate = ready;
+                return ready;
+            }
+            return current != null && current.alive ? current : null;
+        }
+
+        /** 当前跑马灯贴图；文字没变就一直用同一张。 */
+        TrdmPisTextures.TickerEntry ticker() {
+            if (tickerText.isEmpty()) {
+                return null;
+            }
+            final TrdmPisTextures.TickerEntry current = ticker;
+            final TrdmPisTextures.TickerEntry ready = TrdmPisTextures.ticker(tickerText);
+            if (ready != null) {
+                ticker = ready;
+                return ready;
+            }
+            return current != null && current.alive ? current : null;
+        }
+    }
+
+    /** 资源重载 / 退出世界：屏的状态（持有的贴图引用）全部作废，下一帧重新解析。 */
+    public static void invalidate() {
+        STATES.clear();
+    }
+
+    /** 客户端 tick（每秒调用一次即可）：清掉拆掉 / 久未出现的屏的状态。 */
+    public static void tick() {
+        if (STATES.isEmpty()) {
+            return;
+        }
+        final Level level = Minecraft.getInstance().level;
+        if (level == null) {
+            STATES.clear();
+            return;
+        }
+        final long now = System.currentTimeMillis();
+        STATES.entrySet().removeIf(entry -> {
+            if (now - entry.getValue().lastSeen > 60_000L) {
                 return true;
             }
-            fillNativeImage(holder.videoNative, frame);
-            holder.videoTexture.upload();
-            holder.videoUploadedSeq = holder.videoSeq;
-            return true;
-        }
-        if (holder.videoTexture != null) {
-            Minecraft.getInstance().getTextureManager().release(holder.videoId);
-        }
-        holder.videoNative = new NativeImage(NativeImage.Format.RGBA, frame.getWidth(), frame.getHeight(), false);
-        fillNativeImage(holder.videoNative, frame);
-        holder.videoTexture = new DynamicTexture(holder.videoNative);
-        holder.videoTexture.setFilter(true, false);
-        holder.videoId = new ResourceLocation(Trdm.MOD_ID, "dynamic/pis_video_" + (counter++));
-        Minecraft.getInstance().getTextureManager().register(holder.videoId, holder.videoTexture);
-        holder.videoUploadedSeq = holder.videoSeq;
-        return true;
+            final BlockEntity blockEntity = level.getBlockEntity(entry.getKey());
+            return !(blockEntity instanceof BlockTrdmPis.TileEntityTrdmPis);
+        });
     }
 
     /**
@@ -388,108 +512,7 @@ public class RenderTrdmPis<T extends BlockTrdmPis.TileEntityTrdmPis>
         if (!entity.getAdOrder().isEmpty()) {
             return entity.getAdOrder();
         }
-        final List<String> ids = new ArrayList<>();
-        for (final TrdmPisAds.Ad ad : TrdmPisAds.list()) {
-            ids.add(ad.id());
-        }
-        return ids;
-    }
-
-    /**
-     * 三段式烘焙（跑马灯滚动丝不丝滑就看这个分工）：
-     * <ol>
-     */
-    static void updatePlate(Holder holder, TrdmPisPanel.View view, TrdmPisAds.Ad ad, boolean adsEnabled) {
-        final long now = System.currentTimeMillis();
-        // ===== 1. 版面底图（和广告 / 跑马灯都无关）=====
-        if (holder.base == null) {
-            holder.base = new BufferedImage(PLATE_WIDTH, PLATE_HEIGHT, BufferedImage.TYPE_INT_ARGB);
-            holder.baseStamp = 0L;
-        }
-        if (now - holder.baseStamp >= PLATE_INTERVAL_MS) {
-            // 复用同一张图，避免每帧 new 一张（每块屏每秒 10 张会把 GC 压垮）
-            TrdmPisPanel.renderBaseInto(holder.base, view,
-                    TrdmPisAssets.image(TrdmPisAssets.CAR_HEAD),
-                    TrdmPisAssets.image(TrdmPisAssets.CAR_MIDDLE),
-                    TrdmPisAssets.image(TrdmPisAssets.CAR_TAIL));
-            holder.baseStamp = now;
-            holder.plateKey = "";
-        }
-        // ===== 2. 广告当前帧：静态图整张，gif / mp4 按时间取帧 =====
-        // 视频解码器只保留「当前这条广告」：切走 / 关掉广告立刻释放；没视频时这里只是空 map 判断
-        TrdmPisVideo.keepOnly(adsEnabled && ad != null ? ad.texture() : null);
-        BufferedImage adImage = null;
-        int adFrame = -1;
-        if (adsEnabled && ad != null) {
-            adFrame = TrdmPisAssets.adFrame(ad.texture(), now);
-            adImage = TrdmPisAssets.ad(ad.texture(), now);
-        }
-        if (adsEnabled && adImage == null) {
-            adImage = TrdmPisAssets.image(TrdmPisAssets.AD_DEFAULT);
-            adFrame = -1;
-        }
-        // 视频广告：帧和帧号单独交给 render() 用独立贴图画，不烘进版面（视频才能出满帧率）
-        final boolean videoAd = adsEnabled && TrdmPisVideo.isVideo(ad == null ? null : ad.texture());
-        holder.videoFrame = videoAd ? adImage : null;
-        holder.videoSeq = videoAd ? adFrame : -1;
-        final String adKey;
-        if (!adsEnabled) {
-            adKey = "off";
-        } else if (ad == null) {
-            adKey = "default";
-        } else if (videoAd) {
-            adKey = ad.texture().toString();          // 视频帧不进版面，key 里不带帧号
-        } else {
-            adKey = ad.id() + "@" + ad.texture() + "#" + adFrame;
-        }
-        // 跑马灯偏移量化到 0.02 画布单位（≈1 像素），保证 30Hz 下每帧都有位移
-        final String tickerKey = view.ticker() + "@" + Math.round(view.tickerOffset() * 50F);
-        final String key = holder.baseStamp + "|" + adKey + "|" + tickerKey;
-        if (holder.plate != null && key.equals(holder.plateKey) && now - holder.plateStamp < ANIMATED_INTERVAL_MS) {
-            return;
-        }
-        // ===== 3. 合成（30 Hz）：底图 + 广告 + 跑马灯 =====
-        if (holder.composite == null) {
-            holder.composite = new BufferedImage(PLATE_WIDTH, PLATE_HEIGHT, BufferedImage.TYPE_INT_ARGB);
-        }
-        final java.awt.Graphics2D graphics = holder.composite.createGraphics();
-        try {
-            graphics.setComposite(java.awt.AlphaComposite.Src);
-            graphics.drawImage(holder.base, 0, 0, null);
-            graphics.setComposite(java.awt.AlphaComposite.SrcOver);
-            // 视频走单独的四边形，版面里就不要再贴一遍
-            TrdmPisPanel.drawAd(graphics, PLATE_WIDTH, videoAd ? null : adImage);
-            TrdmPisPanel.drawTickerInto(graphics, PLATE_WIDTH, view.ticker(), view.tickerOffset());
-        } finally {
-            graphics.dispose();
-        }
-        if (holder.plate == null) {
-            holder.nativeImage = new NativeImage(NativeImage.Format.RGBA, PLATE_WIDTH, PLATE_HEIGHT, false);
-            fillNativeImage(holder.nativeImage, holder.composite);
-            holder.plate = new DynamicTexture(holder.nativeImage);
-            holder.plate.setFilter(true, false);
-            holder.plateId = new ResourceLocation(Trdm.MOD_ID, "dynamic/pis_plate_" + (counter++));
-            Minecraft.getInstance().getTextureManager().register(holder.plateId, holder.plate);
-        } else {
-            fillNativeImage(holder.nativeImage, holder.composite);
-            holder.plate.upload();
-        }
-        holder.plateKey = key;
-        holder.plateStamp = now;
-    }
-
-    /** 把 BufferedImage 的像素写进已有的 NativeImage（尺寸必须一致），省掉每帧新建。 */
-    static void fillNativeImage(NativeImage nativeImage, BufferedImage image) {
-        final int width = image.getWidth();
-        final int height = image.getHeight();
-        final int[] pixels = image.getRGB(0, 0, width, height, null, 0, width);
-        for (int y = 0; y < height; y++) {
-            for (int x = 0; x < width; x++) {
-                final int argb = pixels[y * width + x];
-                nativeImage.setPixelRGBA(x, y,
-                        (argb & 0xFF00FF00) | ((argb & 0xFF) << 16) | ((argb >> 16) & 0xFF));
-            }
-        }
+        return TrdmPisAds.ids();
     }
 
     @Override

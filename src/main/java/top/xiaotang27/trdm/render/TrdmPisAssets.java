@@ -120,37 +120,8 @@ public final class TrdmPisAssets {
 
     /** 这个资源是不是动图（按扩展名判断）。 */
     public static boolean isGif(ResourceLocation location) {
-        return location != null && location.getPath().toLowerCase(java.util.Locale.ROOT).endsWith(".gif");
-    }
-
-    /**
-     * 广告图当前这一帧：静态图直接返回整张，<b>gif 返回按时间算出来的那一帧</b>，
-     * <b>mp4 走 {@link TrdmPisVideo}</b>（第一帧还没解出来时返回 null，调用方退回默认广告图）。
-     */
-    public static synchronized BufferedImage ad(ResourceLocation location, long nowMs) {
-        if (TrdmPisVideo.isVideo(location)) {
-            return TrdmPisVideo.frame(location, nowMs);
-        }
-        if (!isGif(location)) {
-            return ad(location);
-        }
-        final Gif gif = gif(location);
-        return gif == null ? null : gif.imageAt(nowMs);
-    }
-
-    /**
-     * 动图 / 视频当前是第几帧（静态图 / 缺失返回 -1）。
-     * 渲染器拿它拼进烘焙缓存的 key，帧一变就重贴一次广告区。
-     */
-    public static synchronized int adFrame(ResourceLocation location, long nowMs) {
-        if (TrdmPisVideo.isVideo(location)) {
-            return TrdmPisVideo.frameIndex(location, nowMs);
-        }
-        if (!isGif(location)) {
-            return -1;
-        }
-        final Gif gif = gif(location);
-        return gif == null ? -1 : gif.frameAt(nowMs);
+        // 资源路径一定是小写；不用 toLowerCase 造临时字符串
+        return location != null && location.getPath().endsWith(".gif");
     }
 
     /** 动图（拆好帧的那个）；不是动图或读不到返回 null。 */
