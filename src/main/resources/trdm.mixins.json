@@ -5,11 +5,13 @@
   "compatibilityLevel": "JAVA_17",
   "mixins": [
     "TicketSystemMixin",
-    "TrainServerDoorMixin"
+    "TrainServerDoorMixin",
+    "TrainStopOffsetMixin"
   ],
   "client": [
     "ClientCacheFontAccessor",
-    "MouseHandlerTurnMixin"
+    "MouseHandlerTurnMixin",
+    "SavedRailScreenBaseAccessor"
   ],
   "injectors": {
     "defaultRequire": 1

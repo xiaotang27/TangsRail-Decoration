@@ -858,5 +858,12 @@
   "gui.trdm.routepicker.empty": "No routes available (load a world and wait for MTR sync)",
   "gui.trdm.routepicker.confirm": "OK",
   "gui.trdm.routepicker.clear": "Clear Route",
-  "gui.trdm.routepicker.cancel": "Cancel"
+  "gui.trdm.routepicker.cancel": "Cancel",
+  "gui.trdm.platform.stop_offset.enabled": "Enable stop position offset",
+  "gui.trdm.platform.stop_offset.distance": "Stop offset",
+  "gui.trdm.platform.stop_offset.forward": "%s m forward",
+  "gui.trdm.platform.stop_offset.backward": "%s m backward",
+  "gui.trdm.platform.stop_offset.none": "No offset",
+  "gui.trdm.platform.stop_offset.exact": "Exact value",
+  "gui.trdm.platform.stop_offset.unit": "blocks"
 }

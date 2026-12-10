@@ -858,5 +858,12 @@
   "gui.trdm.routepicker.empty": "没有可用的线路（进入存档并等 MTR 数据同步）",
   "gui.trdm.routepicker.confirm": "确定",
   "gui.trdm.routepicker.clear": "清除线路",
-  "gui.trdm.routepicker.cancel": "取消"
+  "gui.trdm.routepicker.cancel": "取消",
+  "gui.trdm.platform.stop_offset.enabled": "启用停车位置偏移",
+  "gui.trdm.platform.stop_offset.distance": "偏移距离",
+  "gui.trdm.platform.stop_offset.forward": "前进 %s 格",
+  "gui.trdm.platform.stop_offset.backward": "后退 %s 格",
+  "gui.trdm.platform.stop_offset.none": "不偏移",
+  "gui.trdm.platform.stop_offset.exact": "精确值",
+  "gui.trdm.platform.stop_offset.unit": "格"
 }

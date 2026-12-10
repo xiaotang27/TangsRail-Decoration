@@ -60,9 +60,11 @@ import top.xiaotang27.trdm.item.ItemSingleTicket;
 import top.xiaotang27.trdm.item.ItemTransitCard;
 import top.xiaotang27.trdm.item.ItemVariableTicket;
 import top.xiaotang27.trdm.item.ItemExitTicket;
+import top.xiaotang27.trdm.net.StopOffsetNetwork;
 import top.xiaotang27.trdm.net.TicketNetwork;
 import top.xiaotang27.trdm.server.ServerFareConfig;
 import top.xiaotang27.trdm.server.ServerFareRuntime;
+import top.xiaotang27.trdm.server.ServerStopOffsets;
 import top.xiaotang27.trdm.control.PsdManualHold;
 import top.xiaotang27.trdm.net.TrdmControlNetwork;
 
@@ -312,6 +314,8 @@ public class Trdm implements ModInitializer {
         TrdmControlNetwork.registerServer();
         // 票务交易：买票 / 买卡 / 充值 / 补车费
         TicketNetwork.registerServer();
+        // 站台停车位置偏移：服务端校验 + 存档 + 进服同步
+        StopOffsetNetwork.registerServer();
         // 服务端全局 tick：手动开门保持着的时候，每 tick 把门压回开启（列车逻辑改不动它）
         PsdManualHold.registerServerTick();
         // 旧存档的门楣 SIDE_EXTENDED 还是「整排连起来」的旧值；区块加载时按门/玻璃分组重算一次
@@ -409,11 +413,14 @@ public class Trdm implements ModInitializer {
             }
         });
         ServerLifecycleEvents.SERVER_STARTED.register(ServerFareConfig::load);
+        ServerLifecycleEvents.SERVER_STARTED.register(ServerStopOffsets::load);
         ServerLifecycleEvents.SERVER_STOPPING.register(server -> ServerFareConfig.save());
+        ServerLifecycleEvents.SERVER_STOPPING.register(server -> ServerStopOffsets.save());
         ServerLifecycleEvents.SERVER_STOPPED.register(server -> {
             PENDING_HEADER_FIXES.clear();
             ServerFareRuntime.reset();
             ServerFareConfig.reset();
+            ServerStopOffsets.reset();
         });
     }
 

@@ -63,6 +63,9 @@ public class TrdmClient implements ClientModInitializer {
     public void onInitializeClient() {
         // 票务交易结果接收
         top.xiaotang27.trdm.client.TicketClientNetwork.register();
+        // 站台停车位置偏移：接收服务端快照 + 往 MTR 站台设置界面追加控件
+        top.xiaotang27.trdm.client.StopOffsetClientNetwork.register();
+        top.xiaotang27.trdm.client.PlatformStopOffsetUi.register();
         // 门扇：TRD 自己的渲染器（RenderTrdmPSDDoor）
 
         // /trdm config → 通用设置界面（客户端命令，装了 ModMenu 时也会多一个入口）
