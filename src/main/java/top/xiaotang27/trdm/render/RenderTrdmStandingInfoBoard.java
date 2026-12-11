@@ -3,14 +3,12 @@ package top.xiaotang27.trdm.render;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.renderer.LightTexture;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.RenderType;
 import net.minecraft.client.renderer.blockentity.BlockEntityRenderer;
 import net.minecraft.core.Direction;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.level.Level;
-import net.minecraft.world.level.LightLayer;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix4f;
@@ -26,6 +24,10 @@ import java.util.Set;
  * {@link SignSurface} 从同一个 {@code dttt} 元素反算，和外壳共用一套模型坐标。
  * 贴图由 {@link SignTextureBaker} 在 {@code WorldRenderEvents.END} 烘好；没烘好时
  * 先不画面板（外壳的金属背板还在，不会闪黑）。
+ *
+ * <p><b>光照</b>：面板和外壳用<b>同一个</b> {@code light}（BER 的入参，即方块位置的世界光照）
+ * 当顶点 {@code uv2}，两者的明暗永远一致。面板不要再按自己的位置另算一份 ——
+ * {@link SignSurface#centre()} 是方块内的局部坐标，拿去查世界光照会落到别的方块上。
  */
 public class RenderTrdmStandingInfoBoard<T extends BlockTrdmStandingInfoBoard.TileEntityTrdmStandingInfoBoard>
         implements BlockEntityRenderer<T> {
@@ -79,15 +81,15 @@ public class RenderTrdmStandingInfoBoard<T extends BlockTrdmStandingInfoBoard.Ti
         if (texture == null) {
             return;
         }
-        // 和环境光一致：面板用自身位置（方块上方）的方块光 + 天空光，不再当自发光的灯箱
-        final net.minecraft.core.BlockPos panelPos = net.minecraft.core.BlockPos.containing(surface.centre());
-        final int panelLight = LightTexture.pack(
-                level.getBrightness(LightLayer.BLOCK, panelPos),
-                level.getBrightness(LightLayer.SKY, panelPos));
+        // 和外壳完全同一个光照值：外壳逐顶点写的 uv2 就是这里的 light，面板照抄一份，
+        // 牌面和金属边框不可能再出现「一面亮、一面暗」。
+        // （旧写法按 surface.centre() 自己算 LightTexture：那是方块内的局部坐标，被当成
+        //   世界坐标去查光照，牌面就一直跟着「世界里另一处方块」的亮度走 —— 实机表现是
+        //   旁边点着灯，牌面还是夜里天光那种蓝灰，因为方块光偏暖、天光偏蓝。）
         final VertexConsumer consumer = buffers.getBuffer(RenderType.entityTranslucent(texture));
         final Vec3 centre = surface.centre().add(surface.normal().scale(SURFACE_GAP));
         RenderTrdmPis.emitQuad(pose, consumer, centre, surface.uAxis(), surface.vAxis(),
-                surface.halfU(), surface.halfV(), surface.normal(), 0xFFFFFFFF, panelLight,
+                surface.halfU(), surface.halfV(), surface.normal(), 0xFFFFFFFF, light,
                 0F, 0F, 1F, 1F);
     }
 

@@ -153,6 +153,12 @@ public class RenderTrdmPis<T extends BlockTrdmPis.TileEntityTrdmPis>
      */
     static void drawContent(Matrix4f pose, MultiBufferSource buffers, List<Surface> surfaces,
                             ScreenState screen, long now, boolean animate) {
+        // 版面用 opaque 的 beacon_beam（写深度），广告/跑马灯用 translucent 变体（不写深度）。
+        // 两种 RenderType 在 BufferSource 里按「第一次 getBuffer 的顺序」出队：如果某块屏的
+        // 广告/跑马灯类型先入队、版面类型后入队，后画的版面会把不写深度的 translucent 层盖掉。
+        // 这里先把缓存里所有版面类型入队，保证它们都排在 overlay 之前。
+        TrdmPisTextures.primePlateRenderTypes(buffers);
+
         // ===== 1. 版面层（共享贴图，内容不变时一直复用）=====
         final TrdmPisTextures.PlateEntry plate = screen.plate();
         if (plate != null) {
@@ -172,7 +178,8 @@ public class RenderTrdmPis<T extends BlockTrdmPis.TileEntityTrdmPis>
             final float v0 = rect[1] / (float) TrdmPisTextures.PLATE_HEIGHT;
             final float u1 = (rect[0] + rect[2]) / (float) TrdmPisTextures.PLATE_WIDTH;
             final float v1 = (rect[1] + rect[3]) / (float) TrdmPisTextures.PLATE_HEIGHT;
-            final VertexConsumer consumer = buffers.getBuffer(MoreRenderLayers.getLight(media, false));
+            // 广告图可能带透明像素：必须走带混合的层，否则 alpha=0 会被画成黑块
+            final VertexConsumer consumer = buffers.getBuffer(MoreRenderLayers.getLight(media, true));
             for (final Surface surface : surfaces) {
                 surface.emit(pose, consumer, u0, v0, u1, v1, 0F, 0F, 1F, 1F, LAYER_GAP);
             }
@@ -191,7 +198,9 @@ public class RenderTrdmPis<T extends BlockTrdmPis.TileEntityTrdmPis>
             final List<TrdmPisPanel.TickerSegment> segments =
                     TrdmPisPanel.tickerSegments(offsetUnits, ticker.loopUnits);
             if (!segments.isEmpty()) {
-                final VertexConsumer consumer = buffers.getBuffer(MoreRenderLayers.getLight(ticker.id, false));
+                // 跑马灯贴图是透明底的：用 true（beacon_beam 的 translucent 变体），
+                // 没有文字的像素才会透出下面的版面背景，而不是留下一条黑带。
+                final VertexConsumer consumer = buffers.getBuffer(MoreRenderLayers.getLight(ticker.id, true));
                 for (final TrdmPisPanel.TickerSegment segment : segments) {
                     for (final Surface surface : surfaces) {
                         surface.emit(pose, consumer, segment.u0(), v0, segment.u1(), v1,

@@ -10,10 +10,16 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * 信息牌面板（模型里名为 {@code dttt} 的零厚度元素）在世界里的四边形。
+ * 信息牌面板（模型里名为 {@code dttt} 的零厚度元素）的四边形。
+ *
+ * <p><b>坐标空间：方块局部坐标</b>（BER 的 pose 已经把原点平移到方块最小角），
+ * 不是世界坐标。这些向量可以直接喂给 {@code RenderTrdmPis.emitQuad}，但<b>不能</b>
+ * 拿去 {@code BlockPos.containing} / {@code level.getBrightness} 之类叫「世界位置」的接口：
+ * 那样会落到世界原点附近的方块上，牌面会一直跟着那里（别的方块）的光照走。
+ * 要世界位置，先加 {@code entity.getBlockPos()}。
  *
  * <p>取面方式与 {@code RenderTrdmPis2} 一致：零厚度元素只有 EAST/WEST 两个面有面积，
- * 取 WEST 面的 TL/TR/BR/BL 四角，应用元素自己的 −45° 旋转，再按方块朝向映射到世界。
+ * 取 WEST 面的 TL/TR/BR/BL 四角，应用元素自己的 −45° 旋转，再按方块朝向映射进去。
  * 结果按朝向缓存；资源重载时 {@link #invalidate()}。
  *
  * <p>面板宽高（单位：格）也在这里给出：{@code halfU * 2}、{@code halfV * 2}，

@@ -253,6 +253,25 @@ public final class TrdmPisTextures {
                 + " last=" + String.format(java.util.Locale.ROOT, "%.1f", lastBakeNanos / 1_000_000D) + "ms";
     }
 
+    /**
+     * 把当前缓存的版面 RenderType 先放进这一帧的 BufferSource。
+     * <p>
+     * 版面走 opaque 的 {@code beacon_beam}（写深度），广告/跑马灯走 translucent 变体
+     * （不写深度）。BufferSource 是按 RenderType 第一次入队的顺序 flush 的；如果某块屏的
+     * overlay 类型先入队、它自己的版面类型后入队，后画的版面会盖掉 overlay。
+     * 每块屏画内容前先调一次，把所有版面类型排在 overlay 前面。
+     */
+    static void primePlateRenderTypes(net.minecraft.client.renderer.MultiBufferSource buffers) {
+        if (PLATES.isEmpty()) {
+            return;
+        }
+        for (final PlateEntry entry : PLATES.values()) {
+            if (entry.alive) {
+                buffers.getBuffer(mtr.render.MoreRenderLayers.getLight(entry.id, false));
+            }
+        }
+    }
+
     // ===== 内部实现 =====
 
     private static void ensureInit() {

@@ -445,6 +445,10 @@ mc.getMainRenderTarget().bindWrite(true);
 
 - `DynamicTexture` 默认线性过滤、无 mipmap；远处闪就手动 `glGenerateMipmap` + `GL_LINEAR_MIPMAP_LINEAR`（v1.5 再调）。
 - 光照：`MoreRenderLayers.getLight(tex, false)` 走全亮（信息牌当灯箱），或 `entityTranslucent` 跟世界光照。
+- **已实现（世界光照版）**：面板和外壳都用 BER 传进来的 `light`（= 方块位置的世界光照）当顶点 `uv2`，
+  两边的明暗严格一致。面板**不要**再按 `SignSurface.centre()` 自己查一次亮度：那是方块内的
+  局部坐标，当世界坐标用会查到世界原点附近的方块上，牌面会一直跟着那块地方的光照走
+  （方块光偏暖、天光偏蓝，实机表现就是「旁边点着灯，牌面还是夜里那种蓝灰」）。
 - “发光”做成方块属性/界面开关，复用 `RenderTrdmPis.MAX_LIGHT_GLOWING`。
 
 ### 8.6 边界情况
