@@ -62,6 +62,7 @@ import top.xiaotang27.trdm.item.ItemVariableTicket;
 import top.xiaotang27.trdm.item.ItemExitTicket;
 import top.xiaotang27.trdm.net.StopOffsetNetwork;
 import top.xiaotang27.trdm.net.TicketNetwork;
+import top.xiaotang27.trdm.net.PisScheduleNetwork;
 import top.xiaotang27.trdm.server.ServerFareConfig;
 import top.xiaotang27.trdm.server.ServerFareRuntime;
 import top.xiaotang27.trdm.server.ServerStopOffsets;
@@ -312,6 +313,8 @@ public class Trdm implements ModInitializer {
 
         // C2S：刷子右键选完站台 → 写回集控装置；门楣外观 / 大站名牌选项同理
         TrdmControlNetwork.registerServer();
+        // PIS：MTR 没同步到客户端的那部分站台时刻表，单独补发
+        PisScheduleNetwork.registerServer();
         // 票务交易：买票 / 买卡 / 充值 / 补车费
         TicketNetwork.registerServer();
         // 站台停车位置偏移：服务端校验 + 存档 + 进服同步

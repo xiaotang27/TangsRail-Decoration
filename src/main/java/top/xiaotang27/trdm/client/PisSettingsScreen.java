@@ -158,9 +158,12 @@ public class PisSettingsScreen extends TrdmScreenBase {
     @Override
     protected void renderPage(GuiGraphics guiGraphics, float mx, float my) {
         title(guiGraphics, Component.translatable("block.trdm.pis"));
-        hint(guiGraphics, station == null
+        // 屏放在站区外面时 resolveStation 会是 null；但手动选了站台的话，标题里仍然写那个站台的车站
+        final Station shownStation = station != null ? station
+                : shownPlatformId == 0 ? null : mtr.client.ClientData.DATA_CACHE.platformIdToStation.get(shownPlatformId);
+        hint(guiGraphics, shownStation == null
                 ? Component.translatable("gui.trdm.psd_control.no_station")
-                : Component.translatable("gui.trdm.pis.station", station.name), CONTENT_X, SUB_Y);
+                : Component.translatable("gui.trdm.pis.station", shownStation.name), CONTENT_X, SUB_Y);
         renderPlatformSummary(guiGraphics);
 
         buttonText(guiGraphics, PICK_X, TITLE_Y, PICK_W, BUTTON_H,

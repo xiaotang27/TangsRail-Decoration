@@ -45,7 +45,7 @@ public final class BigStationSignPreview {
         // 无障碍电梯牌：站名后加「无障碍电梯」，线路标签后加图标
         write(outDir, "big_sign_elevator", 6F, "红旗南路|HONGQINANLU",
                 new int[]{0xD4001C}, new String[]{"6号线|Line 6"}, "A", true, true);
-        // 纯文字线路名（津静线）：浅底 + 细深边 + 线路色字，长条而不是正方形
+        // 纯文字线路名（津静线）：整块标识用线路原色铺底、白色圆角边框，长条而不是正方形
         write(outDir, "big_sign_text_route", 6F, "梅江会展中心|MEIJIANG HUIZHANZHONGXIN",
                 new int[]{0xE4007F}, new String[]{"津静线|JINJING Line"}, "B", false, false);
         // 数字线路 + 纯文字线路混排

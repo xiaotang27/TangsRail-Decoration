@@ -68,6 +68,8 @@ public class TrdmClient implements ClientModInitializer {
         // 站台停车位置偏移：接收服务端快照 + 往 MTR 站台设置界面追加控件
         top.xiaotang27.trdm.client.StopOffsetClientNetwork.register();
         top.xiaotang27.trdm.client.PlatformStopOffsetUi.register();
+        // PIS：MTR 没同步过来的站台时刻表（屏离站台较远时手动选站台用）
+        top.xiaotang27.trdm.client.PisScheduleClient.register();
         // 门扇：TRD 自己的渲染器（RenderTrdmPSDDoor）
 
         // /trdm config → 通用设置界面（客户端命令，装了 ModMenu 时也会多一个入口）
@@ -126,6 +128,7 @@ public class TrdmClient implements ClientModInitializer {
         net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents.DISCONNECT.register(
                 (handler, client) -> {
                     top.xiaotang27.trdm.render.SignTextureBaker.invalidateAll();
+                    top.xiaotang27.trdm.render.TrdmBigSignContent.invalidate();
                     invalidatePis();
                 });
 
@@ -154,6 +157,8 @@ public class TrdmClient implements ClientModInitializer {
             if (client.level != null) {
                 top.xiaotang27.trdm.ticket.TrdmClock.updateGameTime(client.level);
             }
+            // PIS：把排队中的「补发时刻表」请求发出去（内部有节流）
+            top.xiaotang27.trdm.client.PisScheduleClient.tick();
             // 把 TRDM 字体灌进 MTR 的牌面缓存（MTR 初始化好 / 资源重载之后各来一次）
             TrdmMtrFonts.tick();
             // PIS：每秒清一次没人看的视频解码器 / 拆掉的屏的缓存状态。
@@ -187,6 +192,7 @@ public class TrdmClient implements ClientModInitializer {
                         top.xiaotang27.trdm.render.TrdmModel.invalidate();
                         top.xiaotang27.trdm.render.SignSurface.invalidate();
                         top.xiaotang27.trdm.render.SignTextureBaker.invalidateAll();
+                        top.xiaotang27.trdm.render.TrdmBigSignContent.invalidate();
                         // PIS：版面 / 跑马灯 / 广告图都按旧资源包缓存过，重载后全部作废
                         invalidatePis();
                     }

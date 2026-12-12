@@ -26,6 +26,9 @@ import java.util.Map;
 /**
  * 悬挂式站外站名牌渲染器：一块深灰灯箱牌吊在天花板下面。
  * <p>
+ * 合并段里的<b>每一格各画一块 1 格宽的模型</b>，贴图只取整段版面的对应横条（u 按格子序号切分）：
+ * 一段牌放多长就铺多长，不再有「超过 8 格只剩中间 8 格」的封顶。吊杆只画在整段的两端
+ * （也就是最左 / 最右一格的中心），单格时两根重合，画中间一根。
  */
 public class RenderTrdmHungBigSign<T extends BlockTrdmHungBigSign.TileEntityTrdmHungBigSign>
         implements BlockEntityRenderer<T>, IBlock, IGui {
@@ -48,14 +51,9 @@ public class RenderTrdmHungBigSign<T extends BlockTrdmHungBigSign.TileEntityTrdm
     /** 吊杆中心离方块底面多高（格）：牌子顶面 12/16 到顶面 1，中心在 14/16。 */
     private static final float ROD_CENTRE_Y = (BlockTrdmHungBigSign.PLATE_BOTTOM
             + BlockTrdmBigStationSign.PLATE_HEIGHT + 1F) / 2F;
-    /** 吊杆离牌面两端各收多少格（半格 = 正好落在最外侧那一格的中心）。 */
-    private static final float ROD_END_INSET = 0.5F;
     /** 吊杆半长（格）。 */
     private static final float ROD_HALF_LENGTH = (1F - (BlockTrdmHungBigSign.PLATE_BOTTOM
             + BlockTrdmBigStationSign.PLATE_HEIGHT)) / 2F;
-
-    /** 贴图最大宽度，超过就把纹理像素密度降下来（不在渲染端裁图）。 */
-    private static final float MAX_PLATE_WIDTH = 8F;
 
     /** 底板贴图（黑色混凝土）：牌面底色已经改成纯黑，背面/侧面跟着一致。 */
     private static final ResourceLocation BOARD_TEXTURE = new ResourceLocation("minecraft", "textures/block/black_concrete.png");
@@ -79,21 +77,23 @@ public class RenderTrdmHungBigSign<T extends BlockTrdmHungBigSign.TileEntityTrdm
         }
         final Direction facing = IBlock.getStatePropertySafe(state, BlockTrdmHungBigSign.FACING);
 
-        // 合并段：整段只由最左那格画一次
+        // 合并段：每格各画它自己那一格宽的模型，贴图只取整段版面的对应横条
         final List<BlockPos> run = SignRuns.collect(world, pos, state.getBlock(), BlockTrdmHungBigSign.FACING, facing);
-        if (SignRuns.indexOf(run, pos) != 0) {
+        final int index = SignRuns.indexOf(run, pos);
+        if (index < 0) {
             return;
         }
-        final int rightCount = run.size() - 1;
-        final float centreOffset = rightCount / 2F;
-        final float plateWidth = Math.min(MAX_PLATE_WIDTH, rightCount + 1F);
+        final int blocks = run.size();
 
-        final TrdmBigSignContent.Content content = TrdmBigSignContent.resolve(world, run);
+        final TrdmBigSignContent.Content content = TrdmBigSignContent.resolveCached(world, run);
         if (content == null) {
             return;
         }
 
-        final float aspect = plateWidth / BlockTrdmBigStationSign.PLATE_HEIGHT;
+        // 整段共用一个宽高比：贴图横跨全部格子，每格只取自己的 u 区段
+        final float aspect = blocks / BlockTrdmBigStationSign.PLATE_HEIGHT;
+        final float u0 = index / (float) blocks;
+        final float u1 = (index + 1) / (float) blocks;
         ResourceLocation texture = TrdmHeaderTextures.getBigStationSign(content.stationName(), content.badges(),
                 content.exitName(), content.zhanStyle(), content.elevator(), aspect);
         if (texture == null) {
@@ -110,10 +110,10 @@ public class RenderTrdmHungBigSign<T extends BlockTrdmHungBigSign.TileEntityTrdm
         final Vec3 normal = Vec3.atLowerCornerOf(facing.getNormal());
         final Vec3 right = new Vec3(0, 1, 0).cross(normal);
         final Vec3 up = new Vec3(0, 1, 0);
-        final Vec3 base = Vec3.atCenterOf(pos).add(right.scale(centreOffset))
-                .add(0, PLATE_CENTRE_Y - 0.5, 0);
+        // 每格自己的中心：牌子不再按整段居中，而是在每一格里各占一格
+        final Vec3 base = Vec3.atCenterOf(pos).add(0, PLATE_CENTRE_Y - 0.5, 0);
 
-        final float halfWidth = plateWidth / 2F;
+        final float halfWidth = 0.5F;
         final float halfHeight = BlockTrdmBigStationSign.PLATE_HEIGHT / 2F;
 
         // 牌子本体 + 吊杆：都是深灰板，整块满亮
@@ -121,18 +121,11 @@ public class RenderTrdmHungBigSign<T extends BlockTrdmHungBigSign.TileEntityTrdm
             final Matrix4f pose = matricesNew.last().pose();
             emitBox(pose, vertexConsumer, base, right, normal, up, halfWidth, PLATE_HALF_DEPTH, halfHeight,
                     IGui.ARGB_WHITE, FULL_BRIGHT);
-            // 吊杆只在牌子两端各一根，位置跟着<b>牌面</b>走（不是段首/段尾那两格）：
-            // 牌宽最多 8 格，段再长牌也不变宽，吊杆必须跟着牌面往里收，否则会掉到牌子外面去。
-            // 只有一格时两根重合，就画中间一根。
-            final float rodOffset = Math.max(0F, halfWidth - ROD_END_INSET);
-            final Vec3 rodBase = base.add(0, ROD_CENTRE_Y - PLATE_CENTRE_Y, 0);
-            if (rodOffset <= 0F) {
+            // 吊杆只在整段两端各一根：位置就是最左 / 最右一格的中心，单格时画中间一根。
+            final boolean drawRod = blocks == 1 || index == 0 || index == blocks - 1;
+            if (drawRod) {
+                final Vec3 rodBase = base.add(0, ROD_CENTRE_Y - PLATE_CENTRE_Y, 0);
                 emitBox(pose, vertexConsumer, rodBase, right, normal, up,
-                        ROD_HALF_RUN, ROD_HALF_DEPTH, ROD_HALF_LENGTH, IGui.ARGB_WHITE, FULL_BRIGHT);
-            } else {
-                emitBox(pose, vertexConsumer, rodBase.add(right.scale(rodOffset)), right, normal, up,
-                        ROD_HALF_RUN, ROD_HALF_DEPTH, ROD_HALF_LENGTH, IGui.ARGB_WHITE, FULL_BRIGHT);
-                emitBox(pose, vertexConsumer, rodBase.add(right.scale(-rodOffset)), right, normal, up,
                         ROD_HALF_RUN, ROD_HALF_DEPTH, ROD_HALF_LENGTH, IGui.ARGB_WHITE, FULL_BRIGHT);
             }
         });
@@ -141,13 +134,9 @@ public class RenderTrdmHungBigSign<T extends BlockTrdmHungBigSign.TileEntityTrdm
         final Vec3 plateFront = base.add(normal.scale(PLATE_HALF_DEPTH + PLATE_TEX_OFFSET));
         RenderTrains.scheduleRender(texture, false, RenderType::entityCutout, (matricesNew, vertexConsumer) -> {
             final Matrix4f pose = matricesNew.last().pose();
-            emitFace(pose, vertexConsumer, plateFront, right, up, halfWidth, halfHeight, normal,
-                    IGui.ARGB_WHITE, FULL_BRIGHT);
+            RenderTrdmBigStationSign.emitFace(pose, vertexConsumer, plateFront, right, up, halfWidth, halfHeight,
+                    normal, IGui.ARGB_WHITE, FULL_BRIGHT, u0, u1);
         });
-    }
-
-    private static void emitFace(Matrix4f pose, VertexConsumer vertexConsumer, Vec3 centre, Vec3 uAxis, Vec3 vAxis,                                 float halfU, float halfV, Vec3 outward, int argb, int light) {
-        RenderTrdmBigStationSign.emitFace(pose, vertexConsumer, centre, uAxis, vAxis, halfU, halfV, outward, argb, light);
     }
 
     private static void emitBox(Matrix4f pose, VertexConsumer vertexConsumer, Vec3 centre, Vec3 right, Vec3 normal,

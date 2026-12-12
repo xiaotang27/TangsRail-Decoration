@@ -56,7 +56,7 @@ public final class HungSignPreview {
 
         int left = MARGIN;
         left = drawFront(g, left, top, blockBottom, 3, "3 格一段");
-        left = drawFront(g, left + GAP, top, blockBottom, 9, "9 格一段（牌宽 8 格封顶）");
+        left = drawFront(g, left + GAP, top, blockBottom, 9, "9 格一段（逐格切片，铺满整段）");
         drawSide(g, left + GAP, top, blockBottom);
 
         g.dispose();
@@ -69,9 +69,9 @@ public final class HungSignPreview {
     private static int drawFront(Graphics2D g, int left, int top, int blockBottom, int blocks, String caption)
             throws Exception {
         final int runWidth = blocks * PX;
-        final int plateBlocks = Math.min(8, blocks);
-        final int plateWidth = plateBlocks * PX;
-        final int plateLeft = left + (runWidth - plateWidth) / 2;
+        // 逐格切片：整段版面铺满全部格子，没有 8 格封顶
+        final int plateWidth = runWidth;
+        final int plateLeft = left;
         final int runCentre = left + runWidth / 2;
         final int rodLength = (int) (4F / 16F * PX);
         final int plateTop = blockBottom - (int) (12F / 16F * PX);
@@ -79,19 +79,20 @@ public final class HungSignPreview {
         g.setColor(CEILING);
         g.fillRect(left, top - 12, runWidth, 12);
 
-        // 吊杆：只在牌面两端各一根（牌宽 8 格封顶，段再长也往里收）；一格时中间一根
+        // 吊杆：整段两端各一根，位置是最左 / 最右一格的中心；一格时画中间一根
         final int rodWidth = Math.max(3, PX / 16);
-        final int rodOffset = Math.max(0, plateWidth / 2 - PX / 2);
         g.setColor(ROD);
-        if (rodOffset == 0) {
+        if (blocks == 1) {
             g.fillRect(runCentre - rodWidth / 2, plateTop - rodLength, rodWidth, rodLength);
         } else {
-            g.fillRect(runCentre - rodOffset - rodWidth / 2, plateTop - rodLength, rodWidth, rodLength);
-            g.fillRect(runCentre + rodOffset - rodWidth / 2, plateTop - rodLength, rodWidth, rodLength);
+            final int leftRod = left + PX / 2;
+            final int rightRod = left + runWidth - PX / 2;
+            g.fillRect(leftRod - rodWidth / 2, plateTop - rodLength, rodWidth, rodLength);
+            g.fillRect(rightRod - rodWidth / 2, plateTop - rodLength, rodWidth, rodLength);
         }
 
         // 牌面
-        final float aspect = plateBlocks / (12F / 16F);
+        final float aspect = blocks / (12F / 16F);
         final TrdmHeaderTextures.TextureSize size = TrdmHeaderTextures.bigSignTextureSize(aspect);
         final BufferedImage plate = TrdmBigStationSignPanel.render(size.width(), size.height(),
                 "红旗南路站", "HONGQINANLU ZHAN STATION", badges(), "A",
@@ -116,7 +117,7 @@ public final class HungSignPreview {
         g.drawString(caption, left, blockBottom + 32);
         g.setFont(new Font("Microsoft YaHei", Font.PLAIN, 12));
         g.setColor(DIM);
-        g.drawString("吊杆跟着牌面两端，不会出界", left, blockBottom + 50);
+        g.drawString("每格一块 1 格宽的模型，吊杆在整段两端", left, blockBottom + 50);
         return left + runWidth;
     }
 

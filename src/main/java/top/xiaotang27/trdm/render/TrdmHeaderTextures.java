@@ -224,6 +224,9 @@ public final class TrdmHeaderTextures {
 
     /**
      * 大站名牌贴图（牌高 3/4 格，宽度随合并段长度变，所以宽高比要传进来）。
+     * <p>
+     * 渲染端把这张贴图按格子横向切片：合并段里的每一格只取自己的 u 区段、各画一块 1 格宽的模型。
+     * 所以这里始终按<b>整段</b>宽高比烘焙，长牌只会压低分辨率，不会被缩窄或横向拉伸。
      * @param stationName  本站（MTR 的「中文|English」）
      */
     public static ResourceLocation getBigStationSign(String stationName, List<Badge> badges, String exitName,
@@ -333,9 +336,12 @@ public final class TrdmHeaderTextures {
     /**
      * 大站名牌贴图的像素尺寸：高度固定 384（≈512 像素/格），宽度按牌宽换算，
      * 太宽就反过来压高度，保证贴图比例和牌子比例一致。
+     * <p>
+     * 牌现在按格切片、可以放很长，所以宽高比上限放到 64（≈48 格）；再长就继续压高度，
+     * 只降分辨率，不把牌子缩窄。
      */
     public static TextureSize bigSignTextureSize(float aspect) {
-        final float safe = Math.min(Math.max(aspect, 1F), 16F);
+        final float safe = Math.min(Math.max(aspect, 1F), 64F);
         float widthPx = 384F * safe;
         float heightPx = 384F;
         if (widthPx > 4096F) {
@@ -1272,16 +1278,17 @@ public final class TrdmHeaderTextures {
     }
 
     /**
-     * 纯文字线路名的标识，照参考图里「津静线 / JINJING Line」的画法：
-     * 浅粉底（线路色兑白）、白色圆角边框，<b>线路名本身用黑色或白色</b>（按底色亮度取对比色，
+     * 纯文字线路名的标识（如「津静线 / JINJING Line」「都营红线 / Toei Red Line」）：
+     * <b>直接用线路原色铺底</b>（和带数字的编号块一致，不再兑白），白色圆角边框，
+     * 线路名本身用黑色或白色（按底色亮度取对比色）。
      */
     private static void drawTextBadge(Graphics2D graphics, int x, int y, int width, int height, Badge badge) {
         final String chinese = badge.chineseName() == null ? "" : badge.chineseName();
         final String english = badge.englishName() == null ? "" : badge.englishName();
         final int arc = Math.max(2, Math.round(height * 0.18F));
 
-        // 底：线路色兑白，看起来是「浅线路色」
-        final int fill = mixWithWhite(badge.color(), 0.62F);
+        // 底：线路原色
+        final int fill = badge.color() | 0xFF000000;
         graphics.setColor(new Color(fill, true));
         graphics.fillRoundRect(x, y, width, height, arc, arc);
 
@@ -1329,22 +1336,6 @@ public final class TrdmHeaderTextures {
             graphics.drawString(english, x + (width - subWidth) / 2F,
                     top + nameMetrics.getAscent() + lineGap + subMetrics.getAscent());
         }
-    }
-
-    /** 颜色往白里兑：{@code amount} = 0 就是原色，1 就是纯白（返回不透明 ARGB）。 */
-    private static int mixWithWhite(int color, float amount) {
-        final int red = Math.round(((color >> 16) & 0xFF) + (255 - ((color >> 16) & 0xFF)) * amount);
-        final int green = Math.round(((color >> 8) & 0xFF) + (255 - ((color >> 8) & 0xFF)) * amount);
-        final int blue = Math.round((color & 0xFF) + (255 - (color & 0xFF)) * amount);
-        return 0xFF000000 | red << 16 | green << 8 | blue;
-    }
-
-    /** 颜色压暗：{@code amount} = 0 就是原色，1 就是全黑（返回不透明 ARGB）。 */
-    private static int darken(int color, float amount) {
-        final int red = Math.round(((color >> 16) & 0xFF) * (1F - amount));
-        final int green = Math.round(((color >> 8) & 0xFF) * (1F - amount));
-        final int blue = Math.round((color & 0xFF) * (1F - amount));
-        return 0xFF000000 | red << 16 | green << 8 | blue;
     }
 
     /**

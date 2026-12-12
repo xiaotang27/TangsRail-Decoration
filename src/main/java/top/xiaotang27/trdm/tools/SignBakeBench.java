@@ -26,8 +26,8 @@ public final class SignBakeBench {
                 new TrdmHeaderTextures.Badge(0x0075C2, "2号线", "Line 2"),
                 new TrdmHeaderTextures.Badge(0x2E9E4F, "8号线", "Line 8"));
 
-        // 牌宽 1..8 格（8 格就是渲染端 MAX_PLATE_WIDTH 的上限）
-        for (int blocks = 1; blocks <= 8; blocks++) {
+        // 牌宽 1..12 格：长牌按格切片后贴图只降分辨率、不缩窄（宽高比上限见 bigSignTextureSize）
+        for (int blocks = 1; blocks <= 12; blocks++) {
             final float aspect = blocks / (12F / 16F);
             final TrdmHeaderTextures.TextureSize size = TrdmHeaderTextures.bigSignTextureSize(aspect);
             long best = Long.MAX_VALUE;

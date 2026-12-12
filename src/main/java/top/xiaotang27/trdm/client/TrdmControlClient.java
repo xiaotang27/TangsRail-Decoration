@@ -210,6 +210,7 @@ public final class TrdmControlClient {
                 sign.setExitName(safe);
             }
         }
+        top.xiaotang27.trdm.render.TrdmBigSignContent.invalidate();
         final FriendlyByteBuf buf = PacketByteBufs.create();
         buf.writeBlockPos(targetPos);
         buf.writeUtf(safe, 64);
@@ -225,6 +226,7 @@ public final class TrdmControlClient {
                 sign.setOptions(zhanStyle, elevator);
             }
         }
+        top.xiaotang27.trdm.render.TrdmBigSignContent.invalidate();
         final FriendlyByteBuf buf = PacketByteBufs.create();
         buf.writeBlockPos(targetPos);
         buf.writeBoolean(zhanStyle);

@@ -418,8 +418,10 @@ public final class TrdmControlNetwork {
         }
 
         if (entity instanceof BlockTrdmPis.TileEntityTrdmPis pis) {
-            // PIS 屏幕：0 = 自动跟随最近的站台，非 0 才需要校验是不是同一个车站的站台
-            if (platformId != 0 && !sameStation(serverLevel, pos, platformId, player)) {
+            // PIS 是纯显示设备，可能放在站区外面（站前广场 / 通道里），所以不限制「只能选本站站台」，
+            // 只校验站台还存在；0 = 自动跟随最近的站台。
+            if (platformId != 0 && !platformExists(serverLevel, platformId)) {
+                player.displayClientMessage(Component.translatable("gui.trdm.psd_control.missing_platform"), true);
                 return;
             }
             pis.setPlatformId(platformId);
@@ -463,6 +465,13 @@ public final class TrdmControlNetwork {
         }
         player.displayClientMessage(Component.translatable("gui.trdm.psd_control.wrong_station"), false);
         return false;
+    }
+
+    /** 这个站台在服务端数据里是否还存在（PIS 远离站区时手动选站台用）。 */
+    private static boolean platformExists(ServerLevel serverLevel, long platformId) {
+        final mtr.data.RailwayData railwayData = mtr.data.RailwayData.getInstance(serverLevel);
+        return railwayData != null
+                && railwayData.platforms.stream().anyMatch(platform -> platform.id == platformId);
     }
 
     private static void sendSelectedMessage(ServerPlayer player, ServerLevel serverLevel, long platformId) {

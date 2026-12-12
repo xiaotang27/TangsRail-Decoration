@@ -28,6 +28,10 @@ import java.util.Map;
 /**
  * 墙挂大站名牌渲染器：深灰底板 + 压在正面的贴图，牌高 3/4 格、贴墙挂。
  * <p>
+ * 合并段里的<b>每一格各画一块 1 格宽的模型</b>：底板是 1 格宽的盒子，贴图只取整段版面的
+ * 对应横条（u 按格子序号切分）。所以一段牌放多长就铺多长，不存在「超过 8 格就只剩中间
+ * 8 格」的封顶；贴图尺寸由 {@link TrdmHeaderTextures#bigSignTextureSize(float)} 按整段宽高比
+ * 换算，太宽时压低分辨率而不是把牌子缩窄。
  */
 public class RenderTrdmBigStationSign<T extends BlockTrdmBigStationSign.TileEntityTrdmBigStationSign>
         implements BlockEntityRenderer<T>, IBlock, IGui {
@@ -37,8 +41,6 @@ public class RenderTrdmBigStationSign<T extends BlockTrdmBigStationSign.TileEnti
     private static final float BOARD_OFFSET = -(0.5F - BOARD_HALF_DEPTH);
     /** 牌面在底板正面外多少格：留够余量，不然和底板共面会 z-fighting 闪。 */
     private static final float PLATE_OFFSET = -(0.5F - BlockTrdmBigStationSign.BOARD_THICKNESS - 0.01F);
-    /** 贴图最大宽度，超过就把纹理像素密度降下来（不在渲染端裁图）。 */
-    private static final float MAX_PLATE_WIDTH = 8F;
 
     /** 底板贴图（黑色混凝土）：牌面底色已经改成纯黑，侧面/背面跟着一致。 */
     private static final ResourceLocation BOARD_TEXTURE = new ResourceLocation("minecraft", "textures/block/black_concrete.png");
@@ -67,21 +69,23 @@ public class RenderTrdmBigStationSign<T extends BlockTrdmBigStationSign.TileEnti
         }
         final Direction facing = IBlock.getStatePropertySafe(state, BlockTrdmBigStationSign.FACING);
 
-        // 合并段：整段只由最左那格画一次
+        // 合并段：每格各画它自己那一格宽的模型，贴图只取整段版面的对应横条
         final List<BlockPos> run = SignRuns.collect(world, pos, state.getBlock(), BlockTrdmBigStationSign.FACING, facing);
-        if (SignRuns.indexOf(run, pos) != 0) {
+        final int index = SignRuns.indexOf(run, pos);
+        if (index < 0) {
             return;
         }
-        final int rightCount = run.size() - 1;
-        final float centreOffset = rightCount / 2F;
-        final float plateWidth = Math.min(MAX_PLATE_WIDTH, rightCount + 1F);
+        final int blocks = run.size();
 
-        final TrdmBigSignContent.Content content = TrdmBigSignContent.resolve(world, run);
+        final TrdmBigSignContent.Content content = TrdmBigSignContent.resolveCached(world, run);
         if (content == null) {
             return;
         }
 
-        final float aspect = plateWidth / BlockTrdmBigStationSign.PLATE_HEIGHT;
+        // 整段共用一个宽高比：贴图横跨全部格子，每格只取自己的 u 区段
+        final float aspect = blocks / BlockTrdmBigStationSign.PLATE_HEIGHT;
+        final float u0 = index / (float) blocks;
+        final float u1 = (index + 1) / (float) blocks;
         if (DEBUG) {
             final String debugKey = pos + "|" + content.stationName() + "|" + content.exitName() + "|"
                     + content.badges().size() + "|" + content.zhanStyle() + "|" + content.elevator();
@@ -109,12 +113,13 @@ public class RenderTrdmBigStationSign<T extends BlockTrdmBigStationSign.TileEnti
         final Vec3 normal = Vec3.atLowerCornerOf(facing.getNormal());
         final Vec3 right = new Vec3(0, 1, 0).cross(normal);
         final Vec3 up = new Vec3(0, 1, 0);
-        final Vec3 base = Vec3.atCenterOf(pos).add(right.scale(centreOffset));
+        // 每格自己的中心：牌子不再按整段居中，而是在每一格里各占一格
+        final Vec3 base = Vec3.atCenterOf(pos);
         final Vec3 plateCentre = base.add(normal.scale(PLATE_OFFSET));
         final Vec3 boardCentre = base.add(normal.scale(BOARD_OFFSET));
         final int shading = RenderRouteBase.getShadingColor(facing, IGui.ARGB_WHITE);
 
-        final float halfWidth = plateWidth / 2F;
+        final float halfWidth = 0.5F;
         final float halfHeight = BlockTrdmBigStationSign.PLATE_HEIGHT / 2F;
 
         RenderTrains.scheduleRender(BOARD_TEXTURE, false, RenderType::entityCutout, (matricesNew, vertexConsumer) -> {
@@ -125,7 +130,8 @@ public class RenderTrdmBigStationSign<T extends BlockTrdmBigStationSign.TileEnti
 
         RenderTrains.scheduleRender(texture, false, RenderType::entityCutout, (matricesNew, vertexConsumer) -> {
             final Matrix4f pose = matricesNew.last().pose();
-            emitFace(pose, vertexConsumer, plateCentre, right, up, halfWidth, halfHeight, normal, shading, light);
+            emitFace(pose, vertexConsumer, plateCentre, right, up, halfWidth, halfHeight, normal, shading, light,
+                    u0, u1);
         });
     }
 
@@ -135,12 +141,20 @@ public class RenderTrdmBigStationSign<T extends BlockTrdmBigStationSign.TileEnti
      */
     static void emitFace(Matrix4f pose, VertexConsumer vertexConsumer, Vec3 centre, Vec3 uAxis, Vec3 vAxis,
                          float halfU, float halfV, Vec3 outward, int argb, int light) {
+        emitFace(pose, vertexConsumer, centre, uAxis, vAxis, halfU, halfV, outward, argb, light, 0F, 1F);
+    }
+
+    /**
+     * 同上，但可以只取贴图的 {@code [u0, u1]} 横条（长牌按格切片用）。
+     */
+    static void emitFace(Matrix4f pose, VertexConsumer vertexConsumer, Vec3 centre, Vec3 uAxis, Vec3 vAxis,
+                         float halfU, float halfV, Vec3 outward, int argb, int light, float u0, float u1) {
         final Vec3 topLeft = centre.add(uAxis.scale(-halfU)).add(vAxis.scale(halfV));
         final Vec3 topRight = centre.add(uAxis.scale(halfU)).add(vAxis.scale(halfV));
         final Vec3 bottomRight = centre.add(uAxis.scale(halfU)).add(vAxis.scale(-halfV));
         final Vec3 bottomLeft = centre.add(uAxis.scale(-halfU)).add(vAxis.scale(-halfV));
         final Vec3[] corners = {topLeft, topRight, bottomRight, bottomLeft};
-        final float[] u = {0F, 1F, 1F, 0F};
+        final float[] u = {u0, u1, u1, u0};
         final float[] v = {0F, 0F, 1F, 1F};
 
         final Vec3 ab = topRight.subtract(topLeft);

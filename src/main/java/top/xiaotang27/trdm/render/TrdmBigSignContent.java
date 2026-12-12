@@ -5,6 +5,7 @@ import mtr.client.ClientData;
 import mtr.data.RailwayData;
 import mtr.data.Station;
 import net.minecraft.core.BlockPos;
+import net.minecraft.resources.ResourceKey;
 import net.minecraft.world.level.Level;
 import top.xiaotang27.trdm.block.BlockTrdmBigStationSign;
 import top.xiaotang27.trdm.control.ExitNames;
@@ -30,6 +31,44 @@ public final class TrdmBigSignContent {
     }
 
     private TrdmBigSignContent() {
+    }
+
+    /** 整段牌的版面内容缓存：合并牌里的每一格每帧都会来查一次，没必要每格重查车站、重排线路。 */
+    private static final long CACHE_TTL_MS = 250L;
+    private static final Map<RunKey, Cached> CACHE = new java.util.HashMap<>();
+
+    private record RunKey(ResourceKey<Level> dimension, BlockPos start, int length) {
+    }
+
+    private record Cached(Content content, long stamp) {
+    }
+
+    /**
+     * {@link #resolve} 的缓存版：同一段牌的所有格子共用一份内容（250 ms 过期，改出口 / 后缀当帧生效）。
+     * <p>
+     * 每格都要按「段首 + 段长」共用同一个 key，否则每格各查一遍车站和线路列表。
+     */
+    public static Content resolveCached(Level world, List<BlockPos> run) {
+        if (run.isEmpty()) {
+            return null;
+        }
+        final long now = System.currentTimeMillis();
+        final RunKey key = new RunKey(world.dimension(), run.get(0).immutable(), run.size());
+        final Cached cached = CACHE.get(key);
+        if (cached != null && now - cached.stamp() < CACHE_TTL_MS) {
+            return cached.content();
+        }
+        final Content content = resolve(world, run);
+        if (CACHE.size() > 512) {
+            CACHE.clear();
+        }
+        CACHE.put(key, new Cached(content, now));
+        return content;
+    }
+
+    /** 换世界 / 资源重载后丢掉缓存（车站、出口、线路都可能已经变了）。 */
+    public static void invalidate() {
+        CACHE.clear();
     }
 
     /** 解出一整段牌要画的内容；牌不在任何车站范围内时返回 null。 */

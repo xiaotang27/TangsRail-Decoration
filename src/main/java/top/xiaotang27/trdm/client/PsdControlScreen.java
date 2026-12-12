@@ -102,10 +102,13 @@ public class PsdControlScreen extends TrdmScreenBase {
         deviceStation = TrdmControlClient.resolveStation(controlPos);
         final List<Platform> platforms = new ArrayList<>(ClientData.PLATFORMS);
         platforms.sort(Comparator.comparing((Platform platform) -> platform.name, String.CASE_INSENSITIVE_ORDER));
+        // PIS 屏可能放在站区外面（站前广场 / 通道里），这时解析不到车站：不限制车站、列出全部站台，
+        // 让玩家自己挑这块屏要显示哪条线；其它设备仍然只列本站站台。
+        final boolean listAll = isPis() && deviceStation == null;
         for (final Platform platform : platforms) {
             final Station platformStation = StationScope.stationOf(ClientData.DATA_CACHE.platformIdToStation,
                     platform.id);
-            if (!StationScope.sameStation(deviceStation, platformStation)) {
+            if (!listAll && !StationScope.sameStation(deviceStation, platformStation)) {
                 continue;
             }
             rows.add(new Row(platform.id, String.valueOf(platform.name), PlatformSummary.lines(platform.id)));
@@ -167,7 +170,7 @@ public class PsdControlScreen extends TrdmScreenBase {
     protected void renderPage(GuiGraphics guiGraphics, float mx, float my) {
         title(guiGraphics, title);
         hint(guiGraphics, deviceStation == null
-                ? Component.translatable("gui.trdm.psd_control.no_station")
+                ? Component.translatable(isPis() ? "gui.trdm.pis.outside_station" : "gui.trdm.psd_control.no_station")
                 : Component.translatable("gui.trdm.psd_control.station", deviceStation.name), CONTENT_X, SUB_Y);
         if (isPis()) {
             // PIS 的「清除选择」= 回到自动跟随最近站台，和站名牌/集控装置的语义不完全一样，说清楚

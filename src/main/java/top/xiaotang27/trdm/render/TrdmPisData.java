@@ -5,6 +5,7 @@ import mtr.data.RailwayData;
 import mtr.data.Route;
 import mtr.data.ScheduleEntry;
 import net.minecraft.core.BlockPos;
+import top.xiaotang27.trdm.client.PisScheduleClient;
 
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
@@ -124,12 +125,33 @@ public final class TrdmPisData {
     /**
      * 这个站台的到站列表（按到达时间升序）。
      * <p>
+     * MTR 只把「玩家 16 格内的站台 / 玩家所在车站的站台」的时刻表同步给客户端：
+     * 屏幕放得离站台轨道较远、但手动选了站台时，本地根本没有这个站台的数据，
+     * 所以本地列表为空时向服务端单独要一份（见 {@link PisScheduleClient}）。
      */
-    @SuppressWarnings("unchecked")
     public static List<ScheduleEntry> arrivals(long platformId) {
         if (platformId == 0) {
             return List.of();
         }
+        final List<ScheduleEntry> synced = syncedArrivals(platformId);
+        if (!synced.isEmpty()) {
+            return synced;
+        }
+        if (!PisScheduleClient.hasFresh(platformId)) {
+            PisScheduleClient.request(platformId);
+        }
+        final List<ScheduleEntry> remote = PisScheduleClient.arrivals(platformId);
+        if (remote.isEmpty()) {
+            return List.of();
+        }
+        final List<ScheduleEntry> entries = new ArrayList<>(remote);
+        entries.sort(Comparator.naturalOrder());
+        return entries;
+    }
+
+    /** MTR 自己同步下来的那份时刻表（客户端只保留玩家附近站台的）。 */
+    @SuppressWarnings("unchecked")
+    private static List<ScheduleEntry> syncedArrivals(long platformId) {
         final Map<Long, ?> schedules = (Map<Long, ?>) (Map<?, ?>) ClientData.SCHEDULES_FOR_PLATFORM;
         if (schedules == null) {
             return List.of();
