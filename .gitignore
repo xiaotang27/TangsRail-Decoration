@@ -17,6 +17,7 @@ local.properties
 run/
 logs/
 crash-reports/
+docs_fordev/
 
 # ===== 本机放第三方素材的地方（见 local.properties.example）=====
 /fonts/
