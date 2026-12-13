@@ -20,6 +20,7 @@ import mtr.render.StoredMatrixTransformations;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.RenderType;
+import net.minecraft.client.renderer.LightTexture;
 import net.minecraft.client.renderer.blockentity.BlockEntityRenderDispatcher;
 import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.client.resources.model.BakedModel;
@@ -33,7 +34,9 @@ import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.HorizontalDirectionalBlock;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.LightLayer;
 import net.minecraft.world.phys.Vec3;
+import org.joml.Matrix3f;
 import org.joml.Matrix4f;
 import mtr.render.MoreRenderLayers;
 import top.xiaotang27.trdm.Trdm;
@@ -114,6 +117,9 @@ public class RenderTrdmPSDTop extends BlockEntityRendererMapper<BlockTrdmPSDTop.
         final BlockPos pos = entity.getBlockPos();
         final BlockState state = world.getBlockState(pos);
         final Direction facing = IBlock.getStatePropertySafe(state, HorizontalDirectionalBlock.FACING);
+        // 吊板动态贴图按「每格一条 UV」绘制，光照如果也照抄每格 BER 的 uv2，就会出现
+        // 一格亮、一格暗的竖条。这里按整排门楣的方块光做连续采样，见 RunLight。
+        final RunLight runLight = new RunLight(world, pos, facing.getClockWise());
 
         final StoredMatrixTransformations storedMatrixTransformations = new StoredMatrixTransformations();
         storedMatrixTransformations.add(matricesNew -> {
@@ -185,17 +191,17 @@ public class RenderTrdmPSDTop extends BlockEntityRendererMapper<BlockTrdmPSDTop.
         final Direction quadFacing = facing.getOpposite();
 
         if (stationNameMode) {
-            renderStationName(storedMatrixTransformations, world, pos, platformId, state, leftBlocks, rightBlocks, quadFacing, color, light);
+            renderStationName(storedMatrixTransformations, world, pos, platformId, state, leftBlocks, rightBlocks, quadFacing, color, runLight);
         }
         // 线路图始终由「这一段最左那一格」整张画，不看 SIDE_EXTENDED（否则段中间会有格子不画、把图切掉）
         if (routeMapMode) {
-            renderRouteMap(storedMatrixTransformations, world, pos, platformId, state, facing, leftBlocks, rightBlocks, quadFacing, color, light);
+            renderRouteMap(storedMatrixTransformations, world, pos, platformId, state, facing, leftBlocks, rightBlocks, quadFacing, color, runLight);
         }
 
         // 从 MTR 原版移植来的那条「色带延伸」只留给天津地铁样式：
         // 津滨两种样式的动态贴图自己一直铺到模型下沿，色带直接画在模型最底层，不再叠这条带子。
         if (BlockTrdmPSDTop.headerStyle(state) == top.xiaotang27.trdm.control.PsdStyles.HEADER_TIANJIN) {
-            renderColorStrip(storedMatrixTransformations, platformId, state, quadFacing, color, light);
+            renderColorStrip(storedMatrixTransformations, platformId, state, quadFacing, color, runLight);
         }
 
         // 玻璃上的装饰带：按「合并后的整块玻璃」分段 —— 一段 = 刷子连起来的一组玻璃，
@@ -319,18 +325,18 @@ public class RenderTrdmPSDTop extends BlockEntityRendererMapper<BlockTrdmPSDTop.
 
     // ===== 站名吊板 =====
 
-    private void renderStationName(StoredMatrixTransformations storedMatrixTransformations, Level world, BlockPos pos, long platformId, BlockState state, int leftBlocks, int rightBlocks, Direction facing, int color, int light) {
+    private void renderStationName(StoredMatrixTransformations storedMatrixTransformations, Level world, BlockPos pos, long platformId, BlockState state, int leftBlocks, int rightBlocks, Direction facing, int color, RunLight runLight) {
         final String stationName = getStationNameForRendering(platformId);
         if (stationName == null) {
             // 站台没开站名显示模式（PSD display mode 不是 1/2）时退回方向箭头，和 MTR 一致
-            renderDirectionArrow(storedMatrixTransformations, platformId, state, leftBlocks, rightBlocks, facing, color, light);
+            renderDirectionArrow(storedMatrixTransformations, platformId, state, leftBlocks, rightBlocks, facing, color, runLight);
             return;
         }
 
         final int headerStyle = BlockTrdmPSDTop.headerStyle(state);
         if (headerStyle != top.xiaotang27.trdm.control.PsdStyles.HEADER_TIANJIN) {
             renderJinbinStationName(storedMatrixTransformations, platformId, state, stationName, leftBlocks,
-                    rightBlocks, facing, color, light, headerStyle);
+                    rightBlocks, facing, color, runLight, headerStyle);
             return;
         }
 
@@ -341,7 +347,7 @@ public class RenderTrdmPSDTop extends BlockEntityRendererMapper<BlockTrdmPSDTop.
         if (texture == null) {
             return;
         }
-        scheduleRunQuad(storedMatrixTransformations, texture, leftBlocks, rightBlocks, facing, color, light,
+        scheduleRunQuad(storedMatrixTransformations, texture, leftBlocks, rightBlocks, facing, color, runLight,
                 1 - BOTTOM_PADDING);
     }
 
@@ -351,7 +357,7 @@ public class RenderTrdmPSDTop extends BlockEntityRendererMapper<BlockTrdmPSDTop.
      */
     private void renderJinbinStationName(StoredMatrixTransformations storedMatrixTransformations, long platformId,
                                          BlockState state, String stationName, int leftBlocks, int rightBlocks,
-                                         Direction facing, int color, int light, int headerStyle) {
+                                         Direction facing, int color, RunLight runLight, int headerStyle) {
         final float width = leftBlocks + rightBlocks + 1 - SIDE_PADDING * 2;
         // 津滨样式：贴图一直铺到门楣模型下沿，底部色带就画在模型最底层（不再和 MTR 色带叠在一起）
         final float height = 1 - TOP_PADDING;
@@ -382,7 +388,7 @@ public class RenderTrdmPSDTop extends BlockEntityRendererMapper<BlockTrdmPSDTop.
                 routeBadge, interchange, destination, nextStation, previousStation, terminal, arrowLeft,
                 width / height);
         if (texture != null) {
-            scheduleRunQuad(storedMatrixTransformations, texture, leftBlocks, rightBlocks, facing, color, light, 1F);
+            scheduleRunQuad(storedMatrixTransformations, texture, leftBlocks, rightBlocks, facing, color, runLight, 1F);
         }
     }
 
@@ -464,13 +470,13 @@ public class RenderTrdmPSDTop extends BlockEntityRendererMapper<BlockTrdmPSDTop.
     /** 线路图比玻璃吊板宽时会盖到借来的滑动门吊板上，往前挪一丝避免共面打架。 */
     private static final float SPAN_Z_NUDGE = 0.002F;
 
-    private void renderRouteMap(StoredMatrixTransformations storedMatrixTransformations, Level world, BlockPos pos, long platformId, BlockState state, Direction blockFacing, int leftBlocks, int rightBlocks, Direction facing, int color, int light) {
+    private void renderRouteMap(StoredMatrixTransformations storedMatrixTransformations, Level world, BlockPos pos, long platformId, BlockState state, Direction blockFacing, int leftBlocks, int rightBlocks, Direction facing, int color, RunLight runLight) {
         final int headerStyle = BlockTrdmPSDTop.headerStyle(state);
         // 天津样式：玻璃门楣按分组奇偶交替「站点信息吊板 - 线路图」。
         // 津滨样式：玻璃上只画线路图，不再交替站点信息。
         if (headerStyle == top.xiaotang27.trdm.control.PsdStyles.HEADER_TIANJIN
                 && BlockTrdmPSDTop.isStationInfoPanel(world, pos, blockFacing)) {
-            renderStationInfo(storedMatrixTransformations, platformId, state, leftBlocks, rightBlocks, facing, color, light);
+            renderStationInfo(storedMatrixTransformations, platformId, state, leftBlocks, rightBlocks, facing, color, runLight);
             return;
         }
         // 这一段最左的那一格负责画整张线路图（每格都画会重复叠画）
@@ -530,7 +536,7 @@ public class RenderTrdmPSDTop extends BlockEntityRendererMapper<BlockTrdmPSDTop.
                 runLeftFraction, runRightFraction, routeDataSignature(routeDetails));
         if (texture != null) {
             scheduleSpanQuad(storedMatrixTransformations, texture, quadLeftX, quadLeftX + usedWidth, panelBottom,
-                    facing, color, light);
+                    facing, color, runLight);
         }
     }
 
@@ -539,14 +545,13 @@ public class RenderTrdmPSDTop extends BlockEntityRendererMapper<BlockTrdmPSDTop.
      * 稍微往前挪一点点（{@link #SPAN_Z_NUDGE}），免得和借来的那块吊板自己的贴图共面打架。
      */
     private static void scheduleSpanQuad(StoredMatrixTransformations storedMatrixTransformations, ResourceLocation texture,
-                                         float x0, float x1, float bottom, Direction facing, int color, int light) {
+                                         float x0, float x1, float bottom, Direction facing, int color,
+                                         RunLight runLight) {
         RenderTrains.scheduleRender(texture, false, RenderTrains.QueuedRenderLayer.EXTERIOR, (matrices, vertexConsumer) -> {
             storedMatrixTransformations.transform(matrices);
-            IDrawing.drawTexture(matrices, vertexConsumer,
-                    x0, TOP_PADDING, SPAN_Z_NUDGE,
-                    x1, bottom, SPAN_Z_NUDGE,
-                    0, 0, 1, 1,
-                    facing, color, light);
+            emitRunTexture(matrices.last().pose(), matrices.last().normal(), vertexConsumer,
+                    x0, x1, TOP_PADDING, bottom, SPAN_Z_NUDGE,
+                    0, 0, 1, 1, facing, color, runLight);
             matrices.popPose();
         });
     }
@@ -559,7 +564,7 @@ public class RenderTrdmPSDTop extends BlockEntityRendererMapper<BlockTrdmPSDTop.
      * 站点信息吊板：箭头 +「开往 终点站」+「下一站 下一站名」。
      * <p>
      */
-    private void renderStationInfo(StoredMatrixTransformations storedMatrixTransformations, long platformId, BlockState state, int leftBlocks, int rightBlocks, Direction facing, int color, int light) {
+    private void renderStationInfo(StoredMatrixTransformations storedMatrixTransformations, long platformId, BlockState state, int leftBlocks, int rightBlocks, Direction facing, int color, RunLight runLight) {
         final int arrowDirection = IBlock.getStatePropertySafe(state, BlockTrdmPSDTop.ARROW_DIRECTION);
         final boolean arrowLeft = (arrowDirection & 0b01) == 0;
 
@@ -584,7 +589,7 @@ public class RenderTrdmPSDTop extends BlockEntityRendererMapper<BlockTrdmPSDTop.
         if (currentIndex == lastIndex) {
             final ResourceLocation terminal = TrdmHeaderTextures.getTerminal(platformId, width / height);
             if (terminal != null) {
-                scheduleRunQuad(storedMatrixTransformations, terminal, leftBlocks, rightBlocks, facing, color, light,
+                scheduleRunQuad(storedMatrixTransformations, terminal, leftBlocks, rightBlocks, facing, color, runLight,
                         1 - BOTTOM_PADDING);
             }
             return;
@@ -595,7 +600,7 @@ public class RenderTrdmPSDTop extends BlockEntityRendererMapper<BlockTrdmPSDTop.
         final String nextStation = stations.get(nextIndex).stationName;
         final ResourceLocation texture = TrdmHeaderTextures.getStationInfo(platformId, destination, nextStation, arrowLeft, blocks, width / height);
         if (texture != null) {
-            scheduleRunQuad(storedMatrixTransformations, texture, leftBlocks, rightBlocks, facing, color, light,
+            scheduleRunQuad(storedMatrixTransformations, texture, leftBlocks, rightBlocks, facing, color, runLight,
                     1 - BOTTOM_PADDING);
         }
     }
@@ -628,10 +633,10 @@ public class RenderTrdmPSDTop extends BlockEntityRendererMapper<BlockTrdmPSDTop.
         return sorted.get(0);
     }
 
-    private void renderDirectionArrow(StoredMatrixTransformations storedMatrixTransformations, long platformId, BlockState state, int leftBlocks, int rightBlocks, Direction facing, int color, int light) {
+    private void renderDirectionArrow(StoredMatrixTransformations storedMatrixTransformations, long platformId, BlockState state, int leftBlocks, int rightBlocks, Direction facing, int color, RunLight runLight) {
         final float width = leftBlocks + rightBlocks + 1 - SIDE_PADDING * 2;
         final float height = 1 - TOP_PADDING - BOTTOM_PADDING;
-        scheduleRunQuad(storedMatrixTransformations, getDirectionArrowResource(platformId, state, width / height), leftBlocks, rightBlocks, facing, color, light, 1 - BOTTOM_PADDING);
+        scheduleRunQuad(storedMatrixTransformations, getDirectionArrowResource(platformId, state, width / height), leftBlocks, rightBlocks, facing, color, runLight, 1 - BOTTOM_PADDING);
     }
 
     private static ResourceLocation getDirectionArrowResource(long platformId, BlockState state, float aspectRatio) {
@@ -647,18 +652,95 @@ public class RenderTrdmPSDTop extends BlockEntityRendererMapper<BlockTrdmPSDTop.
     /**
      * MTR 的绘制方式：整段一张贴图，每格裁自己那一条 UV。
      */
-    private static void scheduleRunQuad(StoredMatrixTransformations storedMatrixTransformations, ResourceLocation texture, int leftBlocks, int rightBlocks, Direction facing, int color, int light, float bottom) {
+    private static void scheduleRunQuad(StoredMatrixTransformations storedMatrixTransformations, ResourceLocation texture, int leftBlocks, int rightBlocks, Direction facing, int color, RunLight runLight, float bottom) {
         final float width = leftBlocks + rightBlocks + 1 - SIDE_PADDING * 2;
+        final float x0 = leftBlocks == 0 ? SIDE_PADDING : 0;
+        final float x1 = 1 - (rightBlocks == 0 ? SIDE_PADDING : 0);
+        final float u0 = (leftBlocks - (leftBlocks == 0 ? 0 : SIDE_PADDING)) / width;
+        final float u1 = (width - rightBlocks + (rightBlocks == 0 ? 0 : SIDE_PADDING)) / width;
         RenderTrains.scheduleRender(texture, false, RenderTrains.QueuedRenderLayer.EXTERIOR, (matrices, vertexConsumer) -> {
             storedMatrixTransformations.transform(matrices);
-            IDrawing.drawTexture(matrices, vertexConsumer,
-                    leftBlocks == 0 ? SIDE_PADDING : 0, TOP_PADDING, 0,
-                    1 - (rightBlocks == 0 ? SIDE_PADDING : 0), bottom, 0,
-                    (leftBlocks - (leftBlocks == 0 ? 0 : SIDE_PADDING)) / width, 0,
-                    (width - rightBlocks + (rightBlocks == 0 ? 0 : SIDE_PADDING)) / width, 1,
-                    facing, color, light);
+            emitRunTexture(matrices.last().pose(), matrices.last().normal(), vertexConsumer,
+                    x0, x1, TOP_PADDING, bottom, 0,
+                    u0, 0, u1, 1, facing, color, runLight);
             matrices.popPose();
         });
+    }
+
+    /**
+     * 按「光照节点」切分一条门楣贴图，逐段写四个顶点的 {@code uv2}。
+     * <p>
+     * {@link RunLight#at(float)} 在每格方块中心（local x = 0.5 + k）之间是线性的，
+     * 所以在每个 0.5 格处切开后，每段内部的光照都是直线。相邻两段、相邻两格门楣
+     * 在接缝处取到的是同一个采样值，整排不会再有亮度跳变。
+     */
+    private static void emitRunTexture(Matrix4f pose, Matrix3f normalMatrix, VertexConsumer consumer,
+                                       float x0, float x1, float y1, float y2, float z,
+                                       float u0, float v0, float u1, float v1,
+                                       Direction facing, int color, RunLight runLight) {
+        if (x1 <= x0) {
+            return;
+        }
+        final float span = x1 - x0;
+        float start = x0;
+        while (start < x1 - 1.0E-4F) {
+            float end = Math.min(x1, RunLighting.nextNode(start));
+            if (end <= start + 1.0E-4F) {
+                end = Math.min(x1, start + RunLighting.NODE_STEP);
+            }
+            final float uA = u0 + (u1 - u0) * (start - x0) / span;
+            final float uB = u0 + (u1 - u0) * (end - x0) / span;
+            drawRunQuad(pose, normalMatrix, consumer, start, end, y1, y2, z, uA, v0, uB, v1,
+                    facing, color, runLight.at(start), runLight.at(end));
+            start = end;
+        }
+    }
+
+    /** 画一段贴图四边形；顶点顺序与 {@code IDrawing.drawTexture} 一致（左下 / 右下 / 右上 / 左上）。 */
+    private static void drawRunQuad(Matrix4f pose, Matrix3f normalMatrix, VertexConsumer consumer,
+                                    float x0, float x1, float y1, float y2, float z,
+                                    float u0, float v0, float u1, float v1,
+                                    Direction facing, int color, int lightLeft, int lightRight) {
+        final float nx = facing.getStepX();
+        final float ny = facing.getStepY();
+        final float nz = facing.getStepZ();
+        emitVertex(pose, normalMatrix, consumer, x0, y2, z, u0, v1, color, lightLeft, nx, ny, nz);
+        emitVertex(pose, normalMatrix, consumer, x1, y2, z, u1, v1, color, lightRight, nx, ny, nz);
+        emitVertex(pose, normalMatrix, consumer, x1, y1, z, u1, v0, color, lightRight, nx, ny, nz);
+        emitVertex(pose, normalMatrix, consumer, x0, y1, z, u0, v0, color, lightLeft, nx, ny, nz);
+    }
+
+    private static void emitVertex(Matrix4f pose, Matrix3f normalMatrix, VertexConsumer consumer,
+                                   float x, float y, float z,
+                                   float u, float v, int color, int light,
+                                   float nx, float ny, float nz) {
+        consumer.vertex(pose, x, y, z)
+                .color(color)
+                .uv(u, v)
+                .overlayCoords(OverlayTexture.NO_OVERLAY)
+                .uv2(light)
+                .normal(normalMatrix, nx, ny, nz)
+                .endVertex();
+    }
+
+    /**
+     * 一排门楣的连续光照采样。
+     * <p>
+     * 第 {@code k} 格方块中心在 local x = 0.5 + k（本格中心 = 0.5），两格中心之间
+     * 按方块光 / 天光分别线性插值。每个门楣方块的 BER 只负责画自己 1 格宽的
+     * UV 区段，但相邻两格在边界上取到同一个值，所以贴图不会再出现「一格亮一格暗」。
+     */
+    private record RunLight(Level world, BlockPos origin, Direction runDir) {
+
+        int at(float localX) {
+            return RunLighting.sample(localX,
+                    offset -> atBlock(origin.relative(runDir, offset)));
+        }
+
+        private int atBlock(BlockPos pos) {
+            return LightTexture.pack(world.getBrightness(LightLayer.BLOCK, pos),
+                    world.getBrightness(LightLayer.SKY, pos));
+        }
     }
 
     // ===== 分段 =====
@@ -844,14 +926,16 @@ public class RenderTrdmPSDTop extends BlockEntityRendererMapper<BlockTrdmPSDTop.
         return IBlock.getStatePropertySafe(state, BlockTrdmPSDTop.PERSISTENT) == BlockTrdmPSDTop.EnumPersistent.NONE ? 0 : BlockTrdmPSDTop.PERSISTENT_OFFSET_SMALL;
     }
 
-    private static void renderColorStrip(StoredMatrixTransformations storedMatrixTransformations, long platformId, BlockState state, Direction facing, int color, int light) {
+    private static void renderColorStrip(StoredMatrixTransformations storedMatrixTransformations, long platformId, BlockState state, Direction facing, int color, RunLight runLight) {
         final boolean isNotPersistent = IBlock.getStatePropertySafe(state, BlockTrdmPSDTop.PERSISTENT) == BlockTrdmPSDTop.EnumPersistent.NONE;
         final boolean airLeft = isNotPersistent && IBlock.getStatePropertySafe(state, BlockTrdmPSDTop.AIR_LEFT);
         final boolean airRight = isNotPersistent && IBlock.getStatePropertySafe(state, BlockTrdmPSDTop.AIR_RIGHT);
         RenderTrains.scheduleRender(ClientData.DATA_CACHE.getColorStrip(platformId).resourceLocation, false, RenderTrains.QueuedRenderLayer.EXTERIOR, (matrices, vertexConsumer) -> {
             storedMatrixTransformations.transform(matrices);
-            // 直角端头：色带整幅铺满正面
-            IDrawing.drawTexture(matrices, vertexConsumer, 0, COLOR_STRIP_START, 0, 1, COLOR_STRIP_BOTTOM, 0, facing, color, light);
+            // 色带和吊板贴图一样按格连续取光照，避免一格格深浅不一
+            emitRunTexture(matrices.last().pose(), matrices.last().normal(), vertexConsumer,
+                    0, 1, COLOR_STRIP_START, COLOR_STRIP_BOTTOM, 0,
+                    0, 0, 1, 1, facing, color, runLight);
             // 转角门楣两个外表面也铺色带
             matrices.popPose();
         });

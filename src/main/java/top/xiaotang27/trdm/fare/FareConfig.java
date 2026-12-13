@@ -43,7 +43,8 @@ public final class FareConfig {
 
     public int schemaVersion = SCHEMA_VERSION;
     public long revision;
-    public boolean enabled = true;
+    /** 总开关：新存档默认关闭，由管理员在「票务系统」页确认后开启（见设计文档 8.8）。 */
+    public boolean enabled = false;
     public Mode mode = Mode.CUSTOM;
     public Metric metric = Metric.INTERVALS;
     /** 票务时间依据：系统时间或游戏内时间。 */

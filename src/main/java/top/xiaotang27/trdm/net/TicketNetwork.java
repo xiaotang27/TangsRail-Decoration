@@ -5,6 +5,7 @@ import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.FriendlyByteBuf;
+import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
@@ -148,7 +149,14 @@ public final class TicketNetwork {
             final String json = buf.readUtf(1_000_000);
             server.execute(() -> handleConfigUpdate(server, player, json));
         });
-        ServerPlayConnectionEvents.JOIN.register((handler, sender, server) -> sendConfig(handler.player));
+        ServerPlayConnectionEvents.JOIN.register((handler, sender, server) -> {
+            sendConfig(handler.player);
+            // 服务端启用了 TRDM 票务：进服时在聊天栏提醒一次，避免玩家/管理员
+            // 以为服务器同时装了别的票务模组时两套设置还能并存。
+            if (ServerFareConfig.config().enabled) {
+                handler.player.sendSystemMessage(Component.translatable("chat.trdm.ticket.server_enabled"));
+            }
+        });
     }
 
     /** 把服务端权威配置发给某个玩家。 */

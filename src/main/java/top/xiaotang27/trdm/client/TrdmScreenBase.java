@@ -6,7 +6,9 @@ import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.util.FormattedCharSequence;
 
+import java.util.List;
 import java.util.function.Consumer;
 
 /**
@@ -370,6 +372,27 @@ public abstract class TrdmScreenBase extends Screen {
     protected void centred(GuiGraphics guiGraphics, Component component, float centreX, float y, float designPx,
                            int color) {
         text(guiGraphics, component, centreX - textWidth(component, designPx) / 2F, y, designPx, color);
+    }
+
+    /**
+     * 按设计坐标下的最大宽度自动换行并居中；返回实际行数（弹窗长文案用）。
+     */
+    protected int centredWrapped(GuiGraphics guiGraphics, Component component, float centreX, float y,
+                                 float maxWidth, float designPx, int color, float lineHeight) {
+        final int maxGuiWidth = Math.max(1, Math.round(maxWidth * 8F / designPx));
+        final List<FormattedCharSequence> lines = font.split(component, maxGuiWidth);
+        final float textScale = designPx * scale / 8F;
+        for (int index = 0; index < lines.size(); index++) {
+            final FormattedCharSequence line = lines.get(index);
+            final float lineX = centreX - font.width(line) * designPx / 16F;
+            final PoseStack pose = guiGraphics.pose();
+            pose.pushPose();
+            pose.translate(originX + lineX * scale, originY + (y + index * lineHeight) * scale, 0F);
+            pose.scale(textScale, textScale, 1F);
+            guiGraphics.drawString(font, line, 0, 0, color, false);
+            pose.popPose();
+        }
+        return lines.size();
     }
 
     protected void image(GuiGraphics guiGraphics, ResourceLocation texture, float x, float y, float w, float h) {

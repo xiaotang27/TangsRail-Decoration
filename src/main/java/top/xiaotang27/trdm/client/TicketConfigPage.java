@@ -75,6 +75,17 @@ final class TicketConfigPage {
     private static final float DETAIL_CONTENT_VALUE_X = 170F;
     private static final float DETAIL_EDIT_BUTTON_Y = 466F;
 
+    // ===== 开启票务系统前的二次确认 =====
+    private static final float ENABLE_CONFIRM_W = 640F;
+    private static final float ENABLE_CONFIRM_H = 190F;
+    private static final float ENABLE_CONFIRM_X = (TrdmScreenBase.DESIGN_W - ENABLE_CONFIRM_W) / 2F;
+    private static final float ENABLE_CONFIRM_Y = 180F;
+    private static final float ENABLE_CONFIRM_BUTTON_Y = 324F;
+    private static final float ENABLE_CONFIRM_OK_X = 335F;
+    private static final float ENABLE_CONFIRM_CANCEL_X = 495F;
+    private static final float ENABLE_CONFIRM_BUTTON_W = 130F;
+    private static final float ENABLE_CONFIRM_BUTTON_H = 28F;
+
     // ===== 规则编辑器 =====
     private static final float EDITOR_TYPE_SECTION_Y = 64F;
     private static final float EDITOR_TYPE_BUTTON_Y = 88F;
@@ -172,6 +183,7 @@ final class TicketConfigPage {
     private String pendingExportRuleId;
     private List<FareRule> pendingExportDependencies = List.of();
     private boolean confirmDeleteOpen;
+    private boolean enableConfirmOpen;
     private boolean deleteTemplatePending;
     private int deleteReferenceCount;
     private boolean noticeOpen;
@@ -268,6 +280,7 @@ final class TicketConfigPage {
         selectedIndex = -1;
         lastClickKind = SELECT_NONE;
         lastClickIndex = -1;
+        enableConfirmOpen = false;
     }
 
     // ===== 绘制 =====
@@ -298,7 +311,9 @@ final class TicketConfigPage {
         if (dropKind != DROP_NONE) {
             renderDropdown(guiGraphics, mx, my);
         }
-        if (confirmDeleteOpen) {
+        if (enableConfirmOpen) {
+            renderEnableConfirm(guiGraphics, mx, my);
+        } else if (confirmDeleteOpen) {
             renderDeleteConfirm(guiGraphics, mx, my);
         } else if (exportDialogOpen) {
             renderExportDialog(guiGraphics, mx, my);
@@ -410,6 +425,36 @@ final class TicketConfigPage {
         host.buttonText(guiGraphics, okX, 320F, 120F, 28F,
                 Component.translatable("gui.trdm.ticket.ok"), false,
                 host.hit(mx, my, okX, 320F, 120F, 28F), TrdmScreenBase.FONT_ROW);
+    }
+
+    /**
+     * 开启 TRDM 票务前的二次确认：重点不是「覆盖 MTR」，而是提醒玩家
+     * 服务器上其他修改票务系统的模组也会被 TRDM 顶掉。
+     */
+    private void renderEnableConfirm(GuiGraphics guiGraphics, float mx, float my) {
+        host.rect(guiGraphics, 0F, 0F, TrdmScreenBase.DESIGN_W, TrdmScreenBase.DESIGN_H, 0x90000000);
+        host.rect(guiGraphics, ENABLE_CONFIRM_X - 1F, ENABLE_CONFIRM_Y - 1F,
+                ENABLE_CONFIRM_W + 2F, ENABLE_CONFIRM_H + 2F, 0xFF9A9A9A);
+        host.rect(guiGraphics, ENABLE_CONFIRM_X, ENABLE_CONFIRM_Y, ENABLE_CONFIRM_W, ENABLE_CONFIRM_H,
+                0xF0202020);
+        host.centred(guiGraphics, Component.translatable("gui.trdm.ticket.enable_confirm.title"),
+                TrdmScreenBase.DESIGN_W / 2F, ENABLE_CONFIRM_Y + 22F, TrdmScreenBase.FONT_SECTION,
+                TrdmScreenBase.COLOR_TEXT);
+        host.centredWrapped(guiGraphics, Component.translatable("gui.trdm.ticket.enable_confirm.body"),
+                TrdmScreenBase.DESIGN_W / 2F, ENABLE_CONFIRM_Y + 58F, ENABLE_CONFIRM_W - 48F,
+                TrdmScreenBase.FONT_BODY, TrdmScreenBase.COLOR_TEXT, 22F);
+        host.buttonText(guiGraphics, ENABLE_CONFIRM_OK_X, ENABLE_CONFIRM_BUTTON_Y,
+                ENABLE_CONFIRM_BUTTON_W, ENABLE_CONFIRM_BUTTON_H,
+                Component.translatable("gui.trdm.ticket.enable_confirm.confirm"), false,
+                host.hit(mx, my, ENABLE_CONFIRM_OK_X, ENABLE_CONFIRM_BUTTON_Y,
+                        ENABLE_CONFIRM_BUTTON_W, ENABLE_CONFIRM_BUTTON_H),
+                TrdmScreenBase.FONT_ROW);
+        host.buttonText(guiGraphics, ENABLE_CONFIRM_CANCEL_X, ENABLE_CONFIRM_BUTTON_Y,
+                ENABLE_CONFIRM_BUTTON_W, ENABLE_CONFIRM_BUTTON_H,
+                Component.translatable("gui.trdm.script.cancel"), false,
+                host.hit(mx, my, ENABLE_CONFIRM_CANCEL_X, ENABLE_CONFIRM_BUTTON_Y,
+                        ENABLE_CONFIRM_BUTTON_W, ENABLE_CONFIRM_BUTTON_H),
+                TrdmScreenBase.FONT_ROW);
     }
 
     private void renderMain(GuiGraphics guiGraphics, float mx, float my) {
@@ -1723,6 +1768,17 @@ final class TicketConfigPage {
         if (!inWorld()) {
             return false;
         }
+        if (enableConfirmOpen) {
+            if (host.hit(mx, my, ENABLE_CONFIRM_OK_X, ENABLE_CONFIRM_BUTTON_Y,
+                    ENABLE_CONFIRM_BUTTON_W, ENABLE_CONFIRM_BUTTON_H)) {
+                enableConfirmOpen = false;
+                setTicketEnabled(true);
+            } else if (host.hit(mx, my, ENABLE_CONFIRM_CANCEL_X, ENABLE_CONFIRM_BUTTON_Y,
+                    ENABLE_CONFIRM_BUTTON_W, ENABLE_CONFIRM_BUTTON_H)) {
+                enableConfirmOpen = false;
+            }
+            return true;
+        }
         if (exportChoiceOpen) {
             if (host.hit(mx, my, 300F, 356F, 120F, 26F)) {
                 confirmExportWithDependencies(true);
@@ -1810,12 +1866,11 @@ final class TicketConfigPage {
         }
         final float toggleX = TrdmScreenBase.CONTENT_RIGHT - TrdmScreenBase.TOGGLE_W;
         if (host.hit(mx, my, toggleX, ENABLE_TOGGLE_Y, TrdmScreenBase.TOGGLE_W, TrdmScreenBase.TOGGLE_H)) {
-            config.enabled = !config.enabled;
-            FareRuntime.get().save();
-            final Minecraft minecraft = Minecraft.getInstance();
-            if (minecraft.player != null) {
-                minecraft.player.displayClientMessage(Component.translatable(config.enabled
-                        ? "gui.trdm.ticket.toggle.on" : "gui.trdm.ticket.toggle.off"), false);
+            if (config.enabled) {
+                setTicketEnabled(false);
+            } else {
+                // 开启后 TRDM 票务会压过其他修改票务系统的模组，必须先确认
+                enableConfirmOpen = true;
             }
             return true;
         }
@@ -1842,6 +1897,17 @@ final class TicketConfigPage {
             }
         }
         return false;
+    }
+
+    /** 写开关、同步到服务端，并在聊天栏给出「已开 / 已关」的提示。 */
+    private void setTicketEnabled(boolean enabled) {
+        config.enabled = enabled;
+        FareRuntime.get().save();
+        final Minecraft minecraft = Minecraft.getInstance();
+        if (minecraft.player != null) {
+            minecraft.player.displayClientMessage(Component.translatable(enabled
+                    ? "gui.trdm.ticket.toggle.on" : "gui.trdm.ticket.toggle.off"), false);
+        }
     }
 
     private boolean clickRuleRow(int ruleIndex, int visualIndex, float mx, float my) {
@@ -1954,6 +2020,9 @@ final class TicketConfigPage {
     }
 
     boolean scroll(double delta, float mx, float my) {
+        if (enableConfirmOpen) {
+            return true;
+        }
         if (dropKind != DROP_NONE) {
             final float[] rect = popupRect(dropOptions().size());
             if (host.hit(mx, my, rect[0], rect[1], rect[2], rect[3])) {
@@ -1981,6 +2050,12 @@ final class TicketConfigPage {
     }
 
     boolean keyPressed(int keyCode) {
+        if (enableConfirmOpen) {
+            if (keyCode == 256) {
+                enableConfirmOpen = false;
+            }
+            return true;
+        }
         if (exportChoiceOpen) {
             if (keyCode == 256) {
                 exportChoiceOpen = false;

@@ -68,7 +68,8 @@ public final class FareJson {
         final FareConfig config = new FareConfig();
         config.schemaVersion = integer(root, "schemaVersion", FareConfig.SCHEMA_VERSION);
         config.revision = longValue(root, "revision", 0L);
-        config.enabled = bool(root, "enabled", true);
+        // 旧版文件没写这个键时按「关闭」处理（设计文档：总开关默认 false，升级友好）。
+        config.enabled = bool(root, "enabled", false);
         config.mode = enumValue(root, "mode", FareConfig.Mode.class, FareConfig.Mode.CUSTOM);
         config.metric = enumValue(root, "pathMetric", FareConfig.Metric.class, FareConfig.Metric.INTERVALS);
         config.timeBasis = enumValue(root, "timeBasis", TimeBasis.class, TimeBasis.SYSTEM);

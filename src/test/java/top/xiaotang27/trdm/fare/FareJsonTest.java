@@ -81,6 +81,16 @@ class FareJsonTest {
         assertTrue(parsed.routeRules.isEmpty());
     }
 
+    @Test
+    void ticketingIsDisabledByDefault() {
+        // 设计文档 8.8：总开关默认关闭，升级友好；旧文件缺这个键时也按关闭处理。
+        assertFalse(FareDefaults.config().enabled);
+        assertFalse(FareJson.parse("{}").enabled);
+        final FareConfig enabled = FareDefaults.config();
+        enabled.enabled = true;
+        assertTrue(FareJson.parse(FareJson.write(enabled)).enabled);
+    }
+
     private static ScriptNode findNode(FareRule rule, String type) {
         if (rule.script == null) {
             return null;
