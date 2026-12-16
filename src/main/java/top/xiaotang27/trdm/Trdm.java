@@ -23,6 +23,7 @@ import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.entity.BlockEntityType;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import top.xiaotang27.trdm.block.BlockTrdmBigStationSign;
@@ -40,6 +41,7 @@ import top.xiaotang27.trdm.block.BlockTrdmPSDEndGate;
 import top.xiaotang27.trdm.block.BlockTrdmEndGateModels;
 import top.xiaotang27.trdm.block.BlockTrdmPSDExtension;
 import top.xiaotang27.trdm.block.BlockTrdmWallLight;
+import top.xiaotang27.trdm.block.PsdLightHolder;
 import top.xiaotang27.trdm.block.BlockTrdmPisPole;
 import top.xiaotang27.trdm.block.BlockTrdmStandingInfoBoard;
 import top.xiaotang27.trdm.block.BlockTrdmStationSign;
@@ -80,6 +82,12 @@ public class Trdm implements ModInitializer {
 
     /** 旧存档门楣 side 迁移队列：区块加载时只入队，服务器 tick 再写方块。 */
     private static final java.util.Queue<HeaderKey> PENDING_HEADER_FIXES = new java.util.ArrayDeque<>();
+    /**
+     * 旧存档里已经装了灯、但方块状态还没有 {@code lit} 位的门楣 / 延伸板：
+     * 区块加载时只入队，等服务器 tick 再把状态补成发光的；已经亮的灯也会 checkBlock 一次，
+     * 让光照引擎按当前发光等级重算（旧版本存下来的光数据可能还是旧的等级）。
+     */
+    private static final java.util.Queue<LightKey> PENDING_LIGHT_FIXES = new java.util.ArrayDeque<>();
 
     // 方块：一套门扇、玻璃、端头玻璃，外加一格门楣
     public static final BlockTrdmPSDDoor PSD_DOOR_1 = new BlockTrdmPSDDoor();
@@ -392,6 +400,13 @@ public class Trdm implements ModInitializer {
                 if (blockEntity instanceof BlockTrdmPSDTop.TileEntityTrdmPSDTop) {
                     PENDING_HEADER_FIXES.add(new HeaderKey(world, blockEntity.getBlockPos()));
                 }
+                if (blockEntity instanceof PsdLightHolder holder) {
+                    final boolean stateLit = chunk.getBlockState(blockEntity.getBlockPos())
+                            .getOptionalValue(BlockStateProperties.LIT).orElse(false);
+                    if (holder.hasAnyLight() || stateLit) {
+                        PENDING_LIGHT_FIXES.add(new LightKey(world, blockEntity.getBlockPos()));
+                    }
+                }
             }
         });
         ServerTickEvents.END_SERVER_TICK.register(server -> {
@@ -399,7 +414,7 @@ public class Trdm implements ModInitializer {
             for (int i = 0; i < 256; i++) {
                 final HeaderKey key = PENDING_HEADER_FIXES.poll();
                 if (key == null) {
-                    return;
+                    break;
                 }
                 final ServerLevel level = key.level();
                 if (!level.isLoaded(key.pos())) {
@@ -414,6 +429,26 @@ public class Trdm implements ModInitializer {
                     level.setBlock(key.pos(), actual, Block.UPDATE_CLIENTS);
                 }
             }
+            // 灯已装好但状态里的 lit 位没同步（旧存档 / 读档顺序）：补一次，让门楣按当前灯等级发光。
+            for (int i = 0; i < 256; i++) {
+                final LightKey key = PENDING_LIGHT_FIXES.poll();
+                if (key == null) {
+                    break;
+                }
+                final ServerLevel level = key.level();
+                if (!level.isLoaded(key.pos())) {
+                    continue;
+                }
+                if (level.getBlockEntity(key.pos()) instanceof PsdLightHolder holder) {
+                    final boolean lit = holder.hasAnyLight();
+                    PsdLightHolder.applyLit(level, key.pos(), lit);
+                    if (lit) {
+                        // 灯本身没变（lit 已经是 true）时也要让光照引擎按当前 lightLevel 重算一次，
+                        // 否则旧存档里存着的旧等级光数据（15 级）会一直保留。
+                        level.getLightEngine().checkBlock(key.pos());
+                    }
+                }
+            }
         });
         ServerLifecycleEvents.SERVER_STARTED.register(ServerFareConfig::load);
         ServerLifecycleEvents.SERVER_STARTED.register(ServerStopOffsets::load);
@@ -421,6 +456,7 @@ public class Trdm implements ModInitializer {
         ServerLifecycleEvents.SERVER_STOPPING.register(server -> ServerStopOffsets.save());
         ServerLifecycleEvents.SERVER_STOPPED.register(server -> {
             PENDING_HEADER_FIXES.clear();
+            PENDING_LIGHT_FIXES.clear();
             ServerFareRuntime.reset();
             ServerFareConfig.reset();
             ServerStopOffsets.reset();
@@ -428,6 +464,9 @@ public class Trdm implements ModInitializer {
     }
 
     private record HeaderKey(ServerLevel level, BlockPos pos) {
+    }
+
+    private record LightKey(ServerLevel level, BlockPos pos) {
     }
 
     private static void registerBlock(String path, Block block) {

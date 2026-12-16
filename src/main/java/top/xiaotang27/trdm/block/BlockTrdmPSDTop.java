@@ -29,6 +29,7 @@ import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.StateDefinition;
+import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.level.block.state.properties.BooleanProperty;
 import net.minecraft.world.level.block.state.properties.EnumProperty;
 import net.minecraft.world.level.block.state.properties.IntegerProperty;
@@ -64,7 +65,7 @@ public class BlockTrdmPSDTop extends BlockDirectionalMapper implements EntityBlo
      * 之前写成 0..15 时门楣一共 262,144 个状态（加 end_gate 后 524,288），
      * 每个状态都要在加载期建成对象再烘焙模型 —— 直接表现就是「加载本 mod 很久不动」。
      * 现在按 {@link top.xiaotang27.trdm.control.PsdStyles#HEADER_STYLES} 的实际长度收到 0..2
-     * （天津 / 津滨 / 津滨改造），门楣状态数约 12,288。
+     * （天津 / 津滨 / 津滨改造），门楣状态数约 12,288；加上 {@link #LIT} 后是 24,576。
      */
     public static final IntegerProperty HEADER_STYLE = IntegerProperty.create("header_style", 0, 2);
     /**
@@ -75,6 +76,15 @@ public class BlockTrdmPSDTop extends BlockDirectionalMapper implements EntityBlo
 
     public static final BooleanProperty AIR_LEFT = BooleanProperty.create("air_left");
     public static final BooleanProperty AIR_RIGHT = BooleanProperty.create("air_right");
+    /**
+     * 这一格门楣上装着灯（荧光灯管 / 顶部灯）时为 true，方块发光（等级见
+     * {@link PsdLightHolder#ATTACHED_LIGHT_LEVEL}，比独立墙灯低两档，避免门楣整面被钳成纯白）。
+     * <p>
+     * 灯的数据存在方块实体里；这个状态位由 {@link PsdLightHolder#markLightChanged} 在装灯 / 拆灯时同步，
+     * 方块自身的 {@code Properties.lightLevel} 只认方块状态，所以必须把「有没有灯」也放进状态里，
+     * 门楣才能像独立放置的墙灯一样照亮周围。
+     */
+    public static final BooleanProperty LIT = BlockStateProperties.LIT;
     /**
      * 这一格门楣下面是不是<b>端门</b>。
      * <p>
@@ -90,7 +100,8 @@ public class BlockTrdmPSDTop extends BlockDirectionalMapper implements EntityBlo
     public static final EnumProperty<EnumPersistent> PERSISTENT = EnumProperty.create("persistent", EnumPersistent.class);
 
     public BlockTrdmPSDTop() {
-        super(Properties.of().requiresCorrectToolForDrops().strength(2).noOcclusion());
+        super(Properties.of().requiresCorrectToolForDrops().strength(2).noOcclusion()
+                .lightLevel(state -> state.getValue(LIT) ? PsdLightHolder.ATTACHED_LIGHT_LEVEL : 0));
     }
 
     @Override
@@ -301,7 +312,7 @@ public class BlockTrdmPSDTop extends BlockDirectionalMapper implements EntityBlo
     @Override
     protected void createBlockStateDefinition(StateDefinition.Builder<Block, BlockState> builder) {
         builder.add(FACING, SIDE_EXTENDED, AIR_LEFT, AIR_RIGHT, ARROW_DIRECTION, PERSISTENT, HEADER_STYLE, BAND_STYLE,
-                END_GATE);
+                END_GATE, LIT);
     }
 
     /** 这一格门楣当前选的吊版样式。 */

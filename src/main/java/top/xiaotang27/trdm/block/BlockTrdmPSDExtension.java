@@ -25,6 +25,7 @@ import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.StateDefinition;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
+import net.minecraft.world.level.block.state.properties.BooleanProperty;
 import net.minecraft.world.level.block.state.properties.DirectionProperty;
 import net.minecraft.world.level.block.state.properties.EnumProperty;
 import net.minecraft.world.phys.BlockHitResult;
@@ -72,12 +73,16 @@ public class BlockTrdmPSDExtension extends Block implements EntityBlockMapper {
      */
     public static final EnumProperty<IBlock.EnumSide> SIDE = IBlock.SIDE_EXTENDED;
 
+    /** 这一格延伸板上装着灯时为 true，方块发光（和门楣同一套做法，见 {@link BlockTrdmPSDTop#LIT}）。 */
+    public static final BooleanProperty LIT = BlockStateProperties.LIT;
+
     /** 普通门楣 / 转角门楣按 6px 厚做选中框；端门门楣 4px。 */
     private static final int STRAIGHT_THICKNESS = 6;
     private static final int END_WALL_THICKNESS = 4;
 
     public BlockTrdmPSDExtension() {
-        super(Properties.of().requiresCorrectToolForDrops().strength(2).noOcclusion());
+        super(Properties.of().requiresCorrectToolForDrops().strength(2).noOcclusion()
+                .lightLevel(state -> state.getValue(LIT) ? PsdLightHolder.ATTACHED_LIGHT_LEVEL : 0));
         registerDefaultState(defaultBlockState()
                 .setValue(FACING, Direction.NORTH)
                 .setValue(SHAPE, EnumShape.STRAIGHT)
@@ -86,7 +91,7 @@ public class BlockTrdmPSDExtension extends Block implements EntityBlockMapper {
 
     @Override
     protected void createBlockStateDefinition(StateDefinition.Builder<Block, BlockState> builder) {
-        builder.add(FACING, SHAPE, SIDE);
+        builder.add(FACING, SHAPE, SIDE, LIT);
     }
 
     /** 和楼梯一样：朝向取玩家水平朝向，形状按放置时四周的延伸板自动推；接缝侧别看下方门/玻璃分组。 */
@@ -209,7 +214,7 @@ public class BlockTrdmPSDExtension extends Block implements EntityBlockMapper {
                 || isSameFacing(level, pos.relative(facing.getCounterClockWise()), facing);
     }
 
-    /** 延伸板和门楣一样要挂顶部灯：方块实体只存灯的数据，方块状态保持不变。 */
+    /** 延伸板和门楣一样要挂灯：灯的数据存在方块实体里，方块状态只多一个 {@link #LIT} 发光位。 */
     @Override
     public BlockEntityMapper createBlockEntity(BlockPos pos, BlockState state) {
         return new TileEntityTrdmPSDExtension(pos, state);

@@ -6,6 +6,8 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import top.xiaotang27.trdm.Trdm;
 
 /**
@@ -17,12 +19,24 @@ import top.xiaotang27.trdm.Trdm;
  *     <li>{@code color}：模型 3 的<b>底座</b>颜色（0xRRGGBB），只对 {@link PsdLightKind#COLOR} 有意义。
  *         灯管本身始终是白色自发光，不跟着染色。</li>
  * </ul>
+ * 装在任何一种载体上时，方块状态的 {@code lit} 位会被置上，方块按
+ * {@link #ATTACHED_LIGHT_LEVEL} 发光（独立放置的墙灯是 15 级，见 {@link BlockTrdmWallLight}）。
+ * <p>
  * 两种灯在模型上分别位于门楣的两侧，互不重叠，所以可以同时存在。
  * <p>
  * 数据存在方块实体里而不是方块状态里：颜色是任意 24 位值，塞进方块状态会让门楣的状态数爆炸；
  * 渲染端用 BER 读方块实体画灯，也就不需要给每一组状态配一个模型。
  */
 public interface PsdLightHolder {
+
+    /**
+     * 装在门楣 / 延伸板上的灯给所在方块的光照等级。
+     * <p>
+     * 独立放置的墙灯是 15 级；装到门楣上时取 13 级：15 级（以及 14 级）在光照贴图里会被钳成纯白，
+     * 门楣整面跟着变白、失去暖色和明暗过渡，看起来像「整块门楣自己在发光」。13 级正好是
+     * 门楣上方隔两格放一盏 15 级吸顶灯时门楣实际吃到的亮度，能保留自然的暖色和渐变。
+     */
+    int ATTACHED_LIGHT_LEVEL = 13;
 
     String KEY_TUBE_LIGHT = "psd_tube_light";
     String KEY_TOP_LIGHT = "psd_top_light";
@@ -69,15 +83,36 @@ public interface PsdLightHolder {
     }
 
     /**
-     * 改了灯的数据之后必须调一次：方块实体标脏 + 通知这个区块重发方块实体数据。
-     * 沿用站名牌 / PIS 的同步做法（{@code blockChanged} 会把 update tag 一并广播给附近客户端）。
-     * 客户端本地预测时只 {@code setChanged()}，不会向服务端发包。
+     * 改了灯的数据之后必须调一次：方块实体标脏 + 把方块状态的 {@code lit} 位对齐到「有没有灯」+
+     * 通知这个区块重发方块实体数据。{@code lit} 位决定方块是否发光（1.20.1 的光照引擎
+     * 只认方块状态里的 lightLevel，不读方块实体）；状态真的变化时 {@code setBlock} 会触发光照重算。
+     * 客户端本地预测时同样更新本地状态，不会向服务端发包（服务端随后会广播权威状态）。
      */
     static void markLightChanged(BlockEntity blockEntity) {
         blockEntity.setChanged();
-        if (blockEntity.getLevel() instanceof ServerLevel serverLevel) {
-            serverLevel.getChunkSource().blockChanged(blockEntity.getBlockPos());
+        final Level level = blockEntity.getLevel();
+        if (level == null) {
+            return;
         }
+        final BlockPos pos = blockEntity.getBlockPos();
+        final boolean lit = blockEntity instanceof PsdLightHolder holder && holder.hasAnyLight();
+        applyLit(level, pos, lit);
+        if (level instanceof ServerLevel serverLevel) {
+            serverLevel.getChunkSource().blockChanged(pos);
+        }
+    }
+
+    /**
+     * 把方块状态的 {@code lit} 位对齐到「有没有灯」。状态已经一致时什么都不做，
+     * 这样只改灯色（灯还亮着）不会反复触发光照重算。
+     */
+    static void applyLit(Level level, BlockPos pos, boolean lit) {
+        final BlockState state = level.getBlockState(pos);
+        if (!state.hasProperty(BlockStateProperties.LIT)
+                || state.getValue(BlockStateProperties.LIT) == lit) {
+            return;
+        }
+        level.setBlock(pos, state.setValue(BlockStateProperties.LIT, lit), Block.UPDATE_CLIENTS);
     }
 
     /**
