@@ -45,6 +45,20 @@ repositories {
     mavenCentral()
 }
 
+// ===== 开发环境的 LWJGL 版本 =====
+// Minecraft 1.20.1 自带 LWJGL 3.3.1。项目用 Java 21 构建，Loom 的 LWJGL3UpgradeLibraryProcessor
+// 会在 Java 19+ 的开发环境里把 LWJGL 自动升到 3.3.2 —— 但 Sodium 0.5.x 的启动检查严格要求
+// 1.20.1 对应的 3.3.1，否则直接报「LWJGL version is not compatible」拒绝启动（IDEA 的
+// Minecraft Client 运行配置和 gradlew runClient 都会中招）。这里把所有 LWJGL 模块钉回 3.3.1，
+// 让开发实例和正式游戏用同一个版本；以后升级 Minecraft 版本时把这里一起去掉/改掉。
+configurations.configureEach {
+    resolutionStrategy.eachDependency { details ->
+        if (details.requested.group == 'org.lwjgl') {
+            details.useVersion '3.3.1'
+        }
+    }
+}
+
 dependencies {
     minecraft "com.mojang:minecraft:1.20.1"
     // 官方 Mojang 映射（mojmap）：Fabric 1.x 时代全用 mojmap，不用 yarn。
@@ -372,4 +386,3 @@ tasks.register('classRefs', JavaExec) {
                 (project.findProperty('mode') ?: '').toString()]
     }
 }
-

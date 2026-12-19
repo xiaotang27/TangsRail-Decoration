@@ -194,6 +194,8 @@ public class Trdm implements ModInitializer {
     public static final Item VARIABLE_TICKET_ITEM = new ItemVariableTicket();
     public static final Item TRANSIT_CARD_ITEM = new ItemTransitCard();
     public static final Item EXIT_TICKET_ITEM = new ItemExitTicket();
+    /** 创造模式物品栏标签页的图标：隐藏物品，只负责给标签页提供这张图，不加入任何物品栏。 */
+    public static final Item CREATIVE_TAB_ICON_ITEM = new Item(new Item.Properties().stacksTo(1));
 
     public static BlockEntityType<BlockTrdmPSDDoor.TileEntityTrdmPSDDoor> PSD_DOOR_1_BE;
     public static BlockEntityType<BlockTrdmPSDTop.TileEntityTrdmPSDTop> PSD_TOP_BE;
@@ -287,6 +289,7 @@ public class Trdm implements ModInitializer {
         registerItem("variable_ticket", VARIABLE_TICKET_ITEM);
         registerItem("transit_card", TRANSIT_CARD_ITEM);
         registerItem("exit_ticket", EXIT_TICKET_ITEM);
+        registerItem("creative_tab_icon", CREATIVE_TAB_ICON_ITEM);
 
         PSD_DOOR_1_BE = Registry.register(BuiltInRegistries.BLOCK_ENTITY_TYPE, id("psd_door_1"),
                 BlockEntityType.Builder.of(BlockTrdmPSDDoor.TileEntityTrdmPSDDoor::new, PSD_DOOR_1).build(null));
@@ -334,7 +337,7 @@ public class Trdm implements ModInitializer {
 
         CREATIVE_TAB = Registry.register(BuiltInRegistries.CREATIVE_MODE_TAB, id(MOD_ID),
                 FabricItemGroup.builder()
-                        .icon(() -> new ItemStack(PSD_DOOR_ITEM_1))
+                        .icon(() -> new ItemStack(CREATIVE_TAB_ICON_ITEM))
                         .title(Component.translatable("itemGroup.trdm"))
                         .build());
         ItemGroupEvents.modifyEntriesEvent(ResourceKey.create(Registries.CREATIVE_MODE_TAB, id(MOD_ID)))
