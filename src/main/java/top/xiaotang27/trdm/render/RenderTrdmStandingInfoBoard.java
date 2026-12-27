@@ -18,27 +18,19 @@ import java.util.List;
 import java.util.Set;
 
 /**
- * 立式信息牌渲染器：外壳走模型，面板走动态贴图（两张都在这里画，方块本身 INVISIBLE）。
- *
- * <p>外壳用 {@link TrdmModel#emitModel} 画，跳过 {@code dttt}；面板四边形由
- * {@link SignSurface} 从同一个 {@code dttt} 元素反算，和外壳共用一套模型坐标。
- * 贴图由 {@link SignTextureBaker} 在 {@code WorldRenderEvents.END} 烘好；没烘好时
- * 先不画面板（外壳的金属背板还在，不会闪黑）。
- *
- * <p><b>光照</b>：面板和外壳用<b>同一个</b> {@code light}（BER 的入参，即方块位置的世界光照）
- * 当顶点 {@code uv2}，两者的明暗永远一致。面板不要再按自己的位置另算一份 ——
- * {@link SignSurface#centre()} 是方块内的局部坐标，拿去查世界光照会落到别的方块上。
+ * 立式信息牌：外壳走模型，SignSurface 从同一个 dttt 元素反算面板，SignTextureBaker 在 END 阶段烘焙面板贴图，未就绪时只画外壳。
+ * 外壳与面板共用 BER 入参 light 作为顶点 uv2，保持明暗一致；不要拿局部坐标 surface.centre() 另查世界光照。
  */
 public class RenderTrdmStandingInfoBoard<T extends BlockTrdmStandingInfoBoard.TileEntityTrdmStandingInfoBoard>
         implements BlockEntityRenderer<T> {
 
-    /** 面板离背板表面 0.02 像素，避免 z-fighting（沿用 RenderTrdmPis 的做法）。 */
+    /** 面板相对外壳表面的偏移，避免 z-fighting。 */
     private static final float SURFACE_GAP = 0.02F / 16F;
 
-    /** 超过这个距离不再提交外壳/面板绘制（方块本身 INVISIBLE，远处看不见就跳过）。 */
+    /** 超过 256 格不再提交绘制。 */
     private static final double RENDER_DISTANCE_SQ = 256D * 256D;
 
-    /** 模型坐标 → 世界的映射中心：模型 (8,8,8) 落在方块中心。 */
+    /** 模型旋转中心 (8,8,8)，映射到方块中心。 */
     private static final float CENTRE_X = 8F;
     private static final float CENTRE_Y = 8F;
     private static final float CENTRE_Z = 8F;
@@ -81,11 +73,7 @@ public class RenderTrdmStandingInfoBoard<T extends BlockTrdmStandingInfoBoard.Ti
         if (texture == null) {
             return;
         }
-        // 和外壳完全同一个光照值：外壳逐顶点写的 uv2 就是这里的 light，面板照抄一份，
-        // 牌面和金属边框不可能再出现「一面亮、一面暗」。
-        // （旧写法按 surface.centre() 自己算 LightTexture：那是方块内的局部坐标，被当成
-        //   世界坐标去查光照，牌面就一直跟着「世界里另一处方块」的亮度走 —— 实机表现是
-        //   旁边点着灯，牌面还是夜里天光那种蓝灰，因为方块光偏暖、天光偏蓝。）
+        // 与外壳共用同一个世界光照值，避免牌面与边框明暗不一致。
         final VertexConsumer consumer = buffers.getBuffer(RenderType.entityTranslucent(texture));
         final Vec3 centre = surface.centre().add(surface.normal().scale(SURFACE_GAP));
         RenderTrdmPis.emitQuad(pose, consumer, centre, surface.uAxis(), surface.vAxis(),

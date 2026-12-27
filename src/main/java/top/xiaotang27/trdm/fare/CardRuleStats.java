@@ -1,6 +1,6 @@
 package top.xiaotang27.trdm.fare;
 
-/** 交通卡在某一计费规则下的累计乘车统计（用于常客优惠积木）。 */
+/** 交通卡在某规则下的累计乘车统计，供常客优惠积木使用。 */
 public record CardRuleStats(int rides, long amountCents, long meters) {
 
     public static final CardRuleStats ZERO = new CardRuleStats(0, 0L, 0L);

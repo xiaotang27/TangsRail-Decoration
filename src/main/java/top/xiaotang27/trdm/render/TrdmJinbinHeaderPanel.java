@@ -14,18 +14,10 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * 津滨轻轨风格站名吊板的 AWT 排版。
- * <p>
- * 参考图是 Frame 88–93：白底、底部一条细蓝线，站名居中，左下角是「箭头 + 线路牌」，
- * 右侧一排「开往 / 下一站 / 上一站」。两种样式的差别：
- * <ul>
- *     <li>{@link PsdStyles#HEADER_JINBIN}：左下线路牌是「大数字 + 号线 / Line N」，
- *     换乘站的方形线路标志在左上角（Frame 89）；英文站名保持 MTR 原样；</li>
- *     <li>{@link PsdStyles#HEADER_JINBIN_RETROFIT}：左下线路牌是「9号线 / Line 9」两行，
- *     换乘站左右各一个方形线路标志（Frame 93）；不显示「上一站」；英文站名同样保持原样。</li>
- * </ul>
- * 颜色：线路牌、箭头、底部细线都跟随线路色；顶部方形标志沿用现有
- * {@link TrdmHeaderTextures#drawBadge} 的绘制方式（也是线路色）。
+ * 津滨轻轨风格站名吊板的 AWT 排版：白底、底部线路色细线，站名居中，左下「箭头 + 线路牌」，
+ * 右侧「开往 / 下一站 / 上一站」。{@link PsdStyles#HEADER_JINBIN} 用大数字线路牌，
+ * 换乘标志仅在左上；{@link PsdStyles#HEADER_JINBIN_RETROFIT} 用中文线路名加英文两行，
+ * 换乘标志在两侧且不显示上一站。两种样式均保留 MTR 英文站名原样，线路牌、箭头、底线和顶部标志均用线路色。
  */
 public final class TrdmJinbinHeaderPanel {
 
@@ -33,81 +25,55 @@ public final class TrdmJinbinHeaderPanel {
 
     private static final int TEXT_COLOR = 0xFF000000;
 
-    // ===== 参考图（2718×675）上的比例 =====
-
-    /** 站名中文墨高 / 板高。 */
+    // 比例取自 2718×675 参考图；BMT = 普通样式，TRT = 改造版。
     private static final float NAME_CN_HEIGHT = 149F / 675F;
-    /** 站名英文墨高 / 板高（bmt）。 */
     private static final float NAME_EN_HEIGHT_BMT = 60F / 675F;
-    /** 站名英文墨高 / 板高（改造）。 */
     private static final float NAME_EN_HEIGHT_TRT = 48F / 675F;
-    /** 站名中文基线 / 板高。 */
     private static final float NAME_CN_BASELINE = 307F / 675F;
-    /** 站名英文基线 / 板高（bmt / 改造）。 */
     private static final float NAME_EN_BASELINE_BMT = 381F / 675F;
     private static final float NAME_EN_BASELINE_TRT = 375F / 675F;
 
-    /** 底部信息行的中文墨高 / 板高。 */
     private static final float INFO_CN_HEIGHT = 59F / 675F;
-    /** bmt 底部英文墨高 / 板高。 */
     private static final float INFO_EN_HEIGHT_BMT = 30F / 675F;
-    /** 改造版底部英文墨高 / 板高。 */
     private static final float INFO_EN_HEIGHT_TRT = 22F / 675F;
 
-    /** 左下线路牌宽、高（相对板高）。 */
+    /** 左下线路牌宽高，均相对板高。 */
     private static final float BADGE_WIDTH = 176F / 675F;
     private static final float BADGE_HEIGHT = 88F / 675F;
-    /** bmt / 改造线路牌顶边（相对板高）。 */
     private static final float BADGE_TOP_BMT = 493F / 675F;
     private static final float BADGE_TOP_TRT = 502F / 675F;
-    /** 箭头宽、高（相对板高，素材 177×48）。 */
     private static final float ARROW_WIDTH = 177F / 675F;
     private static final float ARROW_HEIGHT_BMT = 45F / 675F;
     private static final float ARROW_HEIGHT_TRT = 43F / 675F;
-    /** 箭头底边到线路牌顶边的留白 / 板高。 */
     private static final float ARROW_GAP = 19F / 675F;
 
-    /** bmt 左边距 / 板宽；改造版线路牌起点 / 板宽。 */
+    /** 普通版左边距、改造版线路牌起点，均相对板宽。 */
     private static final float MARGIN_X = 66F / 2718F;
     private static final float BADGE_X_TRT = 468F / 2718F;
-    /** 左下线路牌到「开往」的间距 / 板高。 */
+    /** 线路牌到「开往」的间距，相对板高。 */
     private static final float BADGE_TO_DEST = 32F / 675F;
-    /** 目的地与下一站之间的竖线。 */
+    /** 「开往」与「下一站」之间的竖线宽及两侧间距，均相对板高。 */
     private static final float SEPARATOR_WIDTH = 6F / 675F;
     private static final float SEPARATOR_GAP = 27F / 675F;
-    /** 下一站块起点的参考位置（相对板宽，bmt / 改造）。 */
+    /** 下一站块起点参考位置，相对板宽（普通版 / 改造版）。 */
     private static final float NEXT_X_BMT = 689F / 2718F;
     private static final float NEXT_X_TRT = 1683F / 2718F;
-    /** 上一站块起点的参考位置（相对板宽，bmt）。 */
+    /** 上一站块起点参考位置，相对板宽（普通版）。 */
     private static final float PREV_X_BMT = 1695F / 2718F;
 
-    /** 换乘站方形线路标志边长 / 板高。 */
     private static final float TOP_BADGE_SIZE = 222F / 675F;
-    /** bmt 左上标志位置（相对板宽 / 板高）。 */
+    /** 普通版左上标志位置：x 相对板宽，y 相对板高。 */
     private static final float TOP_BADGE_X_BMT = 406F / 2718F;
     private static final float TOP_BADGE_Y = 154F / 675F;
-    /** 改造版左右标志的左右边距（相对板宽）。 */
+    /** 改造版两侧标志的边距，相对板宽。 */
     private static final float TOP_BADGE_MARGIN_TRT = 476F / 2718F;
 
-    /** 底部细线高度 / 板高。 */
     private static final float STRIPE_HEIGHT = 19F / 675F;
 
     private TrdmJinbinHeaderPanel() {
     }
 
-    /**
-     * 画一块津滨轻轨风格站名板（含站名、线路牌、开往 / 下一站 / 上一站）。
-     *
-     * @param style             {@link PsdStyles#HEADER_JINBIN} 或 {@link PsdStyles#HEADER_JINBIN_RETROFIT}
-     * @param stationName       MTR 的「中文|English」
-     * @param routeBadge        本站台当前线路的标志（左下线路牌 + 顶部方形标志都用它）
-     * @param interchange       本站是不是换乘站；只有换乘站才画顶部方形线路标志
-     * @param destination       终点站（MTR 的「中文|English」）
-     * @param nextStation       下一站（MTR 的「中文|English」；终点站时可空）
-     * @param previousStation   上一站（可为空；改造版不画）
-     * @param terminal          本站是不是线路终点站
-     * @param arrowLeft         箭头是否朝左（版面镜像）
-     */
+    /** 绘制津滨轻轨风格站名板；站名类参数为 MTR 的「中文|English」。 */
     public static BufferedImage render(int width, int height, int style, String stationName, Badge routeBadge,
                                        boolean interchange, String destination, String nextStation,
                                        String previousStation, boolean terminal, boolean arrowLeft) {
@@ -136,14 +102,12 @@ public final class TrdmJinbinHeaderPanel {
         final String[] next = splitName(nextStation);
         final String[] prev = splitName(previousStation);
 
-        // ===== 白底 + 底部细线 =====
         graphics.setColor(new Color(0xFFFFFFFF, true));
         graphics.fillRect(0, 0, width, height);
         graphics.setColor(new Color(routeColor | 0xFF000000, true));
         graphics.fillRect(0, Math.round(height * (1F - STRIPE_HEIGHT)), width,
                 Math.max(1, Math.round(height * STRIPE_HEIGHT)));
 
-        // ===== 站名 =====
         final float nameCnHeight = height * NAME_CN_HEIGHT;
         final float nameEnHeight = height * (retrofit ? NAME_EN_HEIGHT_TRT : NAME_EN_HEIGHT_BMT);
         final Font nameCnFont = fitFont(graphics, name[0], true, nameCnHeight, width * 0.82F);
@@ -153,7 +117,6 @@ public final class TrdmJinbinHeaderPanel {
         drawCenteredAtBaseline(graphics, name[1], nameEnFont, width / 2F,
                 height * (retrofit ? NAME_EN_BASELINE_TRT : NAME_EN_BASELINE_BMT), false);
 
-        // ===== 换乘站的顶部方形线路标志 =====
         if (interchange && routeBadge != null) {
             final int topBadgeSize = Math.max(8, Math.round(height * TOP_BADGE_SIZE));
             final int topBadgeY = Math.round(height * TOP_BADGE_Y);
@@ -170,7 +133,6 @@ public final class TrdmJinbinHeaderPanel {
             }
         }
 
-        // ===== 底部信息行 =====
         final float infoCnHeight = height * INFO_CN_HEIGHT;
         final float infoEnHeight = height * (retrofit ? INFO_EN_HEIGHT_TRT : INFO_EN_HEIGHT_BMT);
         final float destCnBaseline = height * (retrofit ? 535F / 675F : 527F / 675F);
@@ -180,7 +142,7 @@ public final class TrdmJinbinHeaderPanel {
         final float nextEnBaseline = height * (retrofit ? 563F / 675F : 571F / 675F);
         final float prevEnBaseline = height * 575F / 675F;
 
-        // 目的地：开往 X / To X；终点站时第二块改成「终点站 / Terminal Station」
+        // 目的地「开往 / To」；终点站的下一站块改为「终点站 / Terminal Station」。
         final String destLabel = "开往";
         final String destCn = dest[0].isEmpty() ? dest[1] : dest[0];
         final String destEn = dest[0].isEmpty() || dest[1].isEmpty() ? "" : "To " + dest[1];
@@ -192,7 +154,7 @@ public final class TrdmJinbinHeaderPanel {
         final String prevCn = prev[0].isEmpty() ? prev[1] : prev[0];
         final String prevEn = prev[0].isEmpty() || prev[1].isEmpty() ? "" : "Previous Station  " + prev[1];
 
-        // 先按参考图比例算字号，再按可用宽度整体缩一次
+        // 先按参考图比例定字号，再按可用宽度整体缩放。
         Font destCnFont = fitFont(graphics, destLabel + destCn, true, infoCnHeight, width);
         Font destEnFont = fitFont(graphics, destEn, false, infoEnHeight, width);
         Font nextCnFont = fitFont(graphics, nextLabel + nextCn, true, infoCnHeight, width);
@@ -211,7 +173,7 @@ public final class TrdmJinbinHeaderPanel {
         final boolean drawPrevious = !retrofit && !prevCn.isEmpty();
         final boolean drawSeparator = !retrofit;
 
-        // 先算一遍，再按「下一站不能压到目的地、整行不能出右边」缩字号
+        // 试排：下一站不能压到目的地，整行不能越过右边距，否则逐轮缩字号。
         float shrink = 1F;
         for (int iteration = 0; iteration < 6; iteration++) {
             final float destWidth = blockWidth(graphics, destLabel, destCn, destCnFont, destEn, destEnFont);
@@ -247,7 +209,6 @@ public final class TrdmJinbinHeaderPanel {
             prevEnFont = scaleFont(prevEnFont, shrink);
         }
 
-        // 分块：左侧「箭头 + 线路牌」，目的地、竖线（仅 bmt）、下一站，最后是上一站（仅 bmt）
         final float destWidth = blockWidth(graphics, destLabel, destCn, destCnFont, destEn, destEnFont);
         final float sepX = destX + destWidth + height * SEPARATOR_GAP;
         final float nextX = retrofit
@@ -260,18 +221,16 @@ public final class TrdmJinbinHeaderPanel {
             prevX = Math.max(nextX + nextWidth + height * 0.05F, width - marginX - prevWidth);
         }
 
-        // 版面镜像：arrowLeft=false 时整块左右翻，但文字本身不翻
+        // arrowLeft=false 时各块左右镜像，但文字本身不翻。
         final float groupX = arrowLeft ? badgeX : width - badgeX - badgeW;
         final float destBoxX = arrowLeft ? destX : width - destX - destWidth;
         final float sepBoxX = arrowLeft ? sepX : width - sepX - height * SEPARATOR_WIDTH;
         final float nextBoxX = arrowLeft ? nextX : width - nextX - nextWidth;
         final float prevBoxX = arrowLeft ? prevX : width - prevX - prevWidth;
 
-        // 左上线路牌 + 箭头
         drawArrowAndBadge(graphics, style, routeBadge, routeColor, groupX, badgeTop, badgeW, badgeH,
                 arrowW, arrowH, height * ARROW_GAP, arrowLeft);
 
-        // 开往 / 下一站 / 上一站
         drawInfoBlock(graphics, destBoxX, destWidth, destLabel, destCn, destCnFont, destEn, destEnFont,
                 destCnBaseline, destEnBaseline, arrowLeft);
         if (!terminal && !nextCn.isEmpty()) {
@@ -286,7 +245,6 @@ public final class TrdmJinbinHeaderPanel {
                     prevCnBaseline, prevEnBaseline, arrowLeft);
         }
 
-        // 竖线：只画在「开往」和「下一站」之间（bmt）
         if (drawSeparator) {
             final int sepTop = Math.round(destCnBaseline - height * INFO_CN_HEIGHT);
             final int sepBottom = Math.round(height * 0.845F);
@@ -295,8 +253,6 @@ public final class TrdmJinbinHeaderPanel {
                     Math.max(1, sepBottom - sepTop));
         }
     }
-
-    // ===== 左侧箭头 + 线路牌 =====
 
     private static void drawArrowAndBadge(Graphics2D graphics, int style, Badge badge, int routeColor,
                                           float x, float top, float width, float height,
@@ -326,7 +282,7 @@ public final class TrdmJinbinHeaderPanel {
         final String english = badge.englishName() == null ? "" : badge.englishName();
 
         if (style == PsdStyles.HEADER_JINBIN && !number.isEmpty()) {
-            // bmt：大数字在左，右侧「号线 / Line N」上下两行
+            // 普通版线路牌：左侧大数字，右侧上为线路名后缀、下为英文。
             final float numberHeight = height * 0.72F;
             final Font numberFont = fitFont(graphics, number, false, numberHeight, width * 0.45F);
             final Font suffixFont = fitFont(graphics, suffix, true, height * 0.34F, width * 0.52F);
@@ -350,7 +306,7 @@ public final class TrdmJinbinHeaderPanel {
             return;
         }
 
-        // 改造版 / 文字线路：整个线路名一行，英文一行
+        // 改造版或线路名不含数字：中文线路名一行、英文一行。
         final String chineseName = badge.chineseName() == null ? "" : badge.chineseName();
         final Font chineseFont = fitFont(graphics, chineseName, true, height * 0.46F, width * 0.82F);
         final Font englishFont = fitFont(graphics, english, false, height * 0.27F, width * 0.82F);
@@ -367,8 +323,6 @@ public final class TrdmJinbinHeaderPanel {
         graphics.drawString(english, x + (width - textWidth(graphics, english, englishFont)) / 2F,
                 cursor + englishMetrics.getAscent());
     }
-
-    // ===== 信息块 =====
 
     private static void drawInfoBlock(Graphics2D graphics, float x, float width, String label, String chinese,
                                       Font cnFont, String english, Font enFont,
@@ -414,14 +368,11 @@ public final class TrdmJinbinHeaderPanel {
         return Math.max(cnWidth, enWidth);
     }
 
-    // ===== 字体 / 文字 =====
-
     private static Font fitFont(Graphics2D graphics, String text, boolean cjk, float targetHeight, float maxWidth) {
         if (text == null || text.isEmpty()) {
             return cjk ? TrdmHeaderTextures.font(targetHeight) : TrdmHeaderTextures.latinFont(targetHeight);
         }
-        // getStringBounds 量到的是字体的行高，不是墨迹高度；这里按经验把目标放大，
-        // 让最终画出来的字和参考图一样高（中文约 0.88 倍字号，英文约 0.95 倍字号）。
+        // getStringBounds 量的是行高而非墨高；按中英文墨高约 0.88/0.95 倍字号的经验放大目标。
         final float fittedTarget = targetHeight * (cjk ? 1.28F : 1.18F);
         float size = Math.max(4F, fittedTarget);
         for (int iteration = 0; iteration < 5; iteration++) {
@@ -464,7 +415,7 @@ public final class TrdmJinbinHeaderPanel {
         }
         graphics.setFont(font);
         graphics.drawString(text, x, baseline);
-        // SimHei 没有粗体字重，横向重描一次模拟参考图的粗黑体
+        // SimHei 无粗体字重，错开一点重描模拟粗黑体。
         graphics.drawString(text, x + Math.max(0.8F, font.getSize2D() * 0.025F), baseline);
     }
 
@@ -476,9 +427,7 @@ public final class TrdmJinbinHeaderPanel {
         return (float) font.getStringBounds(text, graphics.getFontRenderContext()).getWidth();
     }
 
-    // ===== 数据 =====
-
-    /** 拆「中文|English」；英文保持原样大小写（改造版按需求保留 MTR 原英文）。 */
+    /** 拆分 MTR 的「中文|English」；英文保留原大小写。 */
     static String[] splitName(String name) {
         final String value = name == null ? "" : name.trim();
         final String[] parts = value.split("\\|");

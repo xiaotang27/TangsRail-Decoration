@@ -5,15 +5,8 @@ import net.minecraft.world.level.block.SoundType;
 import net.minecraft.world.level.material.MapColor;
 
 /**
- * 装饰半砖：大理石地板 / 天花板的半格（8px）版本，直接继承原版 {@link SlabBlock}。
- * <p>
- * 之所以不自己写形状而不如原版：继承 {@link SlabBlock} 就白拿了完整的半砖语义——
- * 上下两半的放置、两片叠一起合成整块（{@code type=double}）、含水（waterlogged），
- * 玩家用起来和石台阶完全一致。
- * <p>
- * 模型直接套原版的 {@code minecraft:block/slab} / {@code slab_top}，只换贴图，
- * 合成整块时用整方块自己的模型（见 {@code blockstates/*_slab.json} 的 {@code type=double}）。
- * 两个工厂方法对应两套手感：石材（大理石）与金属（穿孔吊顶板）。
+ * 装饰半砖（8px）：大理石地板 / 天花板的半格版。继承原版 {@link SlabBlock} 直接获得半砖语义：上下半格放置、叠成整块 type=double、含水 waterlogged，手感同石台阶。
+ * 模型套原版 {@code minecraft:block/slab} 与 {@code slab_top} 仅换贴图；整块用整方块自己的模型（见 blockstates/*_slab.json 的 type=double）。工厂方法分石材（大理石）与金属（穿孔吊顶板）。
  */
 public class BlockTrdmDecorativeSlab extends SlabBlock {
 
@@ -25,7 +18,7 @@ public class BlockTrdmDecorativeSlab extends SlabBlock {
                 .sound(sound));
     }
 
-    /** 大理石地板的半砖：石材质感，镐子采集。 */
+    /** 大理石半砖：石材质感，镐子采集。 */
     public static BlockTrdmDecorativeSlab stone() {
         return new BlockTrdmDecorativeSlab(MapColor.STONE, SoundType.STONE);
     }

@@ -1,6 +1,5 @@
 package top.xiaotang27.trdm.fare.script;
 
-/** 通票脚本构造辅助。 */
 public final class PassScripts {
 
     private PassScripts() {
@@ -14,7 +13,7 @@ public final class PassScripts {
         return script;
     }
 
-    /** 帽子 + 售价 + 有效期 + 折扣 + 每日次数（0 为不限）。 */
+    /** 构造默认通票脚本，每日次数为 0 表示不限。 */
     public static FareScript defaults(int priceEmeralds, int days, int discountPercent, int dailyLimit) {
         final FareScript script = empty();
         ScriptNode previous = script.node(script.hat);

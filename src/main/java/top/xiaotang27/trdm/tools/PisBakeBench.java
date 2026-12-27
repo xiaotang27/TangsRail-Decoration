@@ -11,24 +11,15 @@ import java.nio.ByteOrder;
 import java.nio.IntBuffer;
 import java.nio.file.Path;
 
-/**
- * 离线量 PIS 版面各层的 CPU 成本（不开游戏）。
- * <p>
- * 「多块屏 + 视频」卡不卡，取决于渲染线程上每秒要做多少次「重画版面 + 把 BufferedImage
- * 转成贴图像素 + 上传」。这个工具只量前两步（上传要 GL，量不了），数字用来判断哪条路径
- * 值得优化、优化后还剩多少。转像素这里用 {@link ByteBuffer} 模拟 NativeImage 的
- * 小端 RGBA 内存布局（离线环境装不起 LWJGL 的 NativeImage）。
- * <p>
- * 运行：{@code gradlew benchPis}
- */
+/** 离线测量 PIS 版面各层 CPU 成本（重画与转像素；上传需 GL 不计）；用 {@link ByteBuffer} 模拟 NativeImage 小端 RGBA 布局。运行：{@code gradlew benchPis} */
 public final class PisBakeBench {
 
-    /** 和 {@code TrdmPisTextures.PLATE_WIDTH/HEIGHT} 一致：768×432。 */
+    /** 与 {@code TrdmPisTextures.PLATE_WIDTH/HEIGHT} 一致：768×432。 */
     private static final int SCALE = 6;
     private static final int WIDTH = TrdmPisPanel.CANVAS_WIDTH * SCALE;
     private static final int HEIGHT = TrdmPisPanel.CANVAS_HEIGHT * SCALE;
 
-    /** 视频帧贴图的典型尺寸（{@code TrdmPisVideo.MAX_WIDTH} = 512，16:9）。 */
+    /** 视频帧典型尺寸（{@code TrdmPisVideo.MAX_WIDTH}=512，16:9）。 */
     private static final int VIDEO_WIDTH = 512;
     private static final int VIDEO_HEIGHT = 288;
 
@@ -63,32 +54,32 @@ public final class PisBakeBench {
         final IntBuffer copyInts = ByteBuffer.allocateDirect(WIDTH * HEIGHT * 4)
                 .order(ByteOrder.nativeOrder()).asIntBuffer();
 
-        // ===== 1. 只画静态版面（新的「内容变了才重烘」路径）=====
+        // 1. 只画静态版面。
         for (int i = 0; i < WARMUP; i++) {
             TrdmPisPanel.renderBaseInto(plate, view, head, middle, tail);
         }
         final double baseMs = measure(() -> TrdmPisPanel.renderBaseInto(plate, view, head, middle, tail));
 
-        // ===== 2. 整张版面（含广告 + 跑马灯，老的 30Hz 合成路径）=====
+        // 2. 整张版面（含广告与跑马灯）。
         for (int i = 0; i < WARMUP; i++) {
             TrdmPisPanel.render(WIDTH, HEIGHT, view, ad, head, middle, tail);
         }
         final double fullMs = measure(() -> TrdmPisPanel.render(WIDTH, HEIGHT, view, ad, head, middle, tail));
 
-        // ===== 3. 老路径真正每帧做的事：拿已经画好的底图 + 贴广告 + 画跑马灯 =====
+        // 3. 逐帧合成。
         final BufferedImage composite = new BufferedImage(WIDTH, HEIGHT, BufferedImage.TYPE_INT_ARGB);
         for (int i = 0; i < WARMUP; i++) {
             compose(composite, plate, ad, view);
         }
         final double composeMs = measure(() -> compose(composite, plate, ad, view));
 
-        // ===== 4. 版面 → 贴图像素（整图 getRGB + 换通道 + 批量写）=====
+        // 4. 版面转贴图像素。
         for (int i = 0; i < WARMUP; i++) {
             convert(plate, pixels, copyInts);
         }
         final double copyMs = measure(() -> convert(plate, pixels, copyInts));
 
-        // ===== 5. 视频帧尺寸的转换（老的「每块屏每帧一次」；新解码输出是 ARGB）=====
+        // 5. 视频帧转贴图像素。
         final BufferedImage videoFrame = new BufferedImage(VIDEO_WIDTH, VIDEO_HEIGHT, BufferedImage.TYPE_INT_ARGB);
         final int[] videoPixels = new int[VIDEO_WIDTH * VIDEO_HEIGHT];
         final IntBuffer videoInts = ByteBuffer.allocateDirect(VIDEO_WIDTH * VIDEO_HEIGHT * 4)
@@ -98,7 +89,7 @@ public final class PisBakeBench {
         }
         final double videoCopyMs = measure(() -> convert(videoFrame, videoPixels, videoInts));
 
-        // ===== 6. 跑马灯整条贴图（新的「文字变了才生成」路径）=====
+        // 6. 跑马灯整条贴图。
         final String ticker = view.ticker();
         for (int i = 0; i < WARMUP; i++) {
             TrdmPisPanel.renderTickerStrip(ticker, SCALE);
@@ -141,7 +132,7 @@ public final class PisBakeBench {
         return (System.nanoTime() - start) / 1_000_000D / ROUNDS;
     }
 
-    /** 模拟老渲染器每 33 ms 做一次的事：把底图、广告、跑马灯合成到一张新图。 */
+    /** 模拟旧渲染器每 33ms 的合成（底图 + 广告 + 跑马灯）。 */
     private static void compose(final BufferedImage target, final BufferedImage base,
                                 final BufferedImage ad, final TrdmPisPanel.View view) {
         final Graphics2D graphics = target.createGraphics();
@@ -156,7 +147,7 @@ public final class PisBakeBench {
         }
     }
 
-    /** 整图 getRGB 一次，换好通道后整块写进贴图缓冲（批量 memcpy，不逐像素调 API）。 */
+    /** 一次 getRGB 取整图，换通道后整块 memcpy 到贴图缓冲。 */
     private static void convert(final BufferedImage image, final int[] pixels, final IntBuffer target) {
         final int width = image.getWidth();
         final int height = image.getHeight();

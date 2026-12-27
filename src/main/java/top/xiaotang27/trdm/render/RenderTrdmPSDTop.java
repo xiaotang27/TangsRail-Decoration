@@ -51,10 +51,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-/**
- * 门楣渲染器（重写版，不再继承 MTR 的 RenderRouteBase，只沿用它的几何与坐标约定）。
- * <p>
- */
+/** 门楣渲染器：不继承 MTR RenderRouteBase，沿用其几何与坐标约定。 */
 public class RenderTrdmPSDTop extends BlockEntityRendererMapper<BlockTrdmPSDTop.TileEntityTrdmPSDTop> implements IGui, IBlock {
 
     private static final float Z_OFFSET = (2 - SMALL_OFFSET_16) / 16F;
@@ -63,37 +60,20 @@ public class RenderTrdmPSDTop extends BlockEntityRendererMapper<BlockTrdmPSDTop.
     private static final float SIDE_PADDING = 0.125F / 16F;
     private static final float COLOR_STRIP_START = 14.5F / 16F;
     private static final float COLOR_STRIP_END = 15F / 16F;
-    /**
-     * 色带向下延伸到的位置（模型坐标 y 越大越靠下，见渲染时的 rotateZ(180)）：
-     * 16/16 = 吊板方块的下沿，所以色带从原来的 0.5/16 厚变成一直铺到底部（1.5/16）。
-     */
+    /** 色带下延到的位置：模型 y 越大越靠下（见 rotateZ(180)），16/16 即吊板下沿，色带厚 1.5/16。 */
     private static final float COLOR_STRIP_BOTTOM = 16F / 16F;
 
-    // ===== 玻璃上的装饰带 =====
-
-    /** 装饰带高度（格）。 */
     private static final float BAND_HEIGHT = TrdmDecalBand.HEIGHT_BLOCKS;
-    /**
-     * 装饰带的竖直中心：门楣占吊板坐标系的 0~1，上面那格玻璃 1~2、下面那格玻璃 2~3，
-     * 所以两格玻璃的竖直中缝正好在 2，也就是「玻璃门的 y 轴中心」。
-     */
+    /** 装饰带竖直中心：吊板坐标中门楣 0~1、两格玻璃 1~3，故两格中缝为 2。 */
     private static final float BAND_CENTRE_Y = 2F;
-    /**
-     * 装饰带整体再往上抬多少（格）：从两格玻璃的中缝往上让一点，视觉上更贴门楣下沿。
-     */
+    /** 装饰带从中缝整体上抬的量（格），视觉上更贴门楣下沿。 */
     private static final float BAND_Y_LIFT = 2F / 16F;
-    /**
-     * 玻璃板两个面到方块中心、沿门楣 facing 方向量的距离：
-     * 6/16 那面朝站台（facing 那一侧），4/16 那面朝轨道。
-     */
+    /** 玻璃板两面沿 facing 离方块中心的距离：6/16 朝站台，4/16 朝轨道。 */
     private static final float GLASS_SURFACE_PLATFORM = 6F / 16F;
     private static final float GLASS_SURFACE_TRACK = 4F / 16F;
-    /** 往各自那一侧再让一丝，避免和玻璃面共面打架。 */
+    /** 两面各向外微移，避免与玻璃面共面闪烁。 */
     private static final float BAND_Z_NUDGE = 0.004F;
-    /**
-     * 装饰带两端各往里收多少（格）：玻璃段两端是框，收到框内侧才像贴在玻璃面上，
-     * 而不是顶着框一直铺到边。
-     */
+    /** 装饰带两端各内收的量（格）：玻璃段两端有框，收进框内才不顶到边。 */
     private static final float BAND_END_INSET = 1F / 16F;
 
     private static final boolean TRANSPARENT_WHITE = true;
@@ -117,8 +97,7 @@ public class RenderTrdmPSDTop extends BlockEntityRendererMapper<BlockTrdmPSDTop.
         final BlockPos pos = entity.getBlockPos();
         final BlockState state = world.getBlockState(pos);
         final Direction facing = IBlock.getStatePropertySafe(state, HorizontalDirectionalBlock.FACING);
-        // 吊板动态贴图按「每格一条 UV」绘制，光照如果也照抄每格 BER 的 uv2，就会出现
-        // 一格亮、一格暗的竖条。这里按整排门楣的方块光做连续采样，见 RunLight。
+        // 逐格 UV 若照抄各 BER 的 uv2，会出现一格亮一格暗；这里沿整排门楣连续采样方块光，见 RunLight。
         final RunLight runLight = new RunLight(world, pos, facing.getClockWise());
 
         final StoredMatrixTransformations storedMatrixTransformations = new StoredMatrixTransformations();
@@ -127,14 +106,13 @@ public class RenderTrdmPSDTop extends BlockEntityRendererMapper<BlockTrdmPSDTop.
             UtilitiesClient.rotateYDegrees(matricesNew, -facing.toYRot());
         });
 
-        // 端头交给 trdm:block/psd_top_end_square_* 模型，不再用 MTR 的斜角封板画法
+        // 端头由 trdm:block/psd_top_end_square_* 模型绘制。
 
         if (RenderTrains.shouldNotRender(pos, RenderTrains.maxTrainRenderDistance, null)) {
             return;
         }
 
-        // 门楣上贴装的灯：模型 1 朝站台那侧；模型 2 / 3 朝轨道那侧。
-        // 画在站台 ID 判断之前：没选站台的门楣也要能看到灯。
+        // 贴装灯：模型 1 朝站台，2/3 朝轨道；先于站台 ID 判断绘制，未选站台也显示。
         TrdmLightRenderer.renderAttachment(state, entity, matrices, vertexConsumers, light);
 
         final long platformId = entity.getPlatformId(ClientData.PLATFORMS, ClientData.DATA_CACHE);
@@ -143,8 +121,7 @@ public class RenderTrdmPSDTop extends BlockEntityRendererMapper<BlockTrdmPSDTop.
         }
 
         final Block blockBelow = world.getBlockState(pos.below()).getBlock();
-        // 端门门楣：不画吊板 / 线路图 / 色带 / 装饰条，只留一盏灯 ——
-        // 灯和玻璃上的装饰条都由 RenderTrdmPSDEndGate 负责（装饰条要跟着门一起转，这里画不了）。
+        // 端门门楣不画吊板、线路图、色带和装饰条；端门灯与随门转的装饰条由 RenderTrdmPSDEndGate 绘制。
         if (blockBelow instanceof BlockTrdmPSDEndGate) {
             return;
         }
@@ -163,7 +140,7 @@ public class RenderTrdmPSDTop extends BlockEntityRendererMapper<BlockTrdmPSDTop.
         final int leftBlocks;
         final int rightBlocks;
         if (doorBelow) {
-            // 门只有两格宽：站名必须居中在「一扇门」上，而不是挨着的整排门上
+            // 门仅两格宽，站名须按单扇门而非相邻整排居中。
             leftBlocks = getDoorRunBlocks(world, pos, facing, true);
             rightBlocks = getDoorRunBlocks(world, pos, facing, false);
         } else {
@@ -193,20 +170,17 @@ public class RenderTrdmPSDTop extends BlockEntityRendererMapper<BlockTrdmPSDTop.
         if (stationNameMode) {
             renderStationName(storedMatrixTransformations, world, pos, platformId, state, leftBlocks, rightBlocks, quadFacing, color, runLight);
         }
-        // 线路图始终由「这一段最左那一格」整张画，不看 SIDE_EXTENDED（否则段中间会有格子不画、把图切掉）
+        // 线路图始终由段最左格整张绘制，不看 SIDE_EXTENDED，避免段中缺格切断图。
         if (routeMapMode) {
             renderRouteMap(storedMatrixTransformations, world, pos, platformId, state, facing, leftBlocks, rightBlocks, quadFacing, color, runLight);
         }
 
-        // 从 MTR 原版移植来的那条「色带延伸」只留给天津地铁样式：
-        // 津滨两种样式的动态贴图自己一直铺到模型下沿，色带直接画在模型最底层，不再叠这条带子。
+        // 延伸色带只用于天津样式；津滨样式贴图铺到模型下沿，无需叠加。
         if (BlockTrdmPSDTop.headerStyle(state) == top.xiaotang27.trdm.control.PsdStyles.HEADER_TIANJIN) {
             renderColorStrip(storedMatrixTransformations, platformId, state, quadFacing, color, runLight);
         }
 
-        // 玻璃上的装饰带：按「合并后的整块玻璃」分段 —— 一段 = 刷子连起来的一组玻璃，
-        // 由这一组的左端那一格画完整一条；整段都没合并过的玻璃视同合并的一整块。
-        // 端头玻璃不画。
+        // 玻璃装饰带按刷子合并的整组玻璃分段，由组内最左格画一条；未合并段视作整块，端头玻璃不画。
         if (glassBelow) {
             final int groupRightBlocks = getBandRightBlocks(world, pos, facing);
             if (groupRightBlocks >= 0) {
@@ -215,12 +189,7 @@ public class RenderTrdmPSDTop extends BlockEntityRendererMapper<BlockTrdmPSDTop.
         }
     }
 
-    // ===== 玻璃上的装饰带 =====
-
-    /**
-     * 装饰带：线路色底 + 两端人字纹 + 正中一张「文字 + logo」图，画在玻璃两格的中缝高度上。
-     * <p>
-     */
+    /** 玻璃装饰带：线路色底、两端人字纹和中央文字/logo，画在玻璃两格的中缝高度。 */
     private static void renderDecalBand(BlockPos pos, long platformId, BlockState state, Direction quadFacing,
                                         int color, int light, int rightBlocks) {
         final ClientCache.PlatformRouteDetails routeDetails = getPrimaryRoute(platformId);
@@ -229,14 +198,14 @@ public class RenderTrdmPSDTop extends BlockEntityRendererMapper<BlockTrdmPSDTop.
         }
 
         final float runWidth = rightBlocks + 1;
-        // 两端各收一点：收完的宽度才是装饰带真正的长度，贴图宽高比也按这个算
+        // 内收后的宽度才是实际带长，贴图宽高比按它计算。
         final float startX = BAND_END_INSET;
         final float endX = runWidth - BAND_END_INSET;
         final float bandWidth = Math.max(BAND_HEIGHT, endX - startX);
         final boolean arrowLeft = (IBlock.getStatePropertySafe(state, BlockTrdmPSDTop.ARROW_DIRECTION) & 0b01) == 0;
-        // 装饰线样式（这一格门楣选的）：0 = 有底色带 + slogan，1 = 只有人字纹、人字染线路色
+        // 装饰线样式：0=底色带+slogan，1=仅人字纹并染线路色。
         final int bandStyle = BlockTrdmPSDTop.bandStyle(state);
-        // 两面共用同一张原图（中央图文不镜像）：人字指向行进方向，slogan 保持原样
+        // 两面共用不镜像的原图，人字指向行进方向，slogan 保持正向。
         final ResourceLocation texture = TrdmHeaderTextures.getDecalBand(bandStyle, routeDetails.routeColor,
                 bandWidth / BAND_HEIGHT, arrowLeft, false);
         if (texture == null) {
@@ -244,45 +213,38 @@ public class RenderTrdmPSDTop extends BlockEntityRendererMapper<BlockTrdmPSDTop.
         }
 
         final Direction blockFacing = quadFacing.getOpposite();
-        // 朝站台的方向（站台在 facing 那一侧）与沿玻璃段的跑向
+        // 朝站台方向（facing 侧）与沿玻璃段的走向。
         final Vec3 toPlatform = Vec3.atLowerCornerOf(blockFacing.getNormal());
         final Vec3 runDir = Vec3.atLowerCornerOf(blockFacing.getClockWise().getNormal());
         final Vec3 centre = Vec3.atCenterOf(pos);
 
-        // 玻璃两面在世界中的位置：从方块中心沿「朝站台」方向量，6/16 是站台那面、4/16 是轨道那面
         final Vec3 platformPlane = toPlatform.scale(GLASS_SURFACE_PLATFORM + BAND_Z_NUDGE);
         final Vec3 trackPlane = toPlatform.scale(GLASS_SURFACE_TRACK - BAND_Z_NUDGE);
 
-        // 竖直位置：门楣方块上沿往下一格是上玻璃、再下一格是下玻璃，中缝在门楣顶面往下 2 格处；
-        // 再往上抬 BAND_Y_LIFT 一点
+        // 中缝在门楣顶面往下 2 格，再上抬 BAND_Y_LIFT。
         final double yCentre = pos.getY() + 1 - BAND_CENTRE_Y + BAND_Y_LIFT;
         final float yTop = (float) (yCentre + BAND_HEIGHT / 2D);
         final float yBottom = (float) (yCentre - BAND_HEIGHT / 2D);
-        // 沿跑向：吊板坐标 x∈[0,1] 覆盖本格，x = startX / endX 就是装饰带两头
+        // 吊板局部 x∈[0,1] 覆盖本格，startX / endX 即装饰带两端。
         final Vec3 runStart = runDir.scale(startX - 0.5);
         final Vec3 runEnd = runDir.scale(endX - 0.5);
 
         final int trackColor = RenderRouteBase.getShadingColor(quadFacing, ARGB_WHITE);
 
-        // 一张双面印刷的不干胶：两面同时画，各朝外，贴图是同一张原图（不镜像）
+        // 双面贴纸：两面各朝外同时绘制，共用同一张不镜像贴图。
         RenderTrains.scheduleRender(texture, false, RenderType::entityCutout, (matrices, vertexConsumer) -> {
             final Matrix4f pose = matrices.last().pose();
-            // 站台面：印在朝站台那面，法线朝站台
             emitBandQuad(pose, vertexConsumer, centre, runStart, runEnd, platformPlane, yTop, yBottom,
                     toPlatform, color, light);
-            // 轨道面：印在朝轨道那面，法线朝轨道
             emitBandQuad(pose, vertexConsumer, centre, runStart, runEnd, trackPlane, yTop, yBottom,
                     toPlatform.scale(-1), trackColor, light);
         });
     }
 
-    /**
-     * 自己写四个顶点画装饰带的一个面。绕序按右手定则现场判定，保证这一面朝着 {@code outward}。
-     */
+    /** 用四个顶点绘制装饰带一面；绕序按右手定则现场判定，保证正面朝 outward。 */
     private static void emitBandQuad(Matrix4f pose, VertexConsumer vertexConsumer, Vec3 centre, Vec3 runStart, Vec3 runEnd,
                                      Vec3 planeOffset, float yTop, float yBottom,
                                      Vec3 outward, int argb, int light) {
-        // 四角（世界坐标，相对方块原点已在 centre 里算好）
         final double startX = centre.x + runStart.x + planeOffset.x;
         final double endX = centre.x + runEnd.x + planeOffset.x;
         final double startZ = centre.z + runStart.z + planeOffset.z;
@@ -295,7 +257,6 @@ public class RenderTrdmPSDTop extends BlockEntityRendererMapper<BlockTrdmPSDTop.
                 {startX, yBottom, startZ, 0, 1}
         };
 
-        // 右手定则：(B−A)×(C−A) 要和朝外法线同向，否则把顺序倒过来
         final double[] ab = {corners[1][0] - corners[0][0], corners[1][1] - corners[0][1], corners[1][2] - corners[0][2]};
         final double[] ac = {corners[2][0] - corners[0][0], corners[2][1] - corners[0][1], corners[2][2] - corners[0][2]};
         final double nx = ab[1] * ac[2] - ab[2] * ac[1];
@@ -323,12 +284,12 @@ public class RenderTrdmPSDTop extends BlockEntityRendererMapper<BlockTrdmPSDTop.
         return true;
     }
 
-    // ===== 站名吊板 =====
+    // 站名吊板
 
     private void renderStationName(StoredMatrixTransformations storedMatrixTransformations, Level world, BlockPos pos, long platformId, BlockState state, int leftBlocks, int rightBlocks, Direction facing, int color, RunLight runLight) {
         final String stationName = getStationNameForRendering(platformId);
         if (stationName == null) {
-            // 站台没开站名显示模式（PSD display mode 不是 1/2）时退回方向箭头，和 MTR 一致
+            // 站台未分配到车站时退回方向箭头，与 MTR 一致。
             renderDirectionArrow(storedMatrixTransformations, platformId, state, leftBlocks, rightBlocks, facing, color, runLight);
             return;
         }
@@ -351,15 +312,12 @@ public class RenderTrdmPSDTop extends BlockEntityRendererMapper<BlockTrdmPSDTop.
                 1 - BOTTOM_PADDING);
     }
 
-    /**
-     * 津滨轻轨风格（bmt / 改造）的站名板：站名 + 左下线路牌 + 开往 / 下一站 / 上一站。
-     * 只有换乘站才画顶部的方形线路标志；线路色全部跟随本站台的主线路。
-     */
+    /** 津滨风格（bmt / 改造）站名板：站名、左下线路牌及开往 / 下一站 / 上一站；仅换乘站画顶部方形线路标志，颜色随本站台主线路。 */
     private void renderJinbinStationName(StoredMatrixTransformations storedMatrixTransformations, long platformId,
                                          BlockState state, String stationName, int leftBlocks, int rightBlocks,
                                          Direction facing, int color, RunLight runLight, int headerStyle) {
         final float width = leftBlocks + rightBlocks + 1 - SIDE_PADDING * 2;
-        // 津滨样式：贴图一直铺到门楣模型下沿，底部色带就画在模型最底层（不再和 MTR 色带叠在一起）
+        // 津滨样式贴图铺到门楣下沿，底部色带画在模型最底层。
         final float height = 1 - TOP_PADDING;
         final int arrowDirection = IBlock.getStatePropertySafe(state, BlockTrdmPSDTop.ARROW_DIRECTION);
         final boolean arrowLeft = (arrowDirection & 0b01) == 0;
@@ -392,7 +350,7 @@ public class RenderTrdmPSDTop extends BlockEntityRendererMapper<BlockTrdmPSDTop.
         }
     }
 
-    /** 本站台主线路的标志（左下线路牌、顶部方形标志都用它）。 */
+    /** 本站台主线路标志，供左下线路牌和顶部方形标志使用。 */
     private static TrdmHeaderTextures.Badge primaryBadge(long platformId,
                                                          ClientCache.PlatformRouteDetails routeDetails) {
         if (routeDetails == null) {
@@ -402,9 +360,7 @@ public class RenderTrdmPSDTop extends BlockEntityRendererMapper<BlockTrdmPSDTop.
         return new TrdmHeaderTextures.Badge(routeDetails.routeColor, parts[0], parts[1]);
     }
 
-    /**
-     * 换乘站 → 本站台所停靠线路的标志列表；非换乘站 → 空表（只画站名）。
-     */
+    /** 换乘站返回本站台停靠各线路的标志；非换乘站返回空表（仅画站名）。 */
     private static List<TrdmHeaderTextures.Badge> getBadges(long platformId) {
         final Station station = ClientData.DATA_CACHE.platformIdToStation.get(platformId);
         if (station == null) {
@@ -449,37 +405,31 @@ public class RenderTrdmPSDTop extends BlockEntityRendererMapper<BlockTrdmPSDTop.
                 english.append(part);
             }
         }
-        // 线路标志的英文保持原样大小写（MTR 里填的是「Line 2」就画「Line 2」），不强行转大写
+        // 英文保持 MTR 原始大小写（如「Line 2」），不强制转大写。
         return new String[]{parts[0].trim(), english.toString()};
     }
 
-    /**
-     * 门上恒定显示本站站名（不再看 MTR 的 PSD Display Mode：模式 0「方向箭头」也会显示站名，
-     * 因为本 mod 的门楣按需求就是站名吊板）。只有站台没分配到车站时才退回方向箭头。
-     */
+    /** 总是返回本站站名，不检查 MTR PSD Display Mode（模式 0 也显示）；仅站台未分配车站时返回 null，由调用方退回方向箭头。 */
     private static String getStationNameForRendering(long platformId) {
         final Station station = ClientData.DATA_CACHE.platformIdToStation.get(platformId);
         return station == null ? null : station.name;
     }
 
-    // ===== 玻璃上的线路图 / 站点信息（照抄 MTR RenderRouteBase 的选型）=====
+    // 玻璃线路图与站点信息
 
-    /** 一组滑动门 = 2 格宽。 */
     private static final int DOOR_GROUP_BLOCKS = 2;
 
-    /** 线路图比玻璃吊板宽时会盖到借来的滑动门吊板上，往前挪一丝避免共面打架。 */
+    /** 线路图盖到借来的滑动门吊板时，向前微移以避免共面闪烁。 */
     private static final float SPAN_Z_NUDGE = 0.002F;
 
     private void renderRouteMap(StoredMatrixTransformations storedMatrixTransformations, Level world, BlockPos pos, long platformId, BlockState state, Direction blockFacing, int leftBlocks, int rightBlocks, Direction facing, int color, RunLight runLight) {
         final int headerStyle = BlockTrdmPSDTop.headerStyle(state);
-        // 天津样式：玻璃门楣按分组奇偶交替「站点信息吊板 - 线路图」。
-        // 津滨样式：玻璃上只画线路图，不再交替站点信息。
+        // 天津样式按分组奇偶交替站点信息与线路图；津滨样式只画线路图。
         if (headerStyle == top.xiaotang27.trdm.control.PsdStyles.HEADER_TIANJIN
                 && BlockTrdmPSDTop.isStationInfoPanel(world, pos, blockFacing)) {
             renderStationInfo(storedMatrixTransformations, platformId, state, leftBlocks, rightBlocks, facing, color, runLight);
             return;
         }
-        // 这一段最左的那一格负责画整张线路图（每格都画会重复叠画）
         if (leftBlocks != 0) {
             return;
         }
@@ -492,7 +442,6 @@ public class RenderTrdmPSDTop extends BlockEntityRendererMapper<BlockTrdmPSDTop.
         final boolean arrowLeft = (arrowDirection & 0b01) == 0;
         final int stationCount = Math.max(1, routeDetails.stationDetails.size());
 
-        // 天津样式给 MTR 的那条色带留 1.5/16；津滨样式一直铺到模型下沿，色带画在模型最底层
         final float height = headerStyle == top.xiaotang27.trdm.control.PsdStyles.HEADER_TIANJIN
                 ? 1 - TOP_PADDING - BOTTOM_PADDING : 1 - TOP_PADDING;
         final float panelBottom = headerStyle == top.xiaotang27.trdm.control.PsdStyles.HEADER_TIANJIN
@@ -504,7 +453,7 @@ public class RenderTrdmPSDTop extends BlockEntityRendererMapper<BlockTrdmPSDTop.
         final float runLeftX = -leftBlocks;
         final float runRightX = 1 + rightBlocks;
 
-        // 站距压到最紧也放不进这块玻璃 → 借「右侧」一组滑动门的吊板（图例仍然钉在玻璃吊板右下角）
+        // 最紧排版仍放不进本段玻璃时，向右借一组滑动门吊板的宽度；图例仍钉在原玻璃吊板右下角。
         float areaLeftX = runLeftX;
         float areaRightX = runRightX;
         if (minimumWidth > runWidth) {
@@ -512,8 +461,7 @@ public class RenderTrdmPSDTop extends BlockEntityRendererMapper<BlockTrdmPSDTop.
             areaRightX += Math.min(DOOR_GROUP_BLOCKS, Math.max(0, doorRight));
         }
         final float areaWidth = areaRightX - areaLeftX;
-        // 无论吊板朝哪边、多宽，线路图都用同一个比例画：
-        // 面积不够就把四边形画出可用范围（盖到旁边去），绝不缩图、绝不裁剪 —— 信息永远完整且一模一样
+        // 宽高比不低于 minimumAspect；仍放不下时让四边形越界覆盖相邻位置，不缩图也不裁剪，保证信息完整一致。
         final float minimumAspect = headerStyle == top.xiaotang27.trdm.control.PsdStyles.HEADER_TIANJIN
                 ? TrdmRouteMap.minimumAspect(stationCount, arrowLeft)
                 : TrdmJinbinRouteMap.minimumAspect(stationCount, arrowLeft, headerStyle);
@@ -523,11 +471,10 @@ public class RenderTrdmPSDTop extends BlockEntityRendererMapper<BlockTrdmPSDTop.
         final float centreX = (areaLeftX + areaRightX) / 2F;
         final float quadLeftX = centreX - usedWidth / 2F;
 
-        // 图例钉在玻璃吊板（不是借来的门）的右下角
         final float runLeftFraction = clamp01((runLeftX - quadLeftX) / usedWidth);
         final float runRightFraction = clamp01((quadLeftX + usedWidth - runRightX) / usedWidth);
 
-        // 素材在渲染线程先读一次，后台烘焙线程只读缓存
+        // 素材先在渲染线程预读，后台烘焙线程只读缓存。
         TrdmSignAssets.primeAll();
         final ResourceLocation texture = headerStyle == top.xiaotang27.trdm.control.PsdStyles.HEADER_TIANJIN
                 ? TrdmHeaderTextures.getRouteMapPanel(platformId, requestedAspect, arrowLeft, runLeftFraction,
@@ -540,10 +487,7 @@ public class RenderTrdmPSDTop extends BlockEntityRendererMapper<BlockTrdmPSDTop.
         }
     }
 
-    /**
-     * 整张线路图一个四边形：比一格宽（会盖到旁边滑动门的吊板上）也照画。
-     * 稍微往前挪一点点（{@link #SPAN_Z_NUDGE}），免得和借来的那块吊板自己的贴图共面打架。
-     */
+    /** 整张线路图用一个四边形绘制，可越格盖到相邻滑动门吊板上；前移 SPAN_Z_NUDGE 避免与该吊板贴图共面。 */
     private static void scheduleSpanQuad(StoredMatrixTransformations storedMatrixTransformations, ResourceLocation texture,
                                          float x0, float x1, float bottom, Direction facing, int color,
                                          RunLight runLight) {
@@ -560,10 +504,7 @@ public class RenderTrdmPSDTop extends BlockEntityRendererMapper<BlockTrdmPSDTop.
         return Math.max(0F, Math.min(1F, value));
     }
 
-    /**
-     * 站点信息吊板：箭头 +「开往 终点站」+「下一站 下一站名」。
-     * <p>
-     */
+    /** 站点信息吊板：箭头、「开往 终点站」和「下一站 下一站名」。 */
     private void renderStationInfo(StoredMatrixTransformations storedMatrixTransformations, long platformId, BlockState state, int leftBlocks, int rightBlocks, Direction facing, int color, RunLight runLight) {
         final int arrowDirection = IBlock.getStatePropertySafe(state, BlockTrdmPSDTop.ARROW_DIRECTION);
         final boolean arrowLeft = (arrowDirection & 0b01) == 0;
@@ -584,8 +525,7 @@ public class RenderTrdmPSDTop extends BlockEntityRendererMapper<BlockTrdmPSDTop.
         final float height = 1 - TOP_PADDING - BOTTOM_PADDING;
         final int blocks = leftBlocks + rightBlocks + 1;
 
-        // 本平台就是这条线的终点站（线路末站）：整块吊板改成居中的「终点站 / Terminal Station」。
-        // 起点站（首站）不算，那边照常显示「开往 / 下一站」。
+        // 当前站为线路末站时整块改为居中的「终点站 / Terminal Station」；首站不算，仍显示开往/下一站。
         if (currentIndex == lastIndex) {
             final ResourceLocation terminal = TrdmHeaderTextures.getTerminal(platformId, width / height);
             if (terminal != null) {
@@ -605,10 +545,7 @@ public class RenderTrdmPSDTop extends BlockEntityRendererMapper<BlockTrdmPSDTop.
         }
     }
 
-    /**
-     * 线路数据指纹：站点增删、换乘线路变化、当前站、线路名/色一变指纹就变，
-     * 线路图贴图缓存因此自动重做（不用重启、不用重新放置）。
-     */
+    /** 线路数据指纹：覆盖当前站、线路名/色、各站名及换乘线路；任一项变化都会令线路图缓存自动重绘。 */
     private static String routeDataSignature(ClientCache.PlatformRouteDetails routeDetails) {
         final StringBuilder builder = new StringBuilder();
         builder.append(routeDetails.currentStationIndex).append('|')
@@ -649,9 +586,7 @@ public class RenderTrdmPSDTop extends BlockEntityRendererMapper<BlockTrdmPSDTop.
         return platform != null && platform.getPsdDisplayMode() == 2;
     }
 
-    /**
-     * MTR 的绘制方式：整段一张贴图，每格裁自己那一条 UV。
-     */
+    /** 按 MTR 的方式绘制：整段共用一张贴图，每格裁自己的 UV 区段。 */
     private static void scheduleRunQuad(StoredMatrixTransformations storedMatrixTransformations, ResourceLocation texture, int leftBlocks, int rightBlocks, Direction facing, int color, RunLight runLight, float bottom) {
         final float width = leftBlocks + rightBlocks + 1 - SIDE_PADDING * 2;
         final float x0 = leftBlocks == 0 ? SIDE_PADDING : 0;
@@ -667,13 +602,7 @@ public class RenderTrdmPSDTop extends BlockEntityRendererMapper<BlockTrdmPSDTop.
         });
     }
 
-    /**
-     * 按「光照节点」切分一条门楣贴图，逐段写四个顶点的 {@code uv2}。
-     * <p>
-     * {@link RunLight#at(float)} 在每格方块中心（local x = 0.5 + k）之间是线性的，
-     * 所以在每个 0.5 格处切开后，每段内部的光照都是直线。相邻两段、相邻两格门楣
-     * 在接缝处取到的是同一个采样值，整排不会再有亮度跳变。
-     */
+    /** 按光照节点切分门楣贴图并逐段写 uv2：RunLight.at 在各格中心（local x=0.5+k）间线性，每 0.5 格切开即段内线性；相邻段、格在接缝取同一值，避免亮度跳变。 */
     private static void emitRunTexture(Matrix4f pose, Matrix3f normalMatrix, VertexConsumer consumer,
                                        float x0, float x1, float y1, float y2, float z,
                                        float u0, float v0, float u1, float v1,
@@ -696,7 +625,7 @@ public class RenderTrdmPSDTop extends BlockEntityRendererMapper<BlockTrdmPSDTop.
         }
     }
 
-    /** 画一段贴图四边形；顶点顺序与 {@code IDrawing.drawTexture} 一致（左下 / 右下 / 右上 / 左上）。 */
+    /** 绘制一段贴图四边形；顶点顺序与 IDrawing.drawTexture 一致（左下、右下、右上、左上）。 */
     private static void drawRunQuad(Matrix4f pose, Matrix3f normalMatrix, VertexConsumer consumer,
                                     float x0, float x1, float y1, float y2, float z,
                                     float u0, float v0, float u1, float v1,
@@ -723,13 +652,7 @@ public class RenderTrdmPSDTop extends BlockEntityRendererMapper<BlockTrdmPSDTop.
                 .endVertex();
     }
 
-    /**
-     * 一排门楣的连续光照采样。
-     * <p>
-     * 第 {@code k} 格方块中心在 local x = 0.5 + k（本格中心 = 0.5），两格中心之间
-     * 按方块光 / 天光分别线性插值。每个门楣方块的 BER 只负责画自己 1 格宽的
-     * UV 区段，但相邻两格在边界上取到同一个值，所以贴图不会再出现「一格亮一格暗」。
-     */
+    /** 门楣连续光照：第 k 格中心在 local x=0.5+k，格间分别线性插值方块光与天光；边界取同一采样值，避免逐格 uv2 明暗不一。 */
     private record RunLight(Level world, BlockPos origin, Direction runDir) {
 
         int at(float localX) {
@@ -743,19 +666,16 @@ public class RenderTrdmPSDTop extends BlockEntityRendererMapper<BlockTrdmPSDTop.
         }
     }
 
-    // ===== 分段 =====
+    // 分段
 
     private enum GroupKind {
-        /** 普通玻璃（不含端头玻璃）：线路图 / 站名 / 装饰带都用它，装饰带因此不会画到端头玻璃上。 */
+        /** 普通玻璃（不含端头玻璃），供线路图、站名和装饰带分组；端头玻璃不画装饰带。 */
         GLASS,
         DOOR,
         ANY
     }
 
-    /**
-     * 一扇屏蔽门只有两格宽（左右半），所以要找到「同一扇门」的另一半：
-     * 相邻那一格也是门楣、下方也是门、且门的 SIDE 与自己相反。
-     */
+    /** 一扇门仅两格宽；同门另一半须为相邻门楣、下方也是门且 SIDE 与本格相反。 */
     private static int getDoorRunBlocks(Level world, BlockPos pos, Direction facing, boolean searchLeft) {
         final EnumSide ownSide = getDoorSide(world, pos);
         if (ownSide == null) {
@@ -777,9 +697,7 @@ public class RenderTrdmPSDTop extends BlockEntityRendererMapper<BlockTrdmPSDTop.
         return null;
     }
 
-    /**
-     * 从当前格往一侧数，共几格属于同一组（同一组的贴图是连着的）。
-     */
+    /** 从当前格向一侧数同组连续格数（同组贴图相连），不含本格。 */
     private static int getRunBlocks(Level world, BlockPos pos, Direction facing, boolean searchLeft, GroupKind groupKind) {
         int count = 0;
         BlockPos current = pos;
@@ -805,9 +723,7 @@ public class RenderTrdmPSDTop extends BlockEntityRendererMapper<BlockTrdmPSDTop.
         return below instanceof BlockPSDAPGGlassBase && !(below instanceof BlockPSDAPGGlassEndBase);
     }
 
-    /**
-     * 紧挨着的一组吊板有几格（0＝这一侧没有）。线路图放不下时用它来「借一组滑动门的吊板」。
-     */
+    /** 相邻一组吊板的格数（0=该侧没有）；线路图放不下时用于借用一组滑动门吊板。 */
     private static int getAdjacentGroupWidth(Level world, BlockPos pos, Direction facing, boolean searchLeft, GroupKind groupKind) {
         final BlockPos neighbour = pos.relative(searchLeft ? facing.getCounterClockWise() : facing.getClockWise());
         if (!isInGroup(world, neighbour, groupKind)) {
@@ -816,18 +732,14 @@ public class RenderTrdmPSDTop extends BlockEntityRendererMapper<BlockTrdmPSDTop.
         return getRunBlocks(world, neighbour, facing, searchLeft, groupKind) + 1;
     }
 
-    // ===== 玻璃的合并分组（装饰带分段用）=====
+    // 玻璃合并分组（装饰带分段）
 
-    /**
-     * 装饰带的分段入口。
-     * <p>
-     */
     private static int getBandRightBlocks(Level world, BlockPos pos, Direction facing) {
         final EnumSide ownSide = getMergedGlassSide(world, pos, facing);
         if (ownSide == null) {
             return -1;
         }
-        // 一条都没合并过的玻璃段：整段视同一整块合并玻璃
+        // 整段均未合并时，视作一整块合并玻璃。
         if (ownSide == EnumSide.SINGLE && !hasMergedGlassRun(world, pos, facing)) {
             if (countGlassRun(world, pos, facing, true) != 0) {
                 return -1;
@@ -837,9 +749,7 @@ public class RenderTrdmPSDTop extends BlockEntityRendererMapper<BlockTrdmPSDTop.
         return getMergedGlassRightBlocks(world, pos, facing);
     }
 
-    /**
-     * 这一整段连续玻璃（往两侧一直数到滑动门 / 端头玻璃 / 断口为止）里有没有任何一块被合并过。
-     */
+    /** 整段连续玻璃（数到滑动门、端头玻璃或断口）中是否有任一块已合并。 */
     private static boolean hasMergedGlassRun(Level world, BlockPos pos, Direction facing) {
         for (final boolean searchLeft : new boolean[]{true, false}) {
             BlockPos current = pos;
@@ -858,9 +768,7 @@ public class RenderTrdmPSDTop extends BlockEntityRendererMapper<BlockTrdmPSDTop.
         return false;
     }
 
-    /**
-     * 从本格往一侧数，同一朝向的连续普通玻璃还有几格（不看合并状态）。
-     */
+    /** 从本格向一侧数同朝向的连续普通玻璃格数（不看合并状态，不含本格）。 */
     private static int countGlassRun(Level world, BlockPos pos, Direction facing, boolean searchLeft) {
         int count = 0;
         BlockPos current = pos;
@@ -874,13 +782,10 @@ public class RenderTrdmPSDTop extends BlockEntityRendererMapper<BlockTrdmPSDTop.
         }
     }
 
-    /**
-     * 装饰带的「一段」= 用刷子连起来的一块玻璃，也就是 MTR {@code connectGlass} 写在玻璃方块上的
-     * {@code SIDE_EXTENDED} 所描述的那一组。语义（照 MTR 的 connectGlass）：
-     */
+    /** 装饰带的一段为刷子连成的一组玻璃，即 MTR connectGlass 写入玻璃方块的 SIDE_EXTENDED 所描述的分组。 */
     private static int getMergedGlassRightBlocks(Level world, BlockPos pos, Direction facing) {
         EnumSide side = getMergedGlassSide(world, pos, facing);
-        // 左边连着别人（RIGHT / MIDDLE）就不是起点，交给那一组最左那格画
+        // RIGHT / MIDDLE 表示左侧已有同组玻璃，交给该组最左格绘制。
         if (side != EnumSide.LEFT && side != EnumSide.SINGLE) {
             return -1;
         }
@@ -890,7 +795,7 @@ public class RenderTrdmPSDTop extends BlockEntityRendererMapper<BlockTrdmPSDTop.
         while (side == EnumSide.LEFT || side == EnumSide.MIDDLE) {
             final BlockPos next = current.relative(facing.getClockWise());
             final EnumSide nextSide = getMergedGlassSide(world, next, facing);
-            // 右边那格也得声明「我左边连着」，否则中间有立柱，不能连成同一段
+            // 右邻也须声明左侧相连（RIGHT / MIDDLE），否则中间有立柱，不属同一段。
             if (nextSide != EnumSide.RIGHT && nextSide != EnumSide.MIDDLE) {
                 break;
             }
@@ -901,10 +806,7 @@ public class RenderTrdmPSDTop extends BlockEntityRendererMapper<BlockTrdmPSDTop.
         return count;
     }
 
-    /**
-     * 这一格下方玻璃的横向拼接状态。只有「有门楣 + 同一朝向 + 普通玻璃（不含端头玻璃）」才算数，
-     * 其它情况返回 null —— 端头玻璃因此永远不会被算进装饰带的分段里。
-     */
+    /** 下方玻璃的 SIDE_EXTENDED；仅当门楣与下方普通玻璃（非端头玻璃）同朝向且均为 facing 时有效，否则返回 null。 */
     private static EnumSide getMergedGlassSide(Level world, BlockPos pos, Direction facing) {
         final BlockState top = world.getBlockState(pos);
         if (!(top.getBlock() instanceof BlockTrdmPSDTop)
@@ -920,7 +822,7 @@ public class RenderTrdmPSDTop extends BlockEntityRendererMapper<BlockTrdmPSDTop.
         return IBlock.getStatePropertySafe(below, SIDE_EXTENDED);
     }
 
-    // ===== 站台色带 =====
+    // 站台色带
 
     private static float getAdditionalOffset(BlockState state) {
         return IBlock.getStatePropertySafe(state, BlockTrdmPSDTop.PERSISTENT) == BlockTrdmPSDTop.EnumPersistent.NONE ? 0 : BlockTrdmPSDTop.PERSISTENT_OFFSET_SMALL;
@@ -932,16 +834,14 @@ public class RenderTrdmPSDTop extends BlockEntityRendererMapper<BlockTrdmPSDTop.
         final boolean airRight = isNotPersistent && IBlock.getStatePropertySafe(state, BlockTrdmPSDTop.AIR_RIGHT);
         RenderTrains.scheduleRender(ClientData.DATA_CACHE.getColorStrip(platformId).resourceLocation, false, RenderTrains.QueuedRenderLayer.EXTERIOR, (matrices, vertexConsumer) -> {
             storedMatrixTransformations.transform(matrices);
-            // 色带和吊板贴图一样按格连续取光照，避免一格格深浅不一
             emitRunTexture(matrices.last().pose(), matrices.last().normal(), vertexConsumer,
                     0, 1, COLOR_STRIP_START, COLOR_STRIP_BOTTOM, 0,
                     0, 0, 1, 1, facing, color, runLight);
-            // 转角门楣两个外表面也铺色带
             matrices.popPose();
         });
     }
 
-    // ===== 端头弯角（AIR_LEFT/AIR_RIGHT 恒 false，正常不会执行；保留 MTR 原几何）=====
+    // MTR 端头弯角几何：AIR_LEFT / AIR_RIGHT 恒为 false，通常不会执行。
 
     private static void renderEndCaps(StoredMatrixTransformations storedMatrixTransformations, BlockState state, Direction facing, int light) {
         final boolean airLeft = IBlock.getStatePropertySafe(state, BlockTrdmPSDTop.AIR_LEFT);
@@ -953,43 +853,25 @@ public class RenderTrdmPSDTop extends BlockEntityRendererMapper<BlockTrdmPSDTop.
         RenderTrains.scheduleRender(new ResourceLocation("mtr:textures/block/psd_top.png"), false, RenderTrains.QueuedRenderLayer.EXTERIOR, (matrices, vertexConsumer) -> {
             storedMatrixTransformations.transform(matrices);
             if (airLeft) {
-                // back
                 IDrawing.drawTexture(matrices, vertexConsumer, -0.125F, 0, 0.5F, 0.5F, 0, -0.125F, 0.5F, 1, -0.125F, -0.125F, 1, 0.5F, 0, 0, 1, 1, facing, -1, light);
-                // front
                 IDrawing.drawTexture(matrices, vertexConsumer, 0.5F - END_FRONT_OFFSET, 0.0625F, -0.5F - END_FRONT_OFFSET, -0.25F - END_FRONT_OFFSET, 0.0625F, 0.25F - END_FRONT_OFFSET, -0.25F - END_FRONT_OFFSET, 1, 0.25F - END_FRONT_OFFSET, 0.5F - END_FRONT_OFFSET, 1, -0.5F - END_FRONT_OFFSET, 0, 0, 1, 0.9375F, facing.getOpposite(), -1, light);
-                // top curve
                 IDrawing.drawTexture(matrices, vertexConsumer, 0.5F - BOTTOM_END_DIAGONAL_OFFSET, BOTTOM_DIAGONAL_OFFSET, -0.5F - BOTTOM_END_DIAGONAL_OFFSET, -0.25F - BOTTOM_END_DIAGONAL_OFFSET, BOTTOM_DIAGONAL_OFFSET, 0.25F - BOTTOM_END_DIAGONAL_OFFSET, -0.25F - END_FRONT_OFFSET, 0.0625F, 0.25F - END_FRONT_OFFSET, 0.5F - END_FRONT_OFFSET, 0.0625F, -0.5F - END_FRONT_OFFSET, 0, 0.9375F, 1, 0.96875F, facing.getOpposite(), -1, light);
-                // bottom curve
                 IDrawing.drawTexture(matrices, vertexConsumer, 0.5F, 0, -0.5F, -0.25F, 0, 0.25F, -0.25F - BOTTOM_END_DIAGONAL_OFFSET, BOTTOM_DIAGONAL_OFFSET, 0.25F - BOTTOM_END_DIAGONAL_OFFSET, 0.5F - BOTTOM_END_DIAGONAL_OFFSET, BOTTOM_DIAGONAL_OFFSET, -0.5F - BOTTOM_END_DIAGONAL_OFFSET, 0, 0.96875F, 1, 1, facing.getOpposite(), -1, light);
-                // bottom
                 IDrawing.drawTexture(matrices, vertexConsumer, 0.5F, SMALL_OFFSET, -0.125F, -0.125F, SMALL_OFFSET, 0.5F, -0.125F, SMALL_OFFSET, 0.125F, 0.5F, SMALL_OFFSET, -0.5F, 0.125F, 0.125F, 0.1875F, 0.1875F, facing, -1, light);
-                // top
                 IDrawing.drawTexture(matrices, vertexConsumer, 0.5F, 1 - SMALL_OFFSET, -0.5F, -0.125F, 1 - SMALL_OFFSET, 0.125F, -0.125F, 1 - SMALL_OFFSET, 0.5F, 0.5F, 1 - SMALL_OFFSET, -0.125F, 0.125F, 0.125F, 0.1875F, 0.1875F, Direction.UP, -1, light);
-                // top front
                 IDrawing.drawTexture(matrices, vertexConsumer, 0.5F - END_FRONT_OFFSET, 1 - SMALL_OFFSET, -0.5F - END_FRONT_OFFSET, -0.125F - ROOT_TWO_SCALED, 1 - SMALL_OFFSET, 0.125F, -0.125F, 1 - SMALL_OFFSET, 0.125F, 0.5F, 1 - SMALL_OFFSET, -0.5F, 0.125F, 0.125F, 0.1875F, 0.1875F, Direction.UP, -1, light);
-                // left side diagonal
                 IDrawing.drawTexture(matrices, vertexConsumer, 0.5F, 0.0625F, -0.5F, 0.5F - END_FRONT_OFFSET, 0.0625F, -0.5F - END_FRONT_OFFSET, 0.5F - END_FRONT_OFFSET, 1, -0.5F - END_FRONT_OFFSET, 0.5F, 1, -0.5F, 0.9375F, 0, 1, 0.9375F, facing, -1, light);
-                // left side diagonal square
                 IDrawing.drawTexture(matrices, vertexConsumer, 0.5F, 0, -0.5F, 0.5F - BOTTOM_END_DIAGONAL_OFFSET, BOTTOM_DIAGONAL_OFFSET, -0.5F - BOTTOM_END_DIAGONAL_OFFSET, 0.5F - END_FRONT_OFFSET, 0.0625F, -0.5F - END_FRONT_OFFSET, 0.5F, 0.0625F, -0.5F, 0.9375F, 0.9375F, 1, 1, facing, -1, light);
             }
             if (airRight) {
-                // back
                 IDrawing.drawTexture(matrices, vertexConsumer, -0.5F, 0, -0.125F, 0.125F, 0, 0.5F, 0.125F, 1, 0.5F, -0.5F, 1, -0.125F, 0, 0, 1, 1, facing, -1, light);
-                // front
                 IDrawing.drawTexture(matrices, vertexConsumer, 0.25F + END_FRONT_OFFSET, 0.0625F, 0.25F - END_FRONT_OFFSET, -0.5F + END_FRONT_OFFSET, 0.0625F, -0.5F - END_FRONT_OFFSET, -0.5F + END_FRONT_OFFSET, 1, -0.5F - END_FRONT_OFFSET, 0.25F + END_FRONT_OFFSET, 1, 0.25F - END_FRONT_OFFSET, 0, 0, 1, 0.9375F, facing.getOpposite(), -1, light);
-                // top curve
                 IDrawing.drawTexture(matrices, vertexConsumer, 0.25F + BOTTOM_END_DIAGONAL_OFFSET, BOTTOM_DIAGONAL_OFFSET, 0.25F - BOTTOM_END_DIAGONAL_OFFSET, -0.5F + BOTTOM_END_DIAGONAL_OFFSET, BOTTOM_DIAGONAL_OFFSET, -0.5F - BOTTOM_END_DIAGONAL_OFFSET, -0.5F + END_FRONT_OFFSET, 0.0625F, -0.5F - END_FRONT_OFFSET, 0.25F + END_FRONT_OFFSET, 0.0625F, 0.25F - END_FRONT_OFFSET, 0, 0.9375F, 1, 0.96875F, facing.getOpposite(), -1, light);
-                // bottom curve
                 IDrawing.drawTexture(matrices, vertexConsumer, 0.25F, 0, 0.25F, -0.5F, 0, -0.5F, -0.5F + BOTTOM_END_DIAGONAL_OFFSET, BOTTOM_DIAGONAL_OFFSET, -0.5F - BOTTOM_END_DIAGONAL_OFFSET, 0.25F + BOTTOM_END_DIAGONAL_OFFSET, BOTTOM_DIAGONAL_OFFSET, 0.25F - BOTTOM_END_DIAGONAL_OFFSET, 0, 0.96875F, 1, 1, facing.getOpposite(), -1, light);
-                // bottom
                 IDrawing.drawTexture(matrices, vertexConsumer, 0.125F, SMALL_OFFSET, 0.5F, -0.5F, SMALL_OFFSET, -0.125F, -0.5F, SMALL_OFFSET, -0.5F, 0.125F, SMALL_OFFSET, 0.125F, 0.125F, 0.125F, 0.1875F, 0.1875F, facing, -1, light);
-                // top
                 IDrawing.drawTexture(matrices, vertexConsumer, 0.125F, 1 - SMALL_OFFSET, 0.125F, -0.5F, 1 - SMALL_OFFSET, -0.5F, -0.5F, 1 - SMALL_OFFSET, -0.125F, 0.125F, 1 - SMALL_OFFSET, 0.5F, 0.125F, 0.125F, 0.1875F, 0.1875F, Direction.UP, -1, light);
-                // top front
                 IDrawing.drawTexture(matrices, vertexConsumer, 0.125F + ROOT_TWO_SCALED, 1 - SMALL_OFFSET, 0.125F, -0.5F + END_FRONT_OFFSET, 1 - SMALL_OFFSET, -0.5F - END_FRONT_OFFSET, -0.5F, 1 - SMALL_OFFSET, -0.5F, 0.125F, 1 - SMALL_OFFSET, 0.125F, 0.125F, 0.125F, 0.1875F, 0.1875F, Direction.UP, -1, light);
-                // left side diagonal
                 IDrawing.drawTexture(matrices, vertexConsumer, -0.5F + END_FRONT_OFFSET, 0.0625F, -0.5F - END_FRONT_OFFSET, -0.5F, 0.0625F, -0.5F, -0.5F, 1, -0.5F, -0.5F + END_FRONT_OFFSET, 1, -0.5F - END_FRONT_OFFSET, 0, 0, 0.0625F, 0.9375F, facing, -1, light);
-                // left side diagonal square
                 IDrawing.drawTexture(matrices, vertexConsumer, -0.5F + BOTTOM_END_DIAGONAL_OFFSET, BOTTOM_DIAGONAL_OFFSET, -0.5F - BOTTOM_END_DIAGONAL_OFFSET, -0.5F, 0, -0.5F, -0.5F, 0.0625F, -0.5F, -0.5F + END_FRONT_OFFSET, 0.0625F, -0.5F - END_FRONT_OFFSET, 0, 0.9375F, 0.0625F, 1, facing, -1, light);
             }
             matrices.popPose();

@@ -9,10 +9,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/**
- * PIS 分层渲染里不依赖 Minecraft 的纯计算部分：
- * 版面内容指纹（决定什么时候重烘）和跑马灯 UV 分段（决定滚动是不是连续的）。
- */
+/** PIS 分层渲染的纯计算：版面内容指纹（决定何时重烘）与跑马灯 UV 分段（保证滚动连续）。 */
 class PisLayoutTest {
 
     private static TrdmPisPanel.View view(final String clock, final String ticker, final float offset,
@@ -28,7 +25,7 @@ class PisLayoutTest {
         final String a = TrdmPisPanel.contentKey(view("20:31", "ticker", 0F, first, second));
         final String b = TrdmPisPanel.contentKey(view("20:31", "ticker", 500F, first, second));
 
-        // 秒数从 3:59 走到 3:00 显示的都是「3 分钟」，不该重烘版面
+        // 3:59 与 3:00 都显示「3 分钟」，不应重烘版面。
         assertEquals(a, b);
     }
 
@@ -100,7 +97,7 @@ class PisLayoutTest {
 
     @Test
     void tickerWindowIsAlwaysFullForAContinuousLoop() {
-        // offset=0：窗口右端是文字开头，左边是上一轮的末尾（旧实现这里是空白并直接断掉）
+        // offset=0：左侧取上一轮末尾，右端是文字开头。
         final List<TrdmPisPanel.TickerSegment> start = TrdmPisPanel.tickerSegments(0F, 600F);
         assertEquals(1, start.size());
         assertEquals((600F - 89F) / 600F, start.get(0).tu0(), 0.0001F);
@@ -108,7 +105,7 @@ class PisLayoutTest {
         assertEquals(37F / TrdmPisPanel.CANVAS_WIDTH, start.get(0).u0(), 0.0001F);
         assertEquals(126F / TrdmPisPanel.CANVAS_WIDTH, start.get(0).u1(), 0.0001F);
 
-        // offset=44.5：窗口左端落在上一轮 555.5 处，先画 44.5 个单位到轮末，再回绕画 44.5 个单位
+        // offset=44.5：上一轮 555.5 起画 44.5 到轮末，再回绕 44.5。
         final List<TrdmPisPanel.TickerSegment> mid = TrdmPisPanel.tickerSegments(44.5F, 600F);
         assertEquals(2, mid.size());
         assertEquals(555.5F / 600F, mid.get(0).tu0(), 0.0001F);
@@ -116,7 +113,7 @@ class PisLayoutTest {
         assertEquals(0F, mid.get(1).tu0(), 0.0001F);
         assertEquals(44.5F / 600F, mid.get(1).tu1(), 0.0001F);
 
-        // offset=100：窗口左端对应贴图 100-89=11
+        // offset=100：窗口左端对应贴图 100-89=11。
         final List<TrdmPisPanel.TickerSegment> full = TrdmPisPanel.tickerSegments(100F, 600F);
         assertEquals(1, full.size());
         assertEquals(11F / 600F, full.get(0).tu0(), 0.0001F);
@@ -125,7 +122,7 @@ class PisLayoutTest {
 
     @Test
     void shortTickerRepeatsToFillTheWindow() {
-        // 窗口 89 个单位、一轮 30 个单位：30 + 30 + 29
+        // 窗口 89 单位、一轮 30 单位：30+30+29。
         final List<TrdmPisPanel.TickerSegment> segments = TrdmPisPanel.tickerSegments(89F, 30F);
         assertEquals(3, segments.size());
         assertEquals(1F, segments.get(0).tu1(), 0.0001F);

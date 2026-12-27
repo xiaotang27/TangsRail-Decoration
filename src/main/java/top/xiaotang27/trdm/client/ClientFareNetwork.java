@@ -14,10 +14,8 @@ import java.util.Comparator;
 import java.util.List;
 
 /**
- * 把客户端 MTR 数据转成计费快照。
- * <p>
- * 只在客户端线程调用。站台通过 {@code ClientData.DATA_CACHE.platformIdToStation} 映射到车站，
- * 相邻同站去重；环线在 {@link FareRoute#circular()} 里标记，由 {@code FareGraph} 补首尾边。
+ * 把客户端 MTR 数据转成计费快照，只在客户端线程调用。
+ * 站台经 {@code ClientData.DATA_CACHE.platformIdToStation} 映射到车站并去掉相邻同站，环线由 {@code FareGraph} 补首尾边。
  */
 final class ClientFareNetwork implements FareNetwork {
 

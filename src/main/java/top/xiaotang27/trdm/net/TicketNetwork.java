@@ -15,43 +15,43 @@ import top.xiaotang27.trdm.fare.FareJson;
 import top.xiaotang27.trdm.server.ServerFareConfig;
 import top.xiaotang27.trdm.ticket.TicketPurchase;
 
-/** 票务交易网络包：C2S 请求 + S2C 结果 + 服务端配置同步。 */
+/** 票务网络包：C2S 请求、S2C 结果与配置同步。 */
 public final class TicketNetwork {
 
-    /** C2S：BlockPos + 目的站 id + 票面额 + 数量 + 是否按价格购买。 */
+    /** C2S：BlockPos + 目的站 id + 票面额 + 数量 + byPrice + cardPayment。 */
     public static final ResourceLocation BUY_SINGLE = Trdm.id("ticket_buy_single");
 
-    /** C2S：BlockPos + 充值金额（绿宝石）。 */
+    /** C2S：BlockPos + 购卡充值额（绿宝石）。 */
     public static final ResourceLocation BUY_CARD = Trdm.id("ticket_buy_card");
 
-    /** C2S：BlockPos + 充值金额（绿宝石），要求主手持交通卡。 */
+    /** C2S：BlockPos + 充值额（绿宝石），须主手持交通卡。 */
     public static final ResourceLocation TOPUP = Trdm.id("ticket_topup");
 
-    /** C2S：BlockPos + 通票定义 ID + 数量。 */
+    /** C2S：BlockPos + 通票定义 ID + 数量 + cardPayment。 */
     public static final ResourceLocation BUY_PASS = Trdm.id("ticket_buy_pass");
 
-    /** C2S：BlockPos（客服终端），按主手车票/交通卡补车费。 */
+    /** C2S：BlockPos（客服终端），为主手票卡补车费。 */
     public static final ResourceLocation PAY_FARE = Trdm.id("ticket_pay_fare");
 
-    /** C2S：BlockPos + 入闸站 id，补写主手票卡的入站记录。 */
+    /** C2S：BlockPos + 入闸站 id，补写主手票卡入闸记录。 */
     public static final ResourceLocation RECORD_ENTRY = Trdm.id("ticket_record_entry");
 
-    /** C2S：BlockPos + 出闸站 id，补写主手票卡的出站记录。 */
+    /** C2S：BlockPos + 出闸站 id，补写主手票卡出闸记录。 */
     public static final ResourceLocation RECORD_EXIT = Trdm.id("ticket_record_exit");
 
-    /** C2S：BlockPos（客服终端），无票补票并领取出站票。 */
+    /** C2S：BlockPos（客服终端），无票补票领取出站票。 */
     public static final ResourceLocation EXIT_TICKET = Trdm.id("ticket_exit_ticket");
 
-    /** C2S：BlockPos + 政策 ID 列表，客服终端给主手交通卡设置政策。 */
+    /** C2S：BlockPos + 政策 ID 列表，设置主手交通卡政策。 */
     public static final ResourceLocation SET_CARD_POLICIES = Trdm.id("ticket_card_policies");
 
-    /** C2S：BlockPos + 客服终端模型序号，刷子选择模型后写回方块。 */
+    /** C2S：BlockPos + 客服终端模型序号，由刷子选择后写回。 */
     public static final ResourceLocation SET_TERMINAL_MODEL = Trdm.id("ticket_terminal_model");
 
-    /** S2C：成功标志 + 翻译键 + 数值。 */
+    /** S2C：成功标志 + 翻译键 + long 数值。 */
     public static final ResourceLocation RESULT = Trdm.id("ticket_result");
 
-    /** S2C：配置 JSON + 该玩家能否编辑。 */
+    /** S2C：配置 JSON + 该玩家是否可编辑。 */
     public static final ResourceLocation CONFIG_SYNC = Trdm.id("ticket_config_sync");
 
     /** C2S：设置页保存的完整配置 JSON。 */
@@ -151,15 +151,13 @@ public final class TicketNetwork {
         });
         ServerPlayConnectionEvents.JOIN.register((handler, sender, server) -> {
             sendConfig(handler.player);
-            // 服务端启用了 TRDM 票务：进服时在聊天栏提醒一次，避免玩家/管理员
-            // 以为服务器同时装了别的票务模组时两套设置还能并存。
+            // 启用票务时进服提醒一次，避免误以为能与其他票务模组并用。
             if (ServerFareConfig.config().enabled) {
                 handler.player.sendSystemMessage(Component.translatable("chat.trdm.ticket.server_enabled"));
             }
         });
     }
 
-    /** 把服务端权威配置发给某个玩家。 */
     public static void sendConfig(ServerPlayer player) {
         final FriendlyByteBuf buf = PacketByteBufs.create();
         buf.writeUtf(FareJson.write(ServerFareConfig.config()), 1_000_000);
@@ -191,8 +189,7 @@ public final class TicketNetwork {
             final FareConfig parsed = FareJson.parse(json);
             ServerFareConfig.replace(parsed);
             broadcastConfig(server);
-        } catch (Exception exception) {
-            Trdm.LOGGER.error("应用客户端票务配置失败: {}", player.getGameProfile().getName(), exception);
+        } catch (Exception ignored) {
             sendConfig(player);
         }
     }

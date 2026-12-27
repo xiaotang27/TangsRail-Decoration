@@ -40,15 +40,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 
-/**
- * 积木规则的可视化编辑器：
- * <ul>
- *   <li>左侧分类积木栏，中间是自由摆放、可缩放/平移的画布；</li>
- *   <li>语句块按执行顺序串成链，if 是带“那么/否则”两个分支的 C 形块；</li>
- *   <li>值块拖到语句的值槽、if 的条件槽或条件积木的槽位里；</li>
- *   <li>参数用跟随积木的浮窗编辑，撤销/重做覆盖结构修改。</li>
- * </ul>
- */
+/** 积木式票价规则编辑器：左侧积木栏 + 可缩放 / 平移画布；语句成链，if 为带「那么 / 否则」分支的 C 形块，值块拖入槽位；参数用浮窗编辑，撤销 / 重做覆盖结构修改。 */
 public final class FareScriptScreen extends Screen {
 
     private static final String[] STATEMENT_TYPES = {
@@ -526,7 +518,7 @@ public final class FareScriptScreen extends Screen {
         }
     }
 
-    // ===== 画布布局 =====
+    // 画布布局
 
     private String topLevelFirst() {
         return ScriptTree.first(script, ScriptTree.Slot.top());
@@ -556,7 +548,6 @@ public final class FareScriptScreen extends Screen {
         layoutChain(hat.next, baseLeft, baseTop, 0, new BranchKey("", Branch.TOP), new HashSet<>());
     }
 
-    /** 递归布局一条语句链，返回这条链内容的最下沿。 */
     private int layoutChain(String firstId, int baseLeft, int baseTop, int depth,
                             BranchKey branch, Set<String> laidOut) {
         int cursor = baseTop;
@@ -579,7 +570,7 @@ public final class FareScriptScreen extends Screen {
                     ? null : viewById.get(branch.ownerId());
             view.disabled = node.disabled || (ownerView != null && ownerView.disabled);
 
-            // 先加入列表：父块在子块之前，反向命中的是子块。
+            // 先登记父块再布局子块：反向查找先命中子块
             views.add(view);
             viewById.put(node.id, view);
 
@@ -738,7 +729,7 @@ public final class FareScriptScreen extends Screen {
         return mx >= trashX() && mx <= trashX() + 88 && my >= trashY() && my <= trashY() + 32;
     }
 
-    // ===== 渲染 =====
+    // 渲染
 
     @Override
     public void render(GuiGraphics guiGraphics, int mouseX, int mouseY, float partialTick) {
@@ -1513,7 +1504,6 @@ public final class FareScriptScreen extends Screen {
                                   String label, boolean hover, boolean statement) {
         final int fillColor = hover ? brighten(color) : color;
         if (statement) {
-            // 可上下拼接的语句：带顶部凸起和底部凹槽的小积木。
             fill(guiGraphics, x + 6, y - 4, 14, 4, 0xFF2A2A2A);
             fill(guiGraphics, x + 7, y - 3, 12, 3, fillColor);
             fill(guiGraphics, x - 1, y - 1, w + 2, h + 2, 0xFF2A2A2A);
@@ -1522,18 +1512,15 @@ public final class FareScriptScreen extends Screen {
             fill(guiGraphics, x + 6, y + h - 4, 14, 4, PANEL_BG);
             fill(guiGraphics, x + 6, y + h - 4, 14, 1, 0xFF2A2A2A);
             drawString(guiGraphics, label, x + 7, y + 6, 0xFFFFFF);
-            // 右侧双横线提示“可以接在下面”。
             fill(guiGraphics, x + w - 14, y + 8, 7, 1, 0xC8FFFFFF);
             fill(guiGraphics, x + w - 14, y + 11, 7, 1, 0xC8FFFFFF);
         } else {
-            // 只能填进槽位的值：圆角胶囊形，没有上下接口。
             fill(guiGraphics, x + 2, y - 1, w - 4, h + 2, 0xFF2A2A2A);
             fill(guiGraphics, x - 1, y + 3, w + 2, h - 6, 0xFF2A2A2A);
             fill(guiGraphics, x + 2, y, w - 4, h, fillColor);
             fill(guiGraphics, x, y + 3, w, h - 6, fillColor);
             fill(guiGraphics, x + 3, y + 1, w - 6, 2, 0x45FFFFFF);
             drawString(guiGraphics, label, x + 8, y + 6, 0xFFFFFF);
-            // 左侧圆点提示“值/填充块”。
             fill(guiGraphics, x + 3, y + h / 2 - 1, 2, 3, 0xD0FFFFFF);
         }
     }
@@ -1554,7 +1541,7 @@ public final class FareScriptScreen extends Screen {
             }
         }
 
-        // 先画所有 C 形块的“外壳”，再按顺序画块内容；块与块直接咬合，没有连接线。
+        // 先画所有 C 形块外壳，再按顺序画块内容；块间直接咬合
         for (final View view : views) {
             if (view.isIf && visible(view)) {
                 final boolean hovered = mouseX >= view.left && mouseX <= view.left + view.width
@@ -1577,10 +1564,8 @@ public final class FareScriptScreen extends Screen {
                         hovered);
             }
         }
-        // 空画布不显示文字提示。
         drawComments(guiGraphics);
 
-        // 拖放反馈画在块内容之上。
         if (statementDrop != null) {
             if (statementDrop.kind() == DropKind.BRANCH_APPEND) {
                 drawBranchHighlight(guiGraphics, statementDrop.branch());
@@ -1846,11 +1831,10 @@ public final class FareScriptScreen extends Screen {
             fill(guiGraphics, x, y, w, 3, 0x45FFFFFF);
         }
 
-        // 顶部凹槽/凸起。
         fill(guiGraphics, x + 11, y - 5, 22, 6, 0xFF2A2A2A);
         fill(guiGraphics, x + 12, y - 4, 20, 4, color);
 
-        // 挖空“那么”（和“否则”）分支，留下的左竖条和横条就是 C 形。
+        // 挖空“那么”/“否则”分支，留下左竖条与横条形成 C 形
         final int bodyLeft = x + indentScreen;
         final int bodyWidth = w - indentScreen;
         fill(guiGraphics, bodyLeft, view.thenTop, bodyWidth, view.thenBottom - view.thenTop, CANVAS_BG);
@@ -1862,7 +1846,6 @@ public final class FareScriptScreen extends Screen {
             fill(guiGraphics, bodyLeft, view.elseBottom - 1, bodyWidth, 1, 0xFF2A2A2A);
         }
 
-        // 底部凸条和凹槽。
         final int footTop = view.hasElse ? view.elseBottom : view.thenBottom;
         fill(guiGraphics, x, footTop, w, ifFooterScreen, color);
         if (drawBottomGroove(view)) {
@@ -2413,7 +2396,7 @@ public final class FareScriptScreen extends Screen {
         }
     }
 
-    /** 重新扫描“使用规则”积木引用的规则；缺失引用只警告并跳过，不阻断保存。 */
+    /** 重新扫描“使用规则”积木的引用；缺失只警告并跳过，不阻断保存。 */
     private void refreshMissingRules() {
         final List<String> previous = new ArrayList<>(missingRules);
         missingRules.clear();
@@ -2550,7 +2533,6 @@ public final class FareScriptScreen extends Screen {
         }
         final int y = target.kind() == DropKind.PORT_BEFORE
                 ? view.top : view.top + view.height;
-        // 顺序堆叠的插入提示：在两块之间画一条亮色接缝。
         fill(guiGraphics, view.left - 4, y - 2, view.width + 8, 4, 0xFFFF9F1C);
         fill(guiGraphics, view.left - 4, y - 4, 4, 8, 0xFFFF9F1C);
         fill(guiGraphics, view.left + view.width, y - 4, 4, 8, 0xFFFF9F1C);
@@ -2801,7 +2783,7 @@ public final class FareScriptScreen extends Screen {
         drawString(guiGraphics, label, x + 6, y + 6, 0xFFFFFF);
     }
 
-    // ===== 交互 =====
+    // 交互
 
     @Override
     public boolean mouseClicked(double mouseX, double mouseY, int button) {
@@ -2894,7 +2876,7 @@ public final class FareScriptScreen extends Screen {
                 dragStatementType = paletteEntry.type();
                 popupVisible = false;
             } else {
-                // 保留参数浮窗，值积木可以直接拖到条件槽位上。
+                // 保留参数浮窗，便于把值积木拖到条件槽位
                 dragValueType = paletteEntry.type();
             }
             dragX = mouseX;
@@ -3079,7 +3061,6 @@ public final class FareScriptScreen extends Screen {
             } else if (moved && !dropOnSelf && inCanvas(mouseX, mouseY)
                     && viewById.containsKey(id)
                     && viewById.get(id).branch.branch() != Branch.TOP) {
-                // 从 C 形块里拖到画布空白处：移到顶层末尾。
                 moveToTopLevelEnd(id);
             }
             clearDrag();
@@ -3272,7 +3253,7 @@ public final class FareScriptScreen extends Screen {
         return super.mouseScrolled(mouseX, mouseY, delta);
     }
 
-    // ===== 编辑操作 =====
+    // 编辑操作
 
     private void insertNewStatement(String type, DropTarget target) {
         if (!canAddStatement(target.branch())) {
@@ -3363,7 +3344,7 @@ public final class FareScriptScreen extends Screen {
         }
         pushUndo();
         detach(id);
-        // 位置字段只用于旧存档兼容；界面改为顺序堆叠后不再使用。
+        // 位置字段仅用于兼容旧存档，顺序堆叠布局不再读取
         node.x = 0;
         node.y = 0;
         switch (target.kind()) {
@@ -3479,7 +3460,6 @@ public final class FareScriptScreen extends Screen {
         pruneUnreachable();
     }
 
-    /** 把嵌套语句拖到 C 形块外，追加到顶层末尾。 */
     private void moveToTopLevelEnd(String id) {
         if (script.node(id) == null) {
             return;
@@ -3518,7 +3498,7 @@ public final class FareScriptScreen extends Screen {
     }
 
     private ScriptNode newNumberValue(String type) {
-        // 先登记再创建子节点，避免子节点和父节点拿到同一个 ID。
+        // 先登记父节点再创建子节点，避免拿到相同 ID
         final ScriptNode value = new ScriptNode(Scripts.uniqueId(script, "v"), type);
         script.nodes.add(value);
         switch (type) {
@@ -3838,7 +3818,7 @@ public final class FareScriptScreen extends Screen {
         ScriptTree.prune(script);
     }
 
-    // ===== 参数浮窗 =====
+    // 参数浮窗
 
     private void computePopup() {
         popupChips.clear();
@@ -4028,7 +4008,6 @@ public final class FareScriptScreen extends Screen {
             addRenderableWidget(unit);
         }
         if (selected != null && "compare".equals(selected.type)) {
-            // 运算符用和线路选择一样的下拉框绘制，不在这里放按钮。
         }
         if (selected != null && "card_has_policy".equals(selected.type)) {
             final String current = selected.fields.getOrDefault("policy_name", "");
@@ -4129,7 +4108,6 @@ public final class FareScriptScreen extends Screen {
                             : Double.parseDouble(text.trim()), current.fareYuan()));
                     dirty = true;
                 } catch (NumberFormatException ignored) {
-                    // 继续输入
                 }
             });
             addRenderableWidget(upTo);
@@ -4142,7 +4120,6 @@ public final class FareScriptScreen extends Screen {
                     table.tiers.set(row, new ScriptTier(current.upTo(), Double.parseDouble(text.trim())));
                     dirty = true;
                 } catch (NumberFormatException ignored) {
-                    // 继续输入
                 }
             });
             addRenderableWidget(fare);
@@ -4197,7 +4174,6 @@ public final class FareScriptScreen extends Screen {
         return script.node(selectedValue);
     }
 
-    /** 浮窗实际编辑的值：优先选中的值，否则是选中语句自身的值槽。 */
     private ScriptNode popupValue() {
         final ScriptNode selected = selectedValueNode();
         if (selected != null) {
@@ -4215,7 +4191,7 @@ public final class FareScriptScreen extends Screen {
         return value != null && isTable(value.type) ? value : null;
     }
 
-    // ===== 复制 / 粘贴 =====
+    // 复制 / 粘贴
 
     private void toggleDisabled() {
         final ScriptNode node = script.node(selectedStatement);
@@ -4332,7 +4308,6 @@ public final class FareScriptScreen extends Screen {
         return null;
     }
 
-    /** 粘贴值时当前可替换的槽位。 */
     private ValueTarget currentValueTarget() {
         if (selectedValue != null) {
             final ValueOwner owner = ownerOfValue(selectedValue);
@@ -4365,7 +4340,6 @@ public final class FareScriptScreen extends Screen {
         return "and".equals(owner.type) || "or".equals(owner.type) || "not".equals(owner.type);
     }
 
-    /** 数字块的字段标题：金额、系数还是普通数值。 */
     private String numberFieldLabel(ScriptNode number) {
         final ValueOwner owner = ownerOfValue(number.id);
         final ScriptNode ownerNode = owner == null ? null : script.node(owner.ownerId());
@@ -4476,7 +4450,7 @@ public final class FareScriptScreen extends Screen {
         rebuild();
     }
 
-    // ===== 工具 =====
+    // 工具
 
     private static boolean valueStatement(String type) {
         return "set_fare".equals(type) || "add_fare".equals(type) || "multiply_fare".equals(type)
@@ -4912,7 +4886,6 @@ public final class FareScriptScreen extends Screen {
         return super.keyReleased(keyCode, scanCode, modifiers);
     }
 
-    /** 长按退格：手动删除一个字符，随后由 {@link #tick()} 连续触发。 */
     private void deleteBackspace(EditBox box) {
         final String value = box.getValue();
         final int cursor = box.getCursorPosition();

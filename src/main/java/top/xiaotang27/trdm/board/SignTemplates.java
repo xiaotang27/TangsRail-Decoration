@@ -1,14 +1,9 @@
 package top.xiaotang27.trdm.board;
 
-/**
- * 内置模板（M5）：站名牌 / 出口导向 / 公告。
- *
- * <p>三个模板都按 90×64 画布手工排好，元素类型只用 v1 已有的文本 / 矩形 / 线；
- * 坐标全部落在画布内，直接可用于“一键套用”。纯数据、可离线单测。
- */
+/** 内置站名牌、出口导向、公告模板：90×64 画布，仅用文本、矩形和线。 */
 public final class SignTemplates {
 
-    /** 模板种类；顺序＝菜单顺序。 */
+    /** 模板顺序即菜单顺序。 */
     public enum Preset {
         STATION, EXIT, NOTICE
     }
@@ -22,13 +17,12 @@ public final class SignTemplates {
             case EXIT -> exit();
             case NOTICE -> notice();
         };
-        // 先补唯一 id 再 sanitize：sanitize 会把空 id 当重复元素丢掉
+        // 先补唯一 id：sanitize 会丢弃空 id。
         doc.assignIds();
         doc.sanitize();
         return doc;
     }
 
-    /** 站名牌：顶部蓝带 + 站名 + 英文 + 线路 + 换乘提示。 */
     private static SignDocument station() {
         final SignDocument doc = new SignDocument(0xFF0B1E33);
         doc.elements.add(rect(0F, 0F, 90F, 17F, 0xFF1E5AA8));
@@ -48,7 +42,6 @@ public final class SignTemplates {
         return doc;
     }
 
-    /** 出口导向：左侧箭头带 + 出口 / EXIT / 号口。 */
     private static SignDocument exit() {
         final SignDocument doc = new SignDocument(0xFF0B3D2E);
         doc.elements.add(rect(0F, 0F, 14F, 64F, 0xFF1E8E5A));
@@ -70,7 +63,6 @@ public final class SignTemplates {
         return doc;
     }
 
-    /** 公告：纸底 + 红色标题条 + 两行正文 + 落款。 */
     private static SignDocument notice() {
         final SignDocument doc = new SignDocument(0xFFF4F0E4);
         doc.elements.add(rect(0F, 0F, 90F, 13F, 0xFFB03A2E));

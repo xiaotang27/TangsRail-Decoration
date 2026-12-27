@@ -8,10 +8,7 @@ import java.util.List;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
 
-/**
- * 一次性小工具：直接读 class 文件的常量池，列出某个类引用了哪些成员（字段/方法）。
- * <p>
- */
+/** 读取 class 常量池，列出类引用的成员（字段/方法）。 */
 public final class ClassRefs {
 
     private ClassRefs() {
@@ -48,8 +45,7 @@ public final class ClassRefs {
             try (InputStream stream = zipFile.getInputStream(entry)) {
                 final Pool pool = new Pool(new DataInputStream(stream));
                 if (utfMode) {
-                    // 打印命中的 UTF-8 常量：mixin 的 @Inject(method = "...") 就在这里面，
-                    // 从里面能看到生产包里的方法描述符有没有被 remap（例如 class_1937 = Level）
+                    // 打印命中的 UTF-8 常量：可查 mixin @Inject 的方法描述符是否被 remap（如 class_1937 = Level）。
                     System.out.println("=== " + entryName + " utf8 constants" + (filter.isEmpty() ? "" : " matching '" + filter + "'"));
                     pool.utf8().stream()
                             .filter(text -> filter.isEmpty() || text.contains(filter))
@@ -73,7 +69,7 @@ public final class ClassRefs {
         }
     }
 
-    /** 极简常量池解析：只为了把 Fieldref / Methodref 取出来。 */
+    /** 极简常量池解析，仅提取 Fieldref / Methodref。 */
     private static final class Pool {
 
         private final int[] tags;
@@ -81,9 +77,9 @@ public final class ClassRefs {
         private final int count;
 
         private Pool(DataInputStream in) throws Exception {
-            in.readInt(); // magic
-            in.readUnsignedShort(); // minor
-            in.readUnsignedShort(); // major
+            in.readInt();
+            in.readUnsignedShort();
+            in.readUnsignedShort();
             count = in.readUnsignedShort();
             tags = new int[count];
             values = new Object[count];
@@ -95,7 +91,7 @@ public final class ClassRefs {
                     case 3, 4 -> in.readInt();
                     case 5, 6 -> {
                         in.readLong();
-                        index++; // long / double 占两个槽位
+                        index++; // long/double 占两个槽位。
                     }
                     case 7, 8, 16, 19, 20 -> values[index] = in.readUnsignedShort();
                     case 9, 10, 11, 12, 17, 18 -> values[index] = new int[]{in.readUnsignedShort(), in.readUnsignedShort()};

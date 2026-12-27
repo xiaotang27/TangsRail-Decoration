@@ -1,8 +1,5 @@
 package top.xiaotang27.trdm.fare.script;
 
-/**
- * 阶梯表的一行：{@code upTo} 为空表示“其它/不设上限”。
- * 金额单位为元（脚本层用 double，最终换算成分）。
- */
+/** 阶梯行：upTo 为 null 表示开放式上限；fareYuan 单位为元（double）。 */
 public record ScriptTier(Double upTo, double fareYuan) {
 }

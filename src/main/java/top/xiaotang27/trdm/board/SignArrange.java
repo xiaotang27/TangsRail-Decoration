@@ -4,20 +4,13 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 
-/**
- * 多选排布：对齐与等距分布（UI 方案 §5.2「多选」，v1.5）。
- *
- * <p>纯几何、不碰渲染类，可离线单测；坐标 clamp 仍由调用方按文档规则做，
- * 这里只保证“对齐到同一基准线 / 等距”的数学关系。
- */
+/** 多选排布：对齐到同一基准线或等距重排；坐标范围由调用方 clamp。 */
 public final class SignArrange {
 
-    /** 六种对齐基准。 */
     public enum Align {
         LEFT, HCENTER, RIGHT, TOP, VCENTER, BOTTOM
     }
 
-    /** 两种等距分布方向。 */
     public enum Distribute {
         HORIZONTAL, VERTICAL
     }
@@ -25,7 +18,7 @@ public final class SignArrange {
     private SignArrange() {
     }
 
-    /** 选中元素的并集包围盒：{minX, minY, maxX, maxY}；空表返回全 0。 */
+    /** 并集包围盒 {minX, minY, maxX, maxY}；空输入全 0。 */
     public static float[] bounds(final List<SignElement> elements) {
         if (elements == null || elements.isEmpty()) {
             return new float[]{0F, 0F, 0F, 0F};
@@ -43,7 +36,6 @@ public final class SignArrange {
         return new float[]{minX, minY, maxX, maxY};
     }
 
-    /** 按并集包围盒对齐；少于 2 个元素时不动。 */
     public static void align(final List<SignElement> elements, final Align mode) {
         if (elements == null || elements.size() < 2) {
             return;
@@ -63,10 +55,7 @@ public final class SignArrange {
         }
     }
 
-    /**
-     * 等距分布：首尾元素保持不动，中间按“边缘间隙相等”重排。
-     * 元素总宽超过首尾跨度（间隙为负）时退化为“中心等距”，避免互相压叠。
-     */
+    /** 首尾不动，中间边缘间隙相等；间隙为负时改为中心等距，避免压叠。 */
     public static void distribute(final List<SignElement> elements, final Distribute mode) {
         if (elements == null || elements.size() < 3) {
             return;
@@ -99,7 +88,6 @@ public final class SignArrange {
             }
             return;
         }
-        // 间隙为负：保持首尾中心不动，中间元素的中心等距
         final SignElement first = sorted.get(0);
         final SignElement last = sorted.get(sorted.size() - 1);
         final float firstCentre = horizontal ? first.x + first.w / 2F : first.y + first.h / 2F;

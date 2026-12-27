@@ -11,28 +11,15 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 
 /**
- * 离线核对「分层渲染」的几何和 UV（不开游戏）。
- * <p>
- * 把新版拆开的三层——版面 / 广告 / 跑马灯条——用和方块渲染器完全相同的矩形、
- * 相同的 UV 分段在 Java2D 里重新合成一张图，再和旧版 {@link TrdmPisPanel#render}
- * （直接把跑马灯画进版面）逐像素对比。差异只应该来自文字抗锯齿/缩放采样；
- * 如果位置或 UV 算错，差异会非常明显（例如整块跑马灯空白或偏几像素）。
- * <p>
- * 会在多个滚动偏移（包括刚开始、刚好进入窗口、跨过一整轮、明显回绕的位置）各比一次，
- * 覆盖 {@link TrdmPisPanel#tickerSegments} 的所有分支。
- * <p>
- * 运行：{@code gradlew previewPisLayers}
+ * 离线核对 PIS 分层渲染的几何与 UV：按与方块渲染器相同的矩形、UV 分段重新合成，并与 {@link TrdmPisPanel#render} 逐像素对比，
+ * 差异应仅来自抗锯齿/缩放采样。多个滚动偏移（含回绕）覆盖 {@link TrdmPisPanel#tickerSegments} 各分支。运行：{@code gradlew previewPisLayers}
  */
 public final class PisLayerPreview {
 
     private static final int SCALE = 6;
     private static final int WIDTH = TrdmPisPanel.CANVAS_WIDTH * SCALE;
     private static final int HEIGHT = TrdmPisPanel.CANVAS_HEIGHT * SCALE;
-    /**
-     * 旧实现用「两张副本 + offset」画跑马灯，只在 offset 0 ~ 约 361（对默认文字）内是满的；
-     * 这里挑它确实画了内容的位置做逐像素对比。新版在其它偏移也始终是满的，属于修掉了
-     * 旧版「一分钟周期后段整条空白」的问题，单独做连续性检查。
-     */
+    /** 逐像素对比所用偏移：整张合成仅在约 0~361 内能画满默认跑马灯。 */
     private static final float[] OFFSETS = {89F, 100F, 200F, 300F};
     private static final float[] CONTINUITY_OFFSETS = {0F, 44.5F, 600F, 960F, 1234.5F};
 
@@ -55,7 +42,6 @@ public final class PisLayerPreview {
                 "20:31", "2026/12/10 星期四",
                 "欢迎乘坐天津地铁 6 号线，请先下后上，注意脚下安全。      (C)TRTIMC 2026", 0F);
 
-        // 版面 + 广告只画一次，滚动部分每个偏移各画一次
         final BufferedImage base = new BufferedImage(WIDTH, HEIGHT, BufferedImage.TYPE_INT_ARGB);
         TrdmPisPanel.renderBaseInto(base, baseView, head, middle, tail);
         final BufferedImage baseWithAd = new BufferedImage(WIDTH, HEIGHT, BufferedImage.TYPE_INT_ARGB);
@@ -75,7 +61,7 @@ public final class PisLayerPreview {
         System.out.printf("ticker strip: %dx%d, loopUnits=%.2f%n",
                 strip.image().getWidth(), strip.image().getHeight(), strip.loopUnits());
 
-        // 新版跑马灯在任何相位都应该是满窗口（旧版在 60 s 周期后段会整条空白）
+        // 跑马灯在任意相位都应铺满窗口。
         for (final float offset : CONTINUITY_OFFSETS) {
             final java.util.List<TrdmPisPanel.TickerSegment> segments =
                     TrdmPisPanel.tickerSegments(offset, strip.loopUnits());
@@ -143,7 +129,7 @@ public final class PisLayerPreview {
         }
     }
 
-    /** 用和 GPU 四边形相同的矩形 / UV 分段重新合成三层。 */
+    /** 按与 GPU 四边形相同的矩形和 UV 分段合成三层。 */
     private static BufferedImage compose(BufferedImage baseWithAd, TrdmPisPanel.TickerStrip strip, float offset) {
         final BufferedImage composed = new BufferedImage(WIDTH, HEIGHT, BufferedImage.TYPE_INT_ARGB);
         final Graphics2D graphics = composed.createGraphics();
@@ -158,7 +144,7 @@ public final class PisLayerPreview {
             graphics.drawImage(baseWithAd, 0, 0, null);
             graphics.setComposite(java.awt.AlphaComposite.SrcOver);
 
-            // 跑马灯层：dest = 画布位置，src = 贴图子区间
+            // 跑马灯层：dest 为画布位置，src 为贴图子区间。
             final float[] rect = TrdmPisPanel.tickerRect();
             final int destTop = Math.round(rect[1] * SCALE);
             final int destBottom = Math.round(rect[3] * SCALE);

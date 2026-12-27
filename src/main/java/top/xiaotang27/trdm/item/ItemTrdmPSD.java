@@ -14,9 +14,8 @@ import top.xiaotang27.trdm.Trdm;
 import top.xiaotang27.trdm.block.BlockTrdmPSDTop;
 
 /**
- * 屏蔽门放置物品，与 MTR 的 ItemPSDAPGBase.useOn 一致：
- * 门扇 2 格宽、玻璃/端头玻璃 1 格宽，都是 2 格高，再在最上面放一格门楣。
- * 列宽沿玩家朝向的顺时针方向铺开；玻璃的横向拼接交给 mtr:brush（MTR 的 connectGlass）。
+ * 屏蔽门放置物品，布局与 MTR 的 ItemPSDAPGBase.useOn 一致：门扇宽 2 格，玻璃/端头玻璃宽 1 格，均高 2 格，顶部再加一格门楣。
+ * 各列沿玩家朝向的顺时针方向铺开；玻璃的横向拼接交给 mtr:brush（MTR 的 connectGlass）。
  */
 public class ItemTrdmPSD extends Item {
 
@@ -54,7 +53,7 @@ public class ItemTrdmPSD extends Item {
                 }
                 world.setBlockAndUpdate(pos.above(2), Trdm.PSD_TOP.defaultBlockState()
                         .setValue(HorizontalDirectionalBlock.FACING, facing)
-                        // 端门的门楣走「齐平 + 直角」那套模型
+                        // 端门门楣用「齐平 + 直角」模型
                         .setValue(BlockTrdmPSDTop.END_GATE, kind == Kind.END_GATE)
                         .setValue(IBlock.SIDE_EXTENDED, kind == Kind.DOOR
                                 ? (x == 0 ? IBlock.EnumSide.LEFT : IBlock.EnumSide.RIGHT)
@@ -79,7 +78,6 @@ public class ItemTrdmPSD extends Item {
                         .setValue(IBlock.SIDE_EXTENDED, IBlock.EnumSide.SINGLE);
                 break;
             case END_GATE:
-                // 端门：1 格宽、2 格高的玻璃门，顶上再放一格门楣（见 useOn 的 y = 2 那次放置）
                 state = Trdm.PSD_END_GATE.defaultBlockState()
                         .setValue(IBlock.SIDE_EXTENDED, IBlock.EnumSide.SINGLE);
                 break;

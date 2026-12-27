@@ -13,21 +13,16 @@ import java.util.List;
 import java.util.function.Consumer;
 
 /**
- * 贴图浏览器：从 {@link TextureCatalog} 的目录里搜索、筛选、分页挑一张 assets 贴图。
- *
- * <p>只返回 {@code id + 源区域}，不读图进文档（主规划 §6.4）。动图默认取第一帧：
- * 返回的 {@code sw/sh} 是帧尺寸，不是整条竖排帧带。
- *
- * <p>配色沿用编辑器的浅色主题（UI 方案 §3）；本界面是编辑器打开的子界面，
- * 取消 / 关闭时 {@code setScreen(parent)} 回到编辑器，编辑器的文档与撤销栈不受影响。
+ * 贴图浏览器：从 {@link TextureCatalog} 搜索、筛选、分页选取贴图，只返回 {@code id + 源区域}，不把图片读入文档。
+ * 动图默认取第一帧，返回的 {@code sw/sh} 是帧尺寸而非整条竖排帧带；关闭时回到编辑器，其文档与撤销栈不受影响。
  */
 public class TexturePickerScreen extends TrdmScreenBase {
 
-    /** 选中的贴图：id + 取用源区域（动图已换成首帧尺寸）。 */
+    /** 选中的贴图：id + 取用源区域（动图为第一帧）。 */
     public record Pick(String id, int sw, int sh) {
     }
 
-    // ===== 浅色主题（与 StandingInfoBoardScreen 保持一致）=====
+    // 浅色主题（与 StandingInfoBoardScreen 一致）
     private static final int ED_BG = 0xFF575757;
     private static final int ED_PANEL = 0xFFD9D9D9;
     private static final int ED_PANEL_HEAD = 0xFF878787;
@@ -43,7 +38,6 @@ public class TexturePickerScreen extends TrdmScreenBase {
     private static final float F_BTN = 17F;
     private static final float F_LABEL = 9F;
 
-    // ===== 顶栏 =====
     private static final float TITLE_X = 45F;
     private static final float TITLE_Y = 22F;
     private static final float BTN_Y = 21F;
@@ -52,7 +46,6 @@ public class TexturePickerScreen extends TrdmScreenBase {
     private static final float INSERT_X = 697F;
     private static final float BACK_X = 821F;
 
-    // ===== 搜索与筛选 =====
     private static final float SEARCH_X = 45F;
     private static final float SEARCH_Y = 66F;
     private static final float SEARCH_W = 330F;
@@ -67,7 +60,6 @@ public class TexturePickerScreen extends TrdmScreenBase {
     private static final float RECENT_W = 86F;
     private static final float COUNT_RIGHT = 913F;
 
-    // ===== 网格 =====
     private static final float GRID_X = 45F;
     private static final float GRID_Y = 102F;
     private static final int COLS = 8;
@@ -80,7 +72,6 @@ public class TexturePickerScreen extends TrdmScreenBase {
     private static final float GRID_W = COLS * CELL_W + (COLS - 1) * GAP;
     private static final float GRID_H = ROWS * CELL_H + (ROWS - 1) * GAP;
 
-    // ===== 底部 / 弹层 =====
     private static final float FOOTER_Y = 438F;
     private static final float PAGE_BTN_W = 60F;
     private static final float PAGE_BTN_H = 22F;
@@ -118,7 +109,6 @@ public class TexturePickerScreen extends TrdmScreenBase {
 
     @Override
     protected void onInit() {
-        // 浅色主题覆写输入框配色（UI 方案 §3）
         themeFieldBg = ED_FIELD;
         themeFieldBorder = ED_FIELD_BORDER;
         themeFieldText = ED_INK;
@@ -148,8 +138,6 @@ public class TexturePickerScreen extends TrdmScreenBase {
     private void setPage(final int target) {
         page = Math.max(0, Math.min(pageCount() - 1, target));
     }
-
-    // ===== 渲染 =====
 
     @Override
     protected void renderPage(final GuiGraphics gg, final float mx, final float my) {
@@ -255,7 +243,7 @@ public class TexturePickerScreen extends TrdmScreenBase {
         final ResourceLocation location = ResourceLocation.tryParse(entry.id());
         final int[] region = location == null ? null : TextureCatalog.region(entry.id());
         if (location == null || region == null) {
-            // 贴图坏了/读不到：用设计坐标的 rect 画品红黑格（不能直接喂屏幕坐标给 fill）
+            // 贴图缺失或损坏：用设计坐标的 rect 画品红黑格（fill 不接收屏幕坐标）
             missingThumb(gg, x + (CELL_W - PREVIEW) / 2F, y + 2F, PREVIEW, PREVIEW);
             return;
         }
@@ -264,8 +252,7 @@ public class TexturePickerScreen extends TrdmScreenBase {
         final int drawH = Math.max(1, Math.round(region[3] * fit));
         final int drawX = Math.round(x + (CELL_W - drawW) / 2F);
         final int drawY = Math.round(y + 2F + (PREVIEW - drawH) / 2F);
-        // gg.blit 认屏幕坐标，必须自己套一层设计坐标 → 屏幕的变换；
-        // u/v 取 0，源区域取首帧；最后两个参数是整张纹理尺寸，不能传源区域尺寸
+        // gg.blit 接收屏幕坐标，须套设计→屏幕变换；u/v 为 0，源区域取首帧，最后两参须传整张纹理尺寸而非源区域
         final PoseStack pose = gg.pose();
         pose.pushPose();
         pose.translate(originX + drawX * scale, originY + drawY * scale, 0F);
@@ -274,7 +261,7 @@ public class TexturePickerScreen extends TrdmScreenBase {
         pose.popPose();
     }
 
-    /** 品红/黑格占位（设计坐标版；{@link SignCanvas} 的那个吃屏幕坐标）。 */
+    /** 设计坐标版品红 / 黑格占位（{@link SignCanvas} 的版本接收屏幕坐标）。 */
     private void missingThumb(final GuiGraphics gg, final float x, final float y, final float w,
                               final float h) {
         final float cell = Math.max(2F, Math.min(w, h) / 4F);
@@ -308,8 +295,6 @@ public class TexturePickerScreen extends TrdmScreenBase {
         textCentred(gg, Component.translatable(key), x, PAGE_BTN_W, FOOTER_Y + 7F, F_LABEL,
                 enabled ? ED_INK : ED_DISABLED);
     }
-
-    // ===== 筛选弹层 =====
 
     private List<String> popupOptions() {
         return popup == Popup.NAMESPACE ? TextureCatalog.namespaces(all) : TextureCatalog.categories(all);
@@ -384,12 +369,10 @@ public class TexturePickerScreen extends TrdmScreenBase {
         return true;
     }
 
-    // ===== 输入 =====
-
     @Override
     protected boolean clickPage(final float mx, final float my) {
         if (popup != Popup.NONE) {
-            // 点弹层内=选中，点弹层外=收起；两种情况都吃掉这次点击，别穿透到下面的格子
+            // 弹层内点击选中、外点收起；均吞掉点击，避免穿透到底下的格子
             clickPopup(mx, my);
             return true;
         }
@@ -533,15 +516,12 @@ public class TexturePickerScreen extends TrdmScreenBase {
         Minecraft.getInstance().setScreen(parent);
     }
 
-    // ===== 小工具 =====
-
     private String display(final String value) {
         return TextureCatalog.ALL.equals(value)
                 ? Component.translatable("gui.trdm.texturepicker.all").getString()
                 : value;
     }
 
-    /** 按宽度截断，超出加省略号。 */
     private String fit(final String text, final float maxWidth, final float font) {
         if (text == null || text.isEmpty()) {
             return "";

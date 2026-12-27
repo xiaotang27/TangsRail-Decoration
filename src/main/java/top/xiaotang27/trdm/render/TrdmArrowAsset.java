@@ -10,10 +10,7 @@ import java.awt.image.BufferedImage;
 import java.io.InputStream;
 import java.util.Optional;
 
-/**
- * 吊板用的图标素材（箭头 / 地铁标识）。
- * <p>
- */
+/** 吊板用图标素材（箭头 / 地铁标识）。 */
 final class TrdmArrowAsset {
 
     private static final ResourceLocation ARROW_LOCATION = new ResourceLocation(Trdm.MOD_ID, "textures/block/sign/arrow.png");
@@ -64,8 +61,7 @@ final class TrdmArrowAsset {
                 luminanceSum += luminance(argb);
             }
         }
-        // 不透明图按平均亮度判正负：亮的平均 → 图标是暗的；反之图标是亮的。
-        // 带透明的图直接拿 alpha 当蒙版（图形本身就编码在透明度里），颜色不参与。
+        // 不透明图按平均亮度判正负（亮底取暗部）；带透明图直接用 alpha 当蒙版。
         final boolean darkIsIcon = (double) luminanceSum / Math.max(1, (long) width * height) >= 128;
 
         final BufferedImage result = new BufferedImage(width, height, BufferedImage.TYPE_INT_ARGB);

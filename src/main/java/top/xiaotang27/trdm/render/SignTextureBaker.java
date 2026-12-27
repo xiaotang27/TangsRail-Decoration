@@ -36,28 +36,21 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * 信息牌贴图烘焙器：把文档用 {@link SignCanvas} 画进一张离屏 FBO（540×384，6×），
- * 回读成 {@link NativeImage}，上传成 {@link DynamicTexture} 给 BER 用。
- *
- * <p>为什么用 FBO 而不是 AWT：MC 字体只有 GPU 字形图集，CPU 拿不到字形位图
- * （主规划 §0）。编辑器里直接用同一套 {@code GuiGraphics} 画，世界端才需要烘成贴图。
- *
- * <p>时序：BER 每帧调 {@link #textureFor}；内容变了就往 {@link #PENDING} 里放一份，
- * 由 {@code WorldRenderEvents.END} 调 {@link #bakePending()} 在渲染线程上烘（每帧最多 2 张，
- * 避免编辑时卡顿）。烘焙完成前 BER 继续用上一张。
+ * 信息牌贴图烘焙器：用 {@link SignCanvas} 把文档画进离屏 FBO（540×384，6×），回读为 {@link NativeImage} 并上传为 {@link DynamicTexture} 供 BER 使用。
+ * <p>用 FBO 而非 AWT，是因为 MC 字体只有 GPU 字形图集，CPU 取不到字形位图；编辑器直接用同一套 {@code GuiGraphics}，世界端才需烘成贴图。
+ * <p>BER 每帧调 {@link #textureFor}，内容变化时入 {@link #PENDING}；{@code WorldRenderEvents.END} 在渲染线程调 {@link #bakePending()} 按时间预算烘焙，完成前 BER 继续用上一张。
  */
 public final class SignTextureBaker {
 
-    /** 烘焙倍率：画布 90×64 → 540×384（主规划 §2.2）。 */
+    /** 烘焙倍率：画布 90×64 → 540×384。 */
     public static final int SCALE = 6;
     public static final int WIDTH = SignDocument.CANVAS_W * SCALE;
     public static final int HEIGHT = SignDocument.CANVAS_H * SCALE;
 
-    /** 缓存上限（按内容去重后）；每张 540×384 RGBA 约 810 KiB。 */
+    /** 缓存上限；每张 540×384 RGBA 约 810 KiB。 */
     private static final int MAX_CACHE = 64;
-    /** 一帧最多花多少纳秒烘图；超了就留到下一帧，避免一次更新多块牌时卡顿。 */
+    /** 每帧烘焙预算（纳秒）；超出则留到下一帧，避免多牌同时更新时卡顿。 */
     private static final long BAKE_BUDGET_NS = 8_000_000L;
-    /** 只给玩家附近的牌排烘焙队列；远处的等走近再烘。 */
     private static final double BAKE_DISTANCE_SQ = 128D * 128D;
 
     private record Entry(ResourceLocation location) {
@@ -66,29 +59,22 @@ public final class SignTextureBaker {
     private record Request(String key, BlockPos pos, String json) {
     }
 
-    /**
-     * 按**内容指纹**缓存：同一个模板放的 50 块牌只占一张贴图。
-     * accessOrder = true，BER 每次取用会把条目移到队尾，LRU 淘汰最久没用的。
-     */
+    /** 按内容指纹缓存，同内容的牌共用一张贴图；accessOrder=true，取用即移到队尾，按 LRU 淘汰。 */
     private static final Map<String, Entry> CACHE = new LinkedHashMap<>(MAX_CACHE, 0.75F, true);
     private static final Map<String, Request> PENDING = new LinkedHashMap<>();
-    /** 烘失败的内容指纹：同一份内容不每帧重试刷日志，资源重载后清空。 */
+    /** 烘焙失败的内容指纹：不再重试，资源重载后清空。 */
     private static final Set<String> FAILED = new HashSet<>();
     private static TextureTarget target;
     private static int counter;
-    /** 复用回读缓冲，避免每次烘图都分配 830 KiB。 */
+    /** 复用的回读缓冲，避免每次烘图分配约 830 KiB。 */
     private static ByteBuffer readbackBuffer;
-    /** 最近一次烘图耗时（含回读/上传），给调试命令看。 */
     private static long lastBakeNanos;
     private static long totalBakes;
 
     private SignTextureBaker() {
     }
 
-    /**
-     * BER 每帧取贴图。返回 {@code null} 表示还没烘好（先不画面板，或继续用上一张）。
-     * 内容变化会排队，同一帧重复调用不会重复排队。
-     */
+    /** BER 每帧取贴图；{@code null} 表示尚未烘好。内容变化按指纹排队并去重。 */
     public static ResourceLocation textureFor(final BlockPos pos,
                                               final BlockTrdmStandingInfoBoard.TileEntityTrdmStandingInfoBoard board) {
         final String key = board.getContentKey();
@@ -99,7 +85,6 @@ public final class SignTextureBaker {
         if (FAILED.contains(key)) {
             return null;
         }
-        // 远处的牌先不烘；走近后 BER 再次调用时会重新排队
         if (!withinBakeRange(pos)) {
             return null;
         }
@@ -107,7 +92,7 @@ public final class SignTextureBaker {
         return null;
     }
 
-    /** 渲染线程上处理烘焙队列（WorldRenderEvents.END），按每帧时间预算而不是固定张数。 */
+    /** 渲染线程处理烘焙队列（WorldRenderEvents.END），按时间预算而非固定张数。 */
     public static void bakePending() {
         if (PENDING.isEmpty()) {
             return;
@@ -134,7 +119,6 @@ public final class SignTextureBaker {
         }
     }
 
-    /** 给 /trdm signstats 用的简短统计。 */
     public static String stats() {
         return "cache=" + CACHE.size() + "/" + MAX_CACHE
                 + " pending=" + PENDING.size()
@@ -151,10 +135,7 @@ public final class SignTextureBaker {
         return mc.player.distanceToSqr(Vec3.atCenterOf(pos)) <= BAKE_DISTANCE_SQ;
     }
 
-    /**
-     * 烘一张。请求按内容指纹去重；代表方块被拆掉或内容又变了就跳过，
-     * 下一帧别的同内容牌会重新排队。
-     */
+    /** 烘一张；代表方块被拆或内容已变则跳过，下一帧同内容的牌重新排队。 */
     private static void bake(final Request request, final Minecraft mc, final Level level) {
         if (!(level.getBlockEntity(request.pos())
                 instanceof BlockTrdmStandingInfoBoard.TileEntityTrdmStandingInfoBoard board)) {
@@ -168,7 +149,7 @@ public final class SignTextureBaker {
             return;
         }
 
-        // 空文档 + 透明底：不烘，直接记一个空缓存项，免得每帧重复排队
+        // 空文档且透明底：不烘，缓存空项以免每帧重复排队
         if (doc.bg == null && doc.isEmpty()) {
             final Entry old = CACHE.remove(request.key());
             release(old);
@@ -213,12 +194,10 @@ public final class SignTextureBaker {
             imageOwned = false;
             mc.getTextureManager().register(id, texture);
             uploadMipmapped(texture);
-            // 上传完就把 NativeImage 释放掉：DynamicTexture 默认会一直持有这份 810 KiB，
-            // 64 张就是 50 MB 的 CPU 内存；贴图本身已经进 GPU，不再需要。
+            // 上传后即释放 NativeImage（每张 810 KiB，64 张约 50 MB CPU 内存）；像素已在 GPU
             texture.releasePixels();
         } catch (final Exception e) {
             FAILED.add(request.key());
-            Trdm.LOGGER.error("[sign] 烘焙信息牌贴图失败 @ {}", request.pos(), e);
             return;
         } finally {
             if (imageOwned && image != null) {
@@ -239,10 +218,7 @@ public final class SignTextureBaker {
         totalBakes++;
     }
 
-    /**
-     * 上传后释放 NativeImage 的 DynamicTexture：像素已在 GPU，CPU 侧不再保留副本。
-     * 因为 DynamicTexture.close() 在 pixels 为 null 时不会 releaseId，这里补一个 close 覆写。
-     */
+    /** 释放像素的 DynamicTexture：{@code close()} 在 pixels 为 null 时不会 releaseId，故覆写补上。 */
     private static final class BakedTexture extends DynamicTexture {
         private BakedTexture(final NativeImage image) {
             super(image);
@@ -258,13 +234,9 @@ public final class SignTextureBaker {
         }
     }
 
-    /**
-     * 上传 + 生成 3 级 mipmap：牌子在远处会被压到很小，没有 mipmap 会闪烁、
-     * 也更容易把 810 KiB 的贴图反复换进缓存。级别只到 1/8，显存增加约 14%。
-     */
+    /** 上传并生成 3 级 mipmap：远处牌面小，无 mipmap 易闪烁；最低到 1/8，显存约增 14%。 */
     private static void uploadMipmapped(final DynamicTexture texture) {
         final int id = texture.getId();
-        // 先按 3 级 mipmap 重新分配存储，再上传 level 0
         TextureUtil.prepareImage(id, 3, WIDTH, HEIGHT);
         texture.upload();
         GlStateManager._bindTexture(id);
@@ -275,7 +247,7 @@ public final class SignTextureBaker {
         GL30C.glGenerateMipmap(GL11.GL_TEXTURE_2D);
     }
 
-    /** 资源重载 / 字体包变化后全部作废：旧贴图释放，下一次 BER 会重新排队。 */
+    /** 资源重载 / 字体包变化：释放旧贴图，下次 BER 重新排队。 */
     public static void invalidateAll() {
         for (final Entry entry : CACHE.values()) {
             release(entry);
@@ -293,7 +265,7 @@ public final class SignTextureBaker {
         }
     }
 
-    /** 超上限就淘汰最早插入的一批。 */
+    /** 超限时淘汰最久未用的一批（队头）。 */
     private static void trim(final Minecraft mc) {
         final Iterator<Map.Entry<String, Entry>> iterator = CACHE.entrySet().iterator();
         while (CACHE.size() > MAX_CACHE && iterator.hasNext()) {
@@ -303,10 +275,7 @@ public final class SignTextureBaker {
         }
     }
 
-    /**
-     * 直接从当前 FBO 读像素（glReadPixels），一次读成 IntBuffer，省掉逐字节 get 和第二次
-     * unpremultiply 遍历。RGBA 在内存里是小端，int 正好是 NativeImage 的 ABGR 打包。
-     */
+    /** 用 glReadPixels 一次读入 IntBuffer（小端 RGBA 即 NativeImage 的 ABGR 打包），省去逐字节读取与二次 unpremultiply。 */
     private static NativeImage readback(final boolean unpremultiply) {
         if (readbackBuffer == null) {
             readbackBuffer = ByteBuffer.allocateDirect(WIDTH * HEIGHT * 4).order(ByteOrder.nativeOrder());
@@ -317,7 +286,7 @@ public final class SignTextureBaker {
         final IntBuffer ints = readbackBuffer.asIntBuffer();
         final NativeImage image = new NativeImage(NativeImage.Format.RGBA, WIDTH, HEIGHT, false);
         for (int y = 0; y < HEIGHT; y++) {
-            // glReadPixels 原点在左下，NativeImage 行 0 在顶部，翻一下
+            // glReadPixels 原点在左下，NativeImage 行 0 在顶部，需翻转
             final int sourceRow = (HEIGHT - 1 - y) * WIDTH;
             for (int x = 0; x < WIDTH; x++) {
                 int value = ints.get(sourceRow + x);

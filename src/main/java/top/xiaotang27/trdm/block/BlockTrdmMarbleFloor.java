@@ -5,15 +5,8 @@ import net.minecraft.world.level.block.SoundType;
 import net.minecraft.world.level.material.MapColor;
 
 /**
- * 大理石地板：站厅 / 站台铺装用的石材质感整方块。
- * <p>
- * 没有 blockstate 属性、没有方块实体，模型直接用原版的 {@code minecraft:block/cube_all}
- * （见 {@code assets/trdm/models/block/marble_floor_*.json}），六面同一张贴图，
- * 两种样式（{@code marble_floor_1} 深灰斑点、{@code marble_floor_2} 米白）走同一个类，
- * 差别只在模型里的贴图路径。
- * <p>
- * 强度和抗爆跟石头砖一致（1.5 / 6.0），需要镐子采集（靠
- * {@code data/minecraft/tags/blocks/mineable/pickaxe.json} 归入可挖标签）。
+ * 大理石地板：站厅 / 站台铺装的石质整方块。无方块状态属性与方块实体，模型用原版 minecraft:block/cube_all，六面同贴图；深灰斑点 marble_floor_1 与米白 marble_floor_2 共用这个类，仅模型贴图路径不同。
+ * 强度 / 抗爆 1.5 / 6.0，同石砖；需镐采集（由 mineable/pickaxe 标签归入）。
  */
 public class BlockTrdmMarbleFloor extends Block {
 

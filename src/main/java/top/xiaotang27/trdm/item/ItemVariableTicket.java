@@ -11,7 +11,7 @@ import top.xiaotang27.trdm.ticket.TicketTooltips;
 
 import java.util.List;
 
-/** 通票（可变车票）：一个物品，用 NBT 里的定义 ID 区分一日票/三日票/青春18。 */
+/** 通票（可变车票）：用 NBT 里的定义 ID 区分一日票、三日票、青春18 等票种。 */
 public class ItemVariableTicket extends Item {
 
     public ItemVariableTicket() {

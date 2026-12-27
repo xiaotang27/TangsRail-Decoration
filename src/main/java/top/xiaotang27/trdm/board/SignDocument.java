@@ -16,21 +16,18 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 
-/**
- * 信息牌文档：90×64 单位画布 + 背景 + 有序元素表（数组顺序 = 图层顺序）。
- * 只负责数据与校验，不碰任何渲染类，因此服务端 sanitize 可安全调用。
- */
+/** 信息牌文档：90×64 画布、背景和有序元素（数组顺序即图层顺序）；纯数据校验，可供服务端 sanitize。 */
 public final class SignDocument {
 
     public static final int VERSION = 1;
     public static final int CANVAS_W = 90;
     public static final int CANVAS_H = 64;
-    /** 文档上限 8 KiB（UTF-8），与网络包 writeUtf 的长度上限一致。 */
+    /** 文档上限 8 KiB（UTF-8），与 writeUtf 上限一致。 */
     public static final int MAX_BYTES = 8192;
 
     private static final String BG_TRANSPARENT = "transparent";
 
-    /** 背景色；null = 透明（烘焙后需做预乘反算）。 */
+    /** 背景色；null 为透明（烘焙后需预乘反算）。 */
     public Integer bg;
     public final List<SignElement> elements = new ArrayList<>();
 
@@ -41,8 +38,6 @@ public final class SignDocument {
     public SignDocument(final Integer bg) {
         this.bg = bg;
     }
-
-    // ===== 序列化 =====
 
     public JsonObject toJson() {
         final JsonObject json = new JsonObject();
@@ -64,18 +59,17 @@ public final class SignDocument {
         return toJson().toString();
     }
 
-    /** 解析文档；版本不认识或结构非法返回 null（主规划 §4.3：v 不认识就拒绝）。 */
+    /** 解析文档；版本未知或结构非法返回 null。 */
     public static SignDocument parse(final String json) {
         if (json == null) {
             return null;
         }
         if (json.isBlank()) {
-            // 空串是“新文档”，null 是“没有数据”，两者语义不同
+            // 空串表示“新文档”，null 表示“没有数据”。
             return new SignDocument();
         }
         try {
-            // 严格模式：Gson 的 parseString 是宽容模式，"{not json" 之类也能解析出对象，
-            // 服务端解析客户端 JSON 时不能接受这种半截输入。
+        // 严格解析：Gson.parseString 会容忍 "{not json" 这类半截输入，服务端不能接受。
             final JsonReader reader = new JsonReader(new StringReader(json));
             reader.setLenient(false);
             final JsonElement parsed = JsonParser.parseReader(reader);
@@ -110,21 +104,12 @@ public final class SignDocument {
         }
     }
 
-    // ===== 编辑操作 =====
-
-    /** 深拷贝（走 JSON 往返，文档 ≤8 KiB，代价可忽略），编辑器改副本用。 */
     public SignDocument copy() {
         final SignDocument copy = parse(toJsonString());
         return copy == null ? new SignDocument(bg) : copy;
     }
 
-    /**
-     * 服务端安全边界（主规划 §4.3 / §10）：裁到元素上限、逐项 clamp、去重 id、
-     * 去未知类型、丢弃贴图路径非法的元素。
-     * parse 已经做了大部分，这里保证手工改过的文档也能过。
-     *
-     * <p>贴图只验**格式**不验存在性：服务端不知道客户端装了什么资源包（主规划 §6.4）。
-     */
+    /** 服务端安全边界：限制数量、逐项 clamp、去重 id、丢弃未知类型与非法贴图路径。贴图只验格式不验存在性，因为服务端不知道客户端资源包。 */
     public void sanitize() {
         while (elements.size() > SignElement.MAX_ELEMENTS) {
             elements.remove(elements.size() - 1);
@@ -137,7 +122,7 @@ public final class SignDocument {
                 continue;
             }
             element.clamp();
-            // 路径非法（含 .. 或不在 textures/ 下）＝试图跳出 assets 目录，整个元素丢弃
+            // 非法贴图路径可能跳出 assets 目录，整个元素丢弃。
             if (element instanceof SignElement.Image image && !SignElement.isTexturePathValid(image.src)) {
                 elements.remove(index);
                 continue;
@@ -149,12 +134,11 @@ public final class SignDocument {
         assignIds();
     }
 
-    /** 文档是否在允许的大小内（主规划 §4.3：8 KiB）；服务端与保存前都该查。 */
     public boolean isWithinSizeLimit() {
         return byteSize() <= MAX_BYTES;
     }
 
-    /** 补齐空 id 与重复 id，保证每个元素有唯一 id（图层列表与属性面板按 id 定位）。 */
+    /** 补齐空 id 与重复 id；图层和属性面板按 id 定位。 */
     public void assignIds() {
         final Set<String> used = new HashSet<>();
         for (final SignElement element : elements) {
@@ -186,7 +170,7 @@ public final class SignDocument {
         return -1;
     }
 
-    /** 加入元素；超过上限返回 false。新元素在最上层。 */
+    /** 加入最上层；超过上限返回 false。 */
     public boolean add(final SignElement element) {
         if (elements.size() >= SignElement.MAX_ELEMENTS) {
             return false;
@@ -208,7 +192,6 @@ public final class SignDocument {
         return true;
     }
 
-    /** 图层上移（数组往后交换 = 更靠上层）。 */
     public boolean moveUp(final String id) {
         final int index = indexOf(id);
         if (index < 0 || index >= elements.size() - 1) {
@@ -218,7 +201,6 @@ public final class SignDocument {
         return true;
     }
 
-    /** 图层下移。 */
     public boolean moveDown(final String id) {
         final int index = indexOf(id);
         if (index <= 0) {
@@ -228,10 +210,7 @@ public final class SignDocument {
         return true;
     }
 
-    /**
-     * 拖拽排序：把元素移动到数组的最终下标（0 = 最底层）。
-     * 下标按“移除后再插入”的语义，正好等于最终位置。
-     */
+    /** 拖拽排序到最终下标（0 最底层），入参为移除后再插入的最终位置。 */
     public boolean moveTo(final String id, final int index) {
         final int from = indexOf(id);
         if (from < 0 || index < 0 || index >= elements.size() || from == index) {
@@ -247,7 +226,7 @@ public final class SignDocument {
         elements.set(b, temp);
     }
 
-    /** 复制一个元素并叠放偏移 2 单位（Ctrl+D）。 */
+    /** 复制元素并偏移 2 单位叠放。 */
     public SignElement duplicate(final String id) {
         final SignElement source = byId(id);
         if (source == null || elements.size() >= SignElement.MAX_ELEMENTS) {
@@ -265,10 +244,7 @@ public final class SignDocument {
         return copy;
     }
 
-    /**
-     * 批量复制（Ctrl+D / 多选）：按传入顺序依次复制并叠放偏移 2 单位。
-     * 达到元素上限后停止，返回实际复制出的副本（可能为空）。
-     */
+    /** 按顺序批量复制，副本各偏移 2 单位；达到上限即停，返回实际副本（可空）。 */
     public List<SignElement> duplicateAll(final Collection<String> ids) {
         final List<SignElement> copies = new ArrayList<>();
         if (ids == null) {
@@ -284,7 +260,6 @@ public final class SignDocument {
         return copies;
     }
 
-    /** 批量删除，返回删掉的个数。 */
     public int removeAll(final Collection<String> ids) {
         if (ids == null) {
             return 0;
@@ -298,15 +273,11 @@ public final class SignDocument {
         return removed;
     }
 
-    /**
-     * 批量上移一层：保持选中元素的相对顺序，整组一起越过上方未选中的元素。
-     * 从数组高位往低位移动，相邻的选中元素不会互相卡住。
-     */
+    /** 整组上移一层，保持选中项相对顺序并越过紧邻未选中项。 */
     public boolean raiseAll(final Collection<String> ids) {
         return shiftAll(ids, true);
     }
 
-    /** 批量下移一层（与 {@link #raiseAll} 对称，从低位往高位移动）。 */
     public boolean lowerAll(final Collection<String> ids) {
         return shiftAll(ids, false);
     }
@@ -333,7 +304,6 @@ public final class SignDocument {
         return changed;
     }
 
-    /** 生成一个未占用的 id。 */
     public String nextId() {
         final Set<String> used = new HashSet<>();
         for (final SignElement element : elements) {
@@ -346,7 +316,6 @@ public final class SignDocument {
         return "e" + next;
     }
 
-    /** 文档字节数（UTF-8），用于超限提示。 */
     public int byteSize() {
         return toJsonString().getBytes(StandardCharsets.UTF_8).length;
     }
@@ -355,9 +324,6 @@ public final class SignDocument {
         return elements.isEmpty();
     }
 
-    // ===== 样例（调试命令 / 无方块时预览用）=====
-
-    /** 三行双语站名牌样例（主规划 §11 M1 的 /trdm sign demo）。 */
     public static SignDocument demo() {
         final SignDocument doc = new SignDocument(0xFF101820);
 

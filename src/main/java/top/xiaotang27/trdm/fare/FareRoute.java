@@ -2,11 +2,7 @@ package top.xiaotang27.trdm.fare;
 
 import java.util.List;
 
-/**
- * 计费快照里的一条线路：按站台顺序、相邻同站去重后的车站序列。
- * <p>
- * {@code circular} 为真时，首尾站之间会补一条边（环线）。
- */
+/** 计费线路快照：按站台顺序、相邻同站去重后的车站序列；circular=true 时首尾间补边。 */
 public record FareRoute(long id, String name, List<Long> stationIds, boolean circular) {
 
     public FareRoute {

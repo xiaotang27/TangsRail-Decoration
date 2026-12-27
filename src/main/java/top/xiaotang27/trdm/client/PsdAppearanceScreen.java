@@ -5,10 +5,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
 import top.xiaotang27.trdm.control.PsdStyles;
 
-/**
- * 站台门外观设置（蹲下 + 刷子右键屏蔽门 / 玻璃 / 端头玻璃打开），分两段：
- * <ul>
- */
+/** 站台门外观设置（蹲下 + 刷子右键屏蔽门 / 玻璃 / 端头玻璃打开），分端头与色带两段。 */
 public class PsdAppearanceScreen extends TrdmScreenBase {
 
     private static final float ROW_H = 24F;

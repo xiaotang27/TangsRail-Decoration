@@ -20,10 +20,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 
-/**
- * 吊板用的图标素材（{@code assets/trdm/textures/block/sign/}）。
- * <p>
- */
+/** 吊板图标素材，位于 assets/trdm/textures/block/sign/。 */
 public final class TrdmSignAssets {
 
     public static final String STATION_CIRCLE = "stncircle";
@@ -34,45 +31,27 @@ public final class TrdmSignAssets {
     public static final String TRANSFER_LABEL = "transfer_label";
     public static final String COLOR_LINE = "colorline";
     public static final String ROUTE_LINE_ARROW = "routeline_arrow";
-    /**
-     * 门楣 / 站外线路导向牌用的那只箭头（{@code sign/arrow.png}，黑色剪影）。
-     * 原图是黑的，画在白底门楣上是黑箭头、画在黑底灯箱上要先用
-     * {@link #tintedSprite(String, int, boolean)} 着白 —— 所以这里只登记名字，不登记颜色。
-     */
+    /** 黑色箭头剪影（sign/arrow.png）；用于黑底灯箱时需先用 tintedSprite 着白。 */
     public static final String ARROW = "arrow";
-    /**
-     * <b>MTR 原版</b>的箭头（{@code mtr:textures/block/sign/arrow.png}，64×64 近似正方、白色、朝左）。
-     * 站外线路导向牌用它而不是 {@link #ARROW}：那张原图是 574×339 的宽扁剪影，
-     * 画出来比地铁标志宽出一大截，和编号块排在一起轻重不匀；MTR 这只画成正方形才和标志、编号块一个量级。
-     */
+    /** MTR 原版白色左箭头（mtr:textures/block/sign/arrow.png，64×64 近正方形），供线路导向牌与标志、编号块搭配；本地 ARROW 较宽扁。 */
     public static final String MTR_ARROW = "mtr_arrow";
-    /** 大站名牌左边那个地铁标志。 */
     public static final String STATION_LOGO = "station";
-    /** 无障碍电梯牌左侧线路标签后面那个图标（用户自己放进来的图，缺了就不画）。 */
+    /** 无障碍电梯牌线路标签后的可选图标；缺图时不画。 */
     public static final String ACCESSIBLE_ELEVATOR = "accessible_elevator";
 
-    // ===== 津滨轻轨风格（bmt）=====
-    /** 站名板左下角的黑色左箭头（已把原图的白底抠掉）。 */
+    /** 站名板左下角的黑色左箭头，白底已抠除。 */
     public static final String BMT_ARROW = "bmt_arrow";
-    /** 线路图左端的斜向箭头。 */
     public static final String BMT_LINEHEAD = "bmt_linehead";
-    /** 线路图始发 / 终点站图标。 */
     public static final String BMT_HEAD_STATION = "bmt_headstn";
-    /** 线路图当前站（红点）。 */
     public static final String BMT_THIS_STATION = "bmt_thisstn";
-    /** 线路图下一站 / 前方站（黑点）。 */
     public static final String BMT_NEXT_STATION = "bmt_nextstn";
-    /** 线路图驶过车站（灰点）。 */
     public static final String BMT_PASS_STATION = "bmt_passstn";
-    /** 线路图换乘站（十字圈）。 */
     public static final String BMT_TRANSFER_STATION = "bmt_transferstn";
-    /** bmt 线路图右下角的整条图例（Group 49 素材，含图标、中英文；透明底）。 */
     public static final String BMT_LEGEND = "bmt_legend";
 
-    // ===== 津滨轻轨风格（改造，trt_bmt）=====
-    /** 改造版线路图当前站：蓝底 + 白色左箭头，绘制时按线路色重上色。 */
+    /** 改造版线路图当前站：蓝底白左箭头，绘制时按线路色重上色。 */
     public static final String TRT_BMT_THIS_STATION = "trt_bmt_thisstn";
-    /** 改造版线路图下一站 / 前方站：蓝点，绘制时按线路色重上色。 */
+    /** 改造版下一站：蓝点，绘制时按线路色重上色。 */
     public static final String TRT_BMT_NEXT_STATION = "trt_bmt_nextstn";
 
     private static final Map<String, Sprite> SPRITES = new HashMap<>();
@@ -84,15 +63,11 @@ public final class TrdmSignAssets {
     private TrdmSignAssets() {
     }
 
-    /**
-     * 素材 + 它的不透明像素包围盒。
-     */
+    /** 素材及其不透明像素的包围盒。 */
     public record Sprite(BufferedImage image, int inkX, int inkY, int inkW, int inkH) {
     }
 
-    /**
-     * 取素材（带缓存）。{@code mirror} 为 true 时返回左右翻转后的版本，墨水框也跟着翻。
-     */
+    /** 取素材（带缓存）；mirror=true 返回左右翻转版，墨水框同步翻转。 */
     public static synchronized Sprite sprite(String name, boolean mirror) {
         final String key = mirror ? name + "|m" : name;
         final Sprite cached = SPRITES.get(key);
@@ -128,17 +103,13 @@ public final class TrdmSignAssets {
         return sprite;
     }
 
-    /**
-     * 只要 alpha、其余填成 {@code color} 的着色版本（尖旗 / 色块 / 线路箭头用）。
-     */
+    /** 仅保留 alpha、其余填成 color 的着色版本（尖旗、色块、线路箭头用）。 */
     public static synchronized BufferedImage tinted(String name, int color) {
         final Sprite sprite = tintedSprite(name, color, false);
         return sprite == null ? null : sprite.image();
     }
 
-    /**
-     * 着色版本，且保留（可能镜像过的）墨水框 —— 画线路箭头这类「按墨水框对齐」的素材要用它。
-     */
+    /** 着色版本并保留（可能已镜像的）墨水框，供按墨水框对齐的素材（如线路箭头）使用。 */
     public static synchronized Sprite tintedSprite(String name, int color, boolean mirror) {
         final Sprite sprite = sprite(name, mirror);
         if (sprite == null) {
@@ -161,9 +132,7 @@ public final class TrdmSignAssets {
         return new Sprite(result, sprite.inkX(), sprite.inkY(), sprite.inkW(), sprite.inkH());
     }
 
-    /**
-     * 一次性把吊板要用的素材全读进缓存（在渲染线程调用；之后后台烘焙线程只读缓存）。
-     */
+    /** 一次性预读吊板素材（渲染线程调用）；后台烘焙线程之后只读缓存。 */
     public static synchronized void primeAll() {
         for (final String name : new String[]{STATION_CIRCLE, CURRENT_STATION, TRANSFER_2, TRANSFER_3, HEAD_TAIL,
                 TRANSFER_LABEL, COLOR_LINE, ROUTE_LINE_ARROW, STATION_LOGO, ACCESSIBLE_ELEVATOR, ARROW, MTR_ARROW,
@@ -173,10 +142,7 @@ public final class TrdmSignAssets {
         }
     }
 
-    /**
-     * 素材里各段圆弧原来的颜色，按<b>从正上方顺时针</b>排好 —— 换乘圈按线路色重上色时按这个顺序对应。
-     * 只认「饱和」的像素（圆弧），白底、黑描边都不算。
-     */
+    /** 素材中各段圆弧的原始颜色，从正上方起顺时针排序；重上色时按下标对应，仅取饱和像素（忽略白底、黑描边）。 */
     public static synchronized List<Integer> arcPalette(String name) {
         final List<Integer> cached = PALETTES.get(name);
         if (cached != null) {
@@ -191,10 +157,7 @@ public final class TrdmSignAssets {
         return palette;
     }
 
-    /**
-     * 把素材上的各段圆弧改成给定颜色（颜色个数少于圆弧数时循环使用），白底和黑描边原样保留。
-     * 素材读不到或找不到圆弧时返回 null。
-     */
+    /** 按给定颜色重上各段圆弧（颜色不足时循环），保留白底与黑描边；素材缺失或无圆弧返回 null。 */
     public static synchronized BufferedImage recolored(String name, int[] colors) {
         if (colors == null || colors.length == 0) {
             return null;
@@ -231,16 +194,12 @@ public final class TrdmSignAssets {
         return result;
     }
 
-    /**
-     * 把素材里「有颜色的主体」换成 {@code color}，白色部分（比如当前站圆圈里的白箭头、
-     * 圆圈外的白色留白）原样保留。用于改造版的当前站 / 下一站图标：素材本身是 9 号线的蓝色，
-     * 但实际线路可能是别的颜色。
-     */
+    /** 将有色主体换成 color，保留白色部分（白箭头、外圈留白）；用于原素材为 9 号线蓝色的改造版线路图标。 */
     public static synchronized BufferedImage recoloredBody(String name, int color) {
         return recoloredBody(name, color, false);
     }
 
-    /** 同上，但可以先左右翻转素材（箭头方向反过来时用）。 */
+    /** 同前，可先左右翻转素材（箭头反向时用）。 */
     public static synchronized BufferedImage recoloredBody(String name, int color, boolean mirror) {
         final Sprite sprite = sprite(name, mirror);
         if (sprite == null) {
@@ -282,7 +241,7 @@ public final class TrdmSignAssets {
         return result;
     }
 
-    /** 素材里除白色以外的主体平均亮度（用来判断「蓝底」有多亮，重上色时当作 coverage=1 的基准）。 */
+    /** 素材中非白主体的平均亮度，作为重上色时 coverage=1 的基准；无主体时返回 60。 */
     private static int dominantBodyLuminance(BufferedImage image) {
         long sum = 0;
         long count = 0;
@@ -308,7 +267,7 @@ public final class TrdmSignAssets {
                 + 0.114F * (rgb & 0xFF));
     }
 
-    private static List<Integer> detectArcs(BufferedImage image) {        // 每桶累计：x 和、y 和、像素数、r 和、g 和、b 和
+    private static List<Integer> detectArcs(BufferedImage image) {        // 每桶依次累计：x 和、y 和、像素数、r 和、g 和、b 和。
         final Map<Integer, long[]> buckets = new HashMap<>();
         final int width = image.getWidth();
         final int height = image.getHeight();
@@ -322,7 +281,7 @@ public final class TrdmSignAssets {
                 if (!isSaturated(rgb)) {
                     continue;
                 }
-                // 按 3 bit/通道聚类：平涂的弧会被合成一桶，抗锯齿的过渡色各自成小桶
+                // 按每通道 3 bit 聚类：平涂弧合成一桶，抗锯齿过渡色各自成小桶。
                 final int key = ((rgb >> 21) & 0x7) << 6 | ((rgb >> 13) & 0x7) << 3 | ((rgb >> 5) & 0x7);
                 final long[] bucket = buckets.computeIfAbsent(key, ignored -> new long[6]);
                 bucket[0] += x;
@@ -356,7 +315,7 @@ public final class TrdmSignAssets {
             final int rgb = ((int) (bucket[3] / count) << 16) | ((int) (bucket[4] / count) << 8) | (int) (bucket[5] / count);
             boolean duplicate = false;
             for (final int existing : colors) {
-                // distance 返回的是欧氏距离的平方，这里 60² 以内算同一段圆弧（素材里的弧带渐变，会分成两桶）
+                // distance 是欧氏距离的平方，3600（60²）内视为同一段弧；弧带渐变会分桶，需合并。
                 if (distance(existing, rgb) < 3600) {
                     duplicate = true;
                     break;
@@ -366,7 +325,7 @@ public final class TrdmSignAssets {
                 continue;
             }
             colors.add(rgb);
-            // 从正上方顺时针的角度：0° 在 12 点，90° 在 3 点
+            // 从正上方起顺时针计角：0° 在 12 点，90° 在 3 点。
             angles.add(Math.toDegrees(Math.atan2(bucket[0] / (double) count - centerX,
                     centerY - bucket[1] / (double) count)));
         }
@@ -377,8 +336,7 @@ public final class TrdmSignAssets {
         for (int i = 0; i < index.length; i++) {
             index[i] = i;
         }
-        // 按重心角度排序：左(−90°) → 上(0°) → 右(+90°) → 下(±180°)。
-        // 素材实测下来第一段正好是「参考图里放当前线路色」的那一段（两段弧是上方、三段弧是左侧）。
+        // 按重心角排序：左(−90°)→上(0°)→右(+90°)→下(±180°)；首段即当前线路色对应的弧。
         Arrays.sort(index, (a, b) -> Double.compare(orderAngles[a], orderAngles[b]));
 
         final List<Integer> result = new ArrayList<>(ordered.length);
@@ -417,9 +375,7 @@ public final class TrdmSignAssets {
         return dr * dr + dg * dg + db * db;
     }
 
-    /**
-     * 离线预览用：直接从磁盘目录装载素材（游戏里没有 Minecraft 实例的场合）。
-     */
+    /** 离线预览用：直接从磁盘目录装载素材，不依赖 Minecraft 实例。 */
     public static synchronized void primeFromDirectory(Path directory) {
         final String[] names = {
                 STATION_CIRCLE, CURRENT_STATION, TRANSFER_2, TRANSFER_3, HEAD_TAIL,
@@ -437,8 +393,7 @@ public final class TrdmSignAssets {
                 if (image != null) {
                     SPRITES.put(name, toSprite(image));
                 }
-            } catch (Exception e) {
-                e.printStackTrace();
+            } catch (Exception ignored) {
             }
         }
     }
@@ -486,9 +441,7 @@ public final class TrdmSignAssets {
         return new Sprite(flipped, width - (sprite.inkX() + sprite.inkW()), sprite.inkY(), sprite.inkW(), sprite.inkH());
     }
 
-    /**
-     * 把整张素材画进以 {@code (centerX, centerY)} 为中心、边长 {@code size} 的方框里（素材按自身宽高比塞进去）。
-     */
+    /** 将整张素材按自身宽高比居中画入边长 size 的方框。 */
     public static void drawSprite(Graphics2D graphics, BufferedImage image, float centerX, float centerY, float size) {
         if (image == null || size <= 0) {
             return;
@@ -501,9 +454,7 @@ public final class TrdmSignAssets {
                 0, 0, image.getWidth(), image.getHeight(), null);
     }
 
-    /**
-     * 把素材<b>不透明部分</b>对齐到 {@code (x, y, width, height)} 这个框（素材四周的留白不算）。
-     */
+    /** 将素材不透明部分对齐到 (x,y,width,height) 方框，忽略四周留白。 */
     public static void drawSpriteInk(Graphics2D graphics, Sprite sprite, float x, float y, float width, float height) {
         if (sprite == null || width <= 0 || height <= 0) {
             return;
@@ -519,9 +470,6 @@ public final class TrdmSignAssets {
                 0, 0, image.getWidth(), image.getHeight(), null);
     }
 
-    /**
-     * 取素材并在画不了时安全返回 null（只在渲染线程第一次调用会真的读盘）。
-     */
     private static BufferedImage loadMinecraft(String name) {
         try {
             final ResourceLocation location = new ResourceLocation(Trdm.MOD_ID, "textures/block/sign/" + name + ".png");
@@ -531,8 +479,7 @@ public final class TrdmSignAssets {
                     return ImageIO.read(stream);
                 }
             }
-        } catch (Exception e) {
-            e.printStackTrace();
+        } catch (Exception ignored) {
         }
         return null;
     }

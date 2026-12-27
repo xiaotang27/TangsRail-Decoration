@@ -5,18 +5,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
 
-/**
- * 积木脚本的校验、编译与执行。
- * <p>
- * v1 的块集合：
- * <ul>
- *   <li>帽子：{@code on_fare}</li>
- *   <li>语句：设置票价、增加票价、乘系数、封顶、保底、取整、如果/否则</li>
- *   <li>数值：数字、区间数、站数、里程、收费区差、加减乘除、最小/最大、区间阶梯表、里程阶梯表</li>
- *   <li>布尔：比较、且、或、非</li>
- * </ul>
- * 金额在脚本层用“元”（double），执行结束换算成分；执行有步数与深度上限。
- */
+/** 积木脚本的校验、编译与执行：支持票价修改、封顶、保底、取整、条件及数值/布尔运算；脚本层金额用元（double），结束换算成分，执行有步数与深度上限。 */
 public final class ScriptCompiler {
 
     public static final int MAX_STEPS = 10_000;
@@ -40,7 +29,7 @@ public final class ScriptCompiler {
             "set_fare", "add_fare", "multiply_fare", "cap_fare", "floor_fare",
             "discount_fare", "surcharge", "set_var");
 
-    /** 编译结果：成功时 {@code compiled} 非空，失败时 {@code errors} 非空。 */
+    /** 编译结果：成功 compiled 非空，失败 errors 非空。 */
     public record Result(CompiledScript compiled, List<String> errors) {
     }
 
@@ -99,8 +88,6 @@ public final class ScriptCompiler {
         }
         return new Result(new CompiledScript(copy, copyNodes), List.of());
     }
-
-    // ===== 校验 =====
 
     private static final class Validation {
 
@@ -373,8 +360,6 @@ public final class ScriptCompiler {
         }
     }
 
-    // ===== 执行 =====
-
     public static final class CompiledScript {
 
         private final FareScript script;
@@ -393,7 +378,7 @@ public final class ScriptCompiler {
             return script;
         }
 
-        /** @return 票价（元）；脚本决定不设置票价或运行失败时抛异常。 */
+    /** 返回票价（元）；未设置票价或运行失败抛异常。 */
         public double run(ScriptContext context) {
             return run(context, null);
         }
@@ -403,7 +388,7 @@ public final class ScriptCompiler {
             return runInternal(context, resolver);
         }
 
-        /** 记录每条被执行语句的前后票价；不记录值块的递归。 */
+    /** 记录执行语句的前后票价，不含值块递归。 */
         public ExecutionTrace runTraced(ScriptContext context, RuleResolver resolver) {
             traceSteps = new java.util.ArrayList<>();
             try {

@@ -2,11 +2,7 @@ package top.xiaotang27.trdm.fare;
 
 import java.util.Set;
 
-/**
- * 报价时的非规则上下文：时间、交通卡当日/当月统计与政策资格。
- * <p>
- * 单程票、通票试算等没有交通卡时传 {@link #ZERO}。
- */
+/** 报价上下文：时间、交通卡日/月统计与政策资格；无交通卡传 ZERO。 */
 public record QuoteEnvironment(int hour, int minute, int weekday,
                                long cardDayRides, long cardDayAmountCents,
                                long cardMonthRides, long cardMonthAmountCents,

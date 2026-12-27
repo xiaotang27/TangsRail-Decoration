@@ -9,18 +9,15 @@ import top.xiaotang27.trdm.board.SignCanvas;
 import java.util.function.Consumer;
 
 /**
- * 贴图源区域框选（v1.5）：在贴图上拖一个矩形，确认后只改元素的 u/v/sw/sh。
- *
- * <p>坐标全部是**贴图像素**；动图只画第一帧、也只允许框第一帧（与 v1 的渲染一致）。
- * 取消 / Esc 不改文档；编辑器自己负责快照与撤销。
+ * 贴图源区域框选：在贴图上拖矩形，确认后只改元素的 u/v/sw/sh。
+ * 坐标单位是贴图像素；动图只绘制并只能框选第一帧。取消 / Esc 不改文档，快照与撤销由编辑器负责。
  */
 public class TextureCropScreen extends TrdmScreenBase {
 
-    /** 框选结果，单位是贴图像素。 */
+    /** 框选区域，单位是贴图像素。 */
     public record Region(int u, int v, int sw, int sh) {
     }
 
-    // ===== 浅色主题（与贴图浏览器 / 编辑器一致）=====
     private static final int PANEL = 0xFFD9D9D9;
     private static final int PANEL_HEAD = 0xFF878787;
     private static final int ROW = 0xFFAFAFAF;
@@ -66,7 +63,7 @@ public class TextureCropScreen extends TrdmScreenBase {
     /** 可用源区域（动图＝第一帧）；缺图时为 0。 */
     private int sourceW;
     private int sourceH;
-    /** 整张纹理尺寸（用于提示 / blit 的 textureWidth/Height）。 */
+    /** 整张纹理尺寸（供提示与 blit 使用）。 */
     private int fullW;
     private int fullH;
     private boolean available;
@@ -115,9 +112,7 @@ public class TextureCropScreen extends TrdmScreenBase {
         return null;
     }
 
-    // ===== 布局 =====
-
-    /** 当前整数/浮点显示倍率；贴图按这个倍率画进舞台。 */
+    /** 贴图到舞台的显示倍率（上限 16）。 */
     private float zoom() {
         if (!available) {
             return 1F;
@@ -151,8 +146,6 @@ public class TextureCropScreen extends TrdmScreenBase {
         return displayY() + texY * zoom();
     }
 
-    // ===== 渲染 =====
-
     @Override
     protected void renderPage(final GuiGraphics gg, final float mx, final float my) {
         rect(gg, 0, 0, DESIGN_W, DESIGN_H, 0xFF171717);
@@ -161,7 +154,6 @@ public class TextureCropScreen extends TrdmScreenBase {
         renderButton(gg, CANCEL_X, BTN_Y, BTN_W, BTN_H, "gui.trdm.crop.cancel", true, mx, my);
         renderButton(gg, CONFIRM_X, BTN_Y, BTN_W, BTN_H, "gui.trdm.crop.confirm", available, mx, my);
 
-        // 舞台
         rect(gg, STAGE_X, STAGE_Y, STAGE_W, STAGE_H, PANEL_HEAD);
         rect(gg, STAGE_X + 1F, STAGE_Y + 1F, STAGE_W - 2F, STAGE_H - 2F, PANEL);
 
@@ -185,13 +177,13 @@ public class TextureCropScreen extends TrdmScreenBase {
                 enabled ? INK : DISABLED);
     }
 
-    /** 棋盘格 + 贴图（只画可用区域；动图不会把帧条画出来）。 */
+    /** 棋盘格 + 贴图，只画可用区域（动图仅第一帧）。 */
     private void renderTexture(final GuiGraphics gg) {
         final float x = displayX();
         final float y = displayY();
         final float w = displayW();
         final float h = displayH();
-        // 棋盘格（8 设计 px 一格，随显示尺寸变化会自动缩放密度）
+        // 棋盘格：8 设计 px 一格
         final float cell = 8F;
         for (float cy = 0F; cy < h; cy += cell) {
             for (float cx = 0F; cx < w; cx += cell) {
@@ -205,7 +197,6 @@ public class TextureCropScreen extends TrdmScreenBase {
         pose.pushPose();
         pose.translate(originX + x * scale, originY + y * scale, 0F);
         pose.scale(zoom() * scale, zoom() * scale, 1F);
-        // 只取可用源区域（动图第一帧），uv 起点为 0
         gg.setColor(1F, 1F, 1F, 1F);
         gg.blit(location, 0, 0, sourceW, sourceH, 0, 0, sourceW, sourceH, fullW, fullH);
         gg.setColor(1F, 1F, 1F, 1F);
@@ -223,12 +214,10 @@ public class TextureCropScreen extends TrdmScreenBase {
         final float dy = displayY();
         final float dw = displayW();
         final float dh = displayH();
-        // 选区外压暗
         rect(gg, dx, dy, dw, y - dy, 0x80000000);
         rect(gg, dx, y + h, dw, dy + dh - (y + h), 0x80000000);
         rect(gg, dx, y, x - dx, h, 0x80000000);
         rect(gg, x + w, y, dx + dw - (x + w), h, 0x80000000);
-        // 选区边框 + 四角
         rect(gg, x, y, w, 1F, SELECTION);
         rect(gg, x, y + h - 1F, w, 1F, SELECTION);
         rect(gg, x, y, 1F, h, SELECTION);
@@ -237,7 +226,7 @@ public class TextureCropScreen extends TrdmScreenBase {
             rect(gg, corner[0] - 2F, corner[1] - 2F, 5F, 5F, 0xFF000000);
             rect(gg, corner[0] - 1F, corner[1] - 1F, 3F, 3F, PAPER);
         }
-        // 放大时画像素网格，方便对到 GUI 精灵的格子上
+        // 放大时叠加像素网格，便于对齐 GUI 精灵
         if (zoom() >= 4F) {
             for (int px = 0; px <= sourceW; px++) {
                 rect(gg, textureToDesignX(px), dy, 1F, dh, 0x22000000);
@@ -290,8 +279,6 @@ public class TextureCropScreen extends TrdmScreenBase {
         return Component.literal(text + "…");
     }
 
-    // ===== 点击 / 拖拽 =====
-
     @Override
     protected boolean clickPage(final float mx, final float my) {
         if (hit(mx, my, WHOLE_X, BTN_Y, BTN_W, BTN_H)) {
@@ -315,7 +302,7 @@ public class TextureCropScreen extends TrdmScreenBase {
             return true;
         }
         if (available && hit(mx, my, displayX(), displayY(), displayW(), displayH())) {
-            // 先不重置选区：单击只看不动，拖起来才重新框
+            // 单击不重置选区，拖动才重新框选
             dragging = true;
             dragMoved = false;
             dragStartU = pixelX(mx);

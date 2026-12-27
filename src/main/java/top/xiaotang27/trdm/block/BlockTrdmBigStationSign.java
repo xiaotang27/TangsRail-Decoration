@@ -30,24 +30,19 @@ import net.minecraft.world.phys.shapes.VoxelShape;
 import top.xiaotang27.trdm.Trdm;
 import top.xiaotang27.trdm.client.TrdmControlClient;
 
-/**
- * 大站名牌：横向大牌，深灰底板 + 地铁标志 + 线路编号块 + 本站站名 + 右边出口字母，
- * 牌高 3/4 格、贴墙挂。
- */
+/** 大站名牌：横向大牌，深灰底板 + 地铁标志 + 线路编号块 + 本站站名 + 右侧出口字母；牌高 3/4 格，贴墙挂。 */
 public class BlockTrdmBigStationSign extends BaseEntityBlock {
 
     public static final DirectionProperty FACING = BlockStateProperties.HORIZONTAL_FACING;
-    /** 选中的出口名（MTR 车站出口，如「A」「B1」）；空串 = 不显示出口字母。 */
+    /** 选中的 MTR 出口名（如「A」「B1」）；空串 = 不显示出口字母。 */
     public static final String KEY_EXIT_NAME = "exit_name";
     /** 站名后缀用 ZHAN（true）还是 STATION（false）。 */
     public static final String KEY_ZHAN_STYLE = "zhan_style";
     /** 是否画成「站名 + 无障碍电梯」牌。 */
     public static final String KEY_ELEVATOR = "elevator";
-    /** 这一格是否被设置过（老存档里只存了出口的牌子没有这个标记）。 */
+    /** 这一格是否被设置过；老存档只存出口时没有此标记。 */
     public static final String KEY_CONFIGURED = "configured";
-    /** 牌高（格）：3/4。 */
     public static final float PLATE_HEIGHT = 12F / 16F;
-    /** 底板厚度（格）。 */
     public static final float BOARD_THICKNESS = 1F / 16F;
 
     public BlockTrdmBigStationSign() {
@@ -70,7 +65,7 @@ public class BlockTrdmBigStationSign extends BaseEntityBlock {
         return RenderShape.INVISIBLE;
     }
 
-    /** 碰撞箱：和牌面同一位置同一朝向（贴墙那一侧的 1/16 板，牌高 3/4）。 */
+    /** 碰撞箱：与牌面同位置同朝向的贴墙 1/16 板，高 3/4 格。 */
     @Override
     public VoxelShape getShape(BlockState state, BlockGetter world, BlockPos pos, CollisionContext context) {
         return IBlock.getVoxelShapeByDirection(0, 2, 15, 16, 14, 16, IBlock.getStatePropertySafe(state, FACING));
@@ -91,7 +86,7 @@ public class BlockTrdmBigStationSign extends BaseEntityBlock {
         if (world.isClientSide) {
             if (BlockTrdmPSDControl.isHoldingBrush(player)
                     && world.getBlockEntity(pos) instanceof TileEntityTrdmBigStationSign sign) {
-                // 刷子右键 → 站名后缀 / 无障碍电梯牌 / 出口，三样都在同一个菜单里
+                // 刷子右键：站名后缀 / 无障碍电梯牌 / 出口都在同一个菜单
                 TrdmControlClient.openBigSignMenu(pos, sign.getExitName(), sign.isZhanStyle(), sign.isElevator());
             }
             return InteractionResult.SUCCESS;
@@ -99,9 +94,7 @@ public class BlockTrdmBigStationSign extends BaseEntityBlock {
         return BlockTrdmPSDControl.isHoldingBrush(player) ? InteractionResult.SUCCESS : InteractionResult.PASS;
     }
 
-    /**
-     * 方块实体：整段牌共用的三项 —— 出口名、站名后缀、无障碍电梯牌。
-     */
+    /** 方块实体：整段牌共用出口名、站名后缀、无障碍电梯牌三项。 */
     public static class TileEntityTrdmBigStationSign extends BlockEntity {
 
         private String exitName = "";
@@ -113,7 +106,7 @@ public class BlockTrdmBigStationSign extends BaseEntityBlock {
             this(Trdm.BIG_SIGN_1_BE, pos, state);
         }
 
-        /** 悬挂款共用同一套数据（出口 / 后缀 / 无障碍电梯），只是方块实体类型不同。 */
+        /** 悬挂款共用同一套数据，仅方块实体类型不同。 */
         protected TileEntityTrdmBigStationSign(BlockEntityType<?> type, BlockPos pos, BlockState state) {
             super(type, pos, state);
         }
@@ -130,7 +123,7 @@ public class BlockTrdmBigStationSign extends BaseEntityBlock {
             return elevator;
         }
 
-        /** 这一格有没有被设置过：渲染端据此挑「整段牌的数据源」，刚放的空格子不会覆盖整段。 */
+        /** 这一格是否设置过：渲染端据此选整段牌的数据源，刚放的空格子不会覆盖整段。 */
         public boolean isConfigured() {
             return configured;
         }

@@ -4,7 +4,7 @@ import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 
-/** 售票机 / 客服终端共用的浅色窗口、带阴影的按钮、数字键盘和弹窗。 */
+/** 售票机 / 客服终端共用的浅色主题绘制工具。 */
 final class TicketUi {
 
     static final float PANEL_X = 90F;
@@ -17,7 +17,7 @@ final class TicketUi {
     static final float KEY_H = 24F;
     static final float KEY_GAP = 6F;
 
-    // 参考图的浅灰主题
+    // 浅灰主题
     static final int BG = 0xFFD2D2D2;
     static final int BG_LIGHT = 0xFFF4F4F4;
     static final int BORDER = 0xFF6E6E6E;
@@ -61,7 +61,7 @@ final class TicketUi {
         }
     }
 
-    /** 设计稿里的 tangsrail Decoration 横版 logo。 */
+    /** tangsrail Decoration 横版 logo。 */
     static void logo(TrdmScreenBase host, GuiGraphics guiGraphics, float x, float y, float height) {
         final float width = height * 610F / 270F;
         host.image(guiGraphics, LOGO, x, y, width, height);
@@ -105,7 +105,6 @@ final class TicketUi {
         }
     }
 
-    /** 返回按下的键（"1".."9" / "<" / "OK"），没按到返回 null。 */
     static String keypadHit(float x, float y, float mx, float my) {
         for (int index = 0; index < KEYS.length; index++) {
             final int column = index % 3;
@@ -145,7 +144,7 @@ final class TicketUi {
                 && my >= y + height - 40F && my < y + height - 16F;
     }
 
-    /** 客服终端的三色业务卡：参考图里卡片右下角有明显投影。 */
+    /** 客服终端业务卡（带右下投影）。 */
     static void card(TrdmScreenBase host, GuiGraphics guiGraphics, float x, float y, float w, float h,
                      ResourceLocation icon, int color, Component title, Component subtitle,
                      float mx, float my) {

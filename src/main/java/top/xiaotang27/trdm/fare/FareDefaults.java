@@ -7,12 +7,7 @@ import top.xiaotang27.trdm.ticket.PassRules;
 
 import java.util.List;
 
-/**
- * 默认票务配置：三条基础规则 + 三种默认通票模板，线路默认不绑定（未绑定 = MTR 原版公式）。
- * <p>
- * 三条预设规则本身就是积木脚本（统一票价、区间阶梯、里程阶梯），
- * 不经过旧的固定字段类型；旧存档仍由 {@link FareJson} 在读取时迁移。
- */
+/** 默认配置：统一票价、区间阶梯、里程阶梯三条积木规则和三种通票模板；线路默认不绑定（回退 MTR 原版），旧存档由 FareJson 读取时迁移。 */
 public final class FareDefaults {
 
     private FareDefaults() {

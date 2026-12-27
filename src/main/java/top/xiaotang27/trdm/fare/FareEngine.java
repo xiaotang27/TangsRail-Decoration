@@ -8,17 +8,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-/**
- * 报价引擎。
- * <p>
- * 两套模式：
- * <ul>
- *   <li>{@link FareConfig.Mode#MTR_VANILLA}：整程按 MTR 原版公式 {@code 2 + |收费区差|}；</li>
- *   <li>{@link FareConfig.Mode#CUSTOM}：求最短路径，按线路切段，每段用该线路绑定的规则算价；
- *       未绑定规则的线路回退 MTR 原版公式。各段相加后扣换乘优惠。</li>
- * </ul>
- * 每段用该规则自己的 {@code maxFare} 封顶；全局最高票价只用于无票补票，不封顶总价。
- */
+/** 报价引擎。MTR_VANILLA 按 2+|收费区差|；CUSTOM 沿最短路径按线路切段，每段用绑定规则（未绑定回退原版），汇总后减换乘优惠。每段仅受自身 maxFare 封顶；全局最高票价只用于补票，不封顶总价。 */
 public final class FareEngine {
 
     public static final long VANILLA_BASE_CENTS = 200L;
@@ -31,7 +21,7 @@ public final class FareEngine {
         return quote(config, graph, fromId, toId, dimension, Map.of(), QuoteEnvironment.ZERO);
     }
 
-    /** 带交通卡常客统计的报价；单程票/通票传空表即可。 */
+    /** 带交通卡常客统计的报价；无卡传空表。 */
     public static FareQuote quote(FareConfig config, FareGraph graph, long fromId, long toId,
                                   String dimension, Map<String, CardRuleStats> cardStats) {
         return quote(config, graph, fromId, toId, dimension, cardStats, QuoteEnvironment.ZERO);
@@ -57,7 +47,7 @@ public final class FareEngine {
             return new FareQuote(cap, cap, false, 0L, List.of());
         }
         if (path.edges().isEmpty()) {
-            // 同站进出：没有线路可切段，按 MTR 原版起步价处理。
+        // 同站进出无可切段，按 MTR 原版起步价。
             final long fare = vanillaFare(from, to);
             return new FareQuote(fare, cap, true, 0L, List.of(vanillaLeg(fare)));
         }
@@ -77,7 +67,7 @@ public final class FareEngine {
                     leg.routeId, leg.routeName,
                     stats.getOrDefault(leg.rule.id, CardRuleStats.ZERO), env, resolver);
             boolean capped = false;
-            // 积木规则的封顶由脚本里的“封顶”积木负责；旧版 maxFare 只对旧规则类型生效。
+            // 积木规则由脚本内的封顶积木处理；maxFare 仅对非脚本规则生效。
             if (leg.rule.kind != FareRule.Kind.SCRIPT
                     && leg.rule.maxFareCents > 0L && fare > leg.rule.maxFareCents) {
                 fare = leg.rule.maxFareCents;
@@ -100,7 +90,7 @@ public final class FareEngine {
         return new FareQuote.FareLeg(0L, "", FareRule.VANILLA_ID, FareRule.VANILLA_NAME, 0L, 0L, fare, false);
     }
 
-    /** 先把相邻同线路的边合成一段，再按“同一规则”合并相邻段。 */
+    /** 相邻同线路边先合段，再合并相邻同规则段。 */
     private static List<Leg> segments(FareGraph.Path path, FareConfig config, String dimension) {
         final List<Leg> legs = new ArrayList<>();
         for (final FareGraph.Edge edge : path.edges()) {
@@ -132,7 +122,6 @@ public final class FareEngine {
         return rule == null ? FareRule.vanilla() : rule;
     }
 
-    /** 报价过程中的分段草稿。 */
     private static final class Leg {
 
         private final long routeId;

@@ -17,24 +17,16 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 
-/**
- * PIS 屏幕用的位图素材。
- * <p>
- */
+/** PIS 屏幕的位图素材缓存。 */
 public final class TrdmPisAssets {
 
-    /** 背景板。 */
     public static final String BACKGROUND = "tjpids";
-    /** 车厢：头车。 */
     public static final String CAR_HEAD = "tc";
-    /** 车厢：中间车。 */
     public static final String CAR_MIDDLE = "zj";
-    /** 车厢：尾车。 */
     public static final String CAR_TAIL = "0tc";
-    /** 默认广告（资源包没给广告时用）。 */
+    /** 资源包未提供广告时的默认图。 */
     public static final String AD_DEFAULT = "adsdef";
 
-    /** 内置素材所在目录（相对 assets/trdm）。 */
     public static final String DIRECTORY = "textures/block/pis/";
 
     private static final Map<String, BufferedImage> IMAGES = new HashMap<>();
@@ -42,26 +34,15 @@ public final class TrdmPisAssets {
     private static final Map<String, Gif> GIFS = new HashMap<>();
     private static final Set<String> MISSING = new HashSet<>();
 
-    /**
-     * 动图最多解这么多帧。
-     */
     private static final int MAX_GIF_FRAMES = 120;
-    /**
-     * 一张动图所有帧占用内存的上限（字节）。广告区在版面上只有 720×432，
-     * 超过这个预算就把每帧缩小 —— 资源包塞个 1080p 的大 gif 也不会把客户端撑爆。
-     */
+    /** 单张 GIF 全部帧的内存上限，超出则降分辨率。 */
     private static final long GIF_BUDGET_BYTES = 32L * 1024 * 1024;
 
     private TrdmPisAssets() {
     }
 
-    /**
-     * 一张动图：所有帧 + 每帧停留毫秒。
-     * @param frames  帧
-     */
     public record Gif(List<BufferedImage> frames, int[] delays, int totalMs) {
 
-        /** 按时间取第几帧（循环播放）。 */
         public int frameAt(long nowMs) {
             if (frames.isEmpty() || totalMs <= 0) {
                 return 0;
@@ -76,13 +57,12 @@ public final class TrdmPisAssets {
             return frames.size() - 1;
         }
 
-        /** 按时间取当前帧。 */
         public BufferedImage imageAt(long nowMs) {
             return frames.get(frameAt(nowMs));
         }
     }
 
-    /** 内置素材（背景 / 车厢 / 默认广告）。 */
+    /** 读取内置素材位图。 */
     public static synchronized BufferedImage image(String name) {
         final BufferedImage cached = IMAGES.get(name);
         if (cached != null || MISSING.contains(name)) {
@@ -97,7 +77,7 @@ public final class TrdmPisAssets {
         return loaded;
     }
 
-    /** 广告图（可以是任何资源包里的图）。 */
+    /** 读取任意资源包中的广告图。 */
     public static synchronized BufferedImage ad(ResourceLocation location) {
         if (location == null) {
             return null;
@@ -118,13 +98,13 @@ public final class TrdmPisAssets {
         return loaded;
     }
 
-    /** 这个资源是不是动图（按扩展名判断）。 */
+    /** 按扩展名识别 GIF。 */
     public static boolean isGif(ResourceLocation location) {
-        // 资源路径一定是小写；不用 toLowerCase 造临时字符串
+        // 资源路径已规范为小写，免去 toLowerCase。
         return location != null && location.getPath().endsWith(".gif");
     }
 
-    /** 动图（拆好帧的那个）；不是动图或读不到返回 null。 */
+    /** 解码并缓存 GIF；非 GIF 或失败返回 {@code null}。 */
     public static synchronized Gif gif(ResourceLocation location) {
         if (!isGif(location)) {
             return null;
@@ -143,7 +123,7 @@ public final class TrdmPisAssets {
         return loaded;
     }
 
-    /** 资源包重载后清空缓存（图片可能被换掉了）。 */
+    /** 资源包重载时清空全部图片缓存与视频。 */
     public static synchronized void clear() {
         IMAGES.clear();
         ADS.clear();
@@ -159,30 +139,26 @@ public final class TrdmPisAssets {
                 return null;
             }
             try (final InputStream stream = resource.get().open()) {
-                return clampImage(ImageIO.read(stream), location);
+                return clampImage(ImageIO.read(stream));
             }
-        } catch (Exception e) {
-            e.printStackTrace();
+        } catch (Exception ignored) {
             return null;
         }
     }
 
-    /** 静态广告最大宽度：广告区在版面上只有 720 像素宽，比这更大的图纯浪费内存。 */
+    /** 静态广告最大宽度；版面广告区仅 720 px 宽，更大纯属浪费。 */
     private static final int MAX_AD_WIDTH = 1280;
 
-    /** 过大的静态图先缩小再进缓存（资源包塞张 4K 图也不会一下吃 30MB）。 */
-    private static BufferedImage clampImage(BufferedImage image, ResourceLocation location) {
+    /** 超宽静态图先缩小再缓存，控制内存占用。 */
+    private static BufferedImage clampImage(BufferedImage image) {
         if (image == null || image.getWidth() <= MAX_AD_WIDTH) {
             return image;
         }
         final int width = MAX_AD_WIDTH;
         final int height = Math.max(1, Math.round(image.getHeight() * (width / (float) image.getWidth())));
-        Trdm.LOGGER.info("[pis ads] {} 太大（{}x{}），缩到 {}x{}",
-                location.getPath(), image.getWidth(), image.getHeight(), width, height);
         return scaleTo(image, width, height);
     }
 
-    /** 缩放到指定尺寸（已经是这个尺寸就原样返回）。 */
     private static BufferedImage scaleTo(BufferedImage source, int width, int height) {
         if (source == null) {
             return null;
@@ -204,10 +180,7 @@ public final class TrdmPisAssets {
         return target;
     }
 
-    /**
-     * 把一个 gif 拆成帧：用 JDK 自带的 gif 解码器逐帧读，帧间隔从
-     * {@code GraphicControlExtension.delayTime}（百分之一秒）里取。
-     */
+    /** 用 JDK 解码 GIF 各帧；帧延迟取 {@code GraphicControlExtension.delayTime}（1/100 s）。 */
     private static Gif readGif(ResourceLocation location) {
         try {
             final Optional<Resource> resource = Minecraft.getInstance().getResourceManager().getResource(location);
@@ -228,7 +201,7 @@ public final class TrdmPisAssets {
                 try {
                     reader.setInput(input, false, false);
                     final int count = Math.min(MAX_GIF_FRAMES, Math.max(1, reader.getNumImages(true)));
-                    // 先按「帧数 × 尺寸」算该缩到多大，保证整段动图的内存不超预算
+                    // 先按帧数乘单帧尺寸估算内存，统一缩放以满足预算。
                     final int sourceWidth = Math.max(1, reader.getWidth(0));
                     final int sourceHeight = Math.max(1, reader.getHeight(0));
                     final long fullBytes = (long) count * sourceWidth * sourceHeight * 4L;
@@ -237,10 +210,6 @@ public final class TrdmPisAssets {
                             : 1.0D;
                     final int targetWidth = Math.max(1, (int) Math.round(sourceWidth * downscale));
                     final int targetHeight = Math.max(1, (int) Math.round(sourceHeight * downscale));
-                    if (downscale < 1.0D) {
-                        Trdm.LOGGER.info("[pis ads] {} 太大（{} 帧 {}x{}），缩到 {}x{}",
-                                location.getPath(), count, sourceWidth, sourceHeight, targetWidth, targetHeight);
-                    }
                     final List<BufferedImage> frames = new java.util.ArrayList<>(count);
                     final int[] delays = new int[count];
                     int total = 0;
@@ -263,13 +232,12 @@ public final class TrdmPisAssets {
                     reader.dispose();
                 }
             }
-        } catch (Exception e) {
-            Trdm.LOGGER.warn("[pis ads] gif 读不了 {} : {}", location, e.toString());
+        } catch (Exception ignored) {
             return null;
         }
     }
 
-    /** 一帧停多久（毫秒）；gif 里没写就按 100ms。 */
+    /** 帧延时（毫秒），缺省 100 ms。 */
     private static int readGifDelay(javax.imageio.ImageReader reader, int index) {
         try {
             final org.w3c.dom.Node root = reader.getImageMetadata(index)
@@ -285,14 +253,11 @@ public final class TrdmPisAssets {
                 }
             }
         } catch (Exception ignored) {
-            // 没有元数据就按默认
         }
         return 100;
     }
 
-    /**
-     * 离线预览用：直接从磁盘目录读内置素材。
-     */
+    /** 离线预览：从磁盘目录预载内置素材。 */
     public static synchronized void primeFromDirectory(Path directory) {
         for (final String name : new String[]{BACKGROUND, CAR_HEAD, CAR_MIDDLE, CAR_TAIL, AD_DEFAULT}) {
             try {
@@ -304,8 +269,7 @@ public final class TrdmPisAssets {
                 if (image != null) {
                     IMAGES.put(name, image);
                 }
-            } catch (Exception e) {
-                e.printStackTrace();
+            } catch (Exception ignored) {
             }
         }
     }

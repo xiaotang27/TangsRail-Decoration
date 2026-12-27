@@ -3,19 +3,14 @@ package top.xiaotang27.trdm.fare.script;
 import java.util.ArrayList;
 import java.util.List;
 
-/**
- * 一条积木脚本：一个帽子块 + 若干节点。
- * <p>
- * v1 只有一种帽子：{@code on_fare}（当计算票价）。
- */
+/** 积木脚本：一个 on_fare 帽子块加若干节点，用于计算票价。 */
 public final class FareScript {
 
-    /** 2：里程阶梯表/里程上下文的单位从米改为公里。 */
+    /** Schema 2：里程单位由米改为公里。 */
     public static final int SCHEMA_VERSION = 2;
     public static final int MAX_NODES = 200;
 
     public int schemaVersion = SCHEMA_VERSION;
-    /** 帽子块节点 ID。 */
     public String hat = "";
     public final List<ScriptNode> nodes = new ArrayList<>();
 

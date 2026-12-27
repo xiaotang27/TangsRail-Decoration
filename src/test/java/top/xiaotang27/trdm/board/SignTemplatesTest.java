@@ -9,7 +9,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/** 内置模板（M5）的数据校验：非空、不超限、id 唯一、三种模板各有内容。 */
+/** 内置模板的数据校验：非空、不超限、id 唯一，三种模板各有内容。 */
 class SignTemplatesTest {
 
     @Test

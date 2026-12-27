@@ -10,10 +10,7 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 import top.xiaotang27.trdm.control.PsdManualHold;
 
-/**
- * 让 MTR 的列车完全不去动「被集控装置接管」的屏蔽门。
- * <p>
- */
+/** 让 MTR 的列车完全不去动被集控装置接管的屏蔽门。 */
 @Mixin(TrainServer.class)
 public abstract class TrainServerDoorMixin {
 

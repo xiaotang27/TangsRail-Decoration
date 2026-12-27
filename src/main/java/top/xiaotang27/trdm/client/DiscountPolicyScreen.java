@@ -10,7 +10,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 
-/** 通用设置里的交通卡优惠政策定义：沿用票务规则详情页的暗色布局。 */
+/** 交通卡优惠政策定义页，沿用票务规则详情页的暗色布局。 */
 public final class DiscountPolicyScreen extends TrdmScreenBase {
 
     private static final String[] PAGES = {

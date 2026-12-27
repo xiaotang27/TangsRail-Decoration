@@ -7,51 +7,36 @@ import java.awt.Graphics2D;
 import java.awt.RenderingHints;
 import java.awt.image.BufferedImage;
 
-/**
- * PIS 屏幕的版面（把 JCM 的 {@code pids_tj_custom.js} 一对一搬过来）。
- * <p>
- */
+/** PIS 版面，移植自 JCM 的 {@code pids_tj_custom.js}。 */
 public final class TrdmPisPanel {
 
-    /** 画布宽（设计稿 1920×1080 按 15 px = 1 单位换算，正好 16:9）。 */
+    /** 画布尺寸；1920×1080 设计稿按 15 px = 1 单位换算。 */
     public static final int CANVAS_WIDTH = 128;
-    /** 画布高。 */
     public static final int CANVAS_HEIGHT = 72;
 
-    /** 字号 = 9 × scale（画布单位），一个汉字的宽度约等于字号。 */
+    /** 基准字号（画布单位）；汉字宽度约等于字号。 */
     private static final float TEXT_UNIT = 9F;
 
-    // ===== 版面常量 =====
-    /** 文字尺寸按字形墨水高度（画布单位）给定，绘制时换算成字号。 */
-    /**
-     * 左栏所有文字（到站、开往、时钟、日期）共用的竖中线：
-     * = 背景板里「天津地铁欢迎您」的**「铁」字中心**（量出来约 17.0 画布单位，
-     * 见 {@code gradlew measurePisBackground}）。
-     */
+    // 以下文字尺寸为字形墨水高度（画布单位），绘制时换算为字号。
+    /** 左栏竖中线，对齐背景「天津地铁欢迎您」的「铁」字中心（约 17.0）。 */
     private static final float LEFT_X = 17.0F;
     private static final float ETA_Y = 18F;
     private static final float DEST_Y = 24F;
     private static final float ROW_STEP = 20F;
-    /** 「已到站 / 即将进站」：4 个字要放进左栏，比数字小一档。 */
+    /** 「已到站 / 即将进站」四字需放入左栏，字号小一档。 */
     private static final float INK_ETA = 4.0F;
-    /** 「N 分钟」的数字：设计稿 90 px。 */
     private static final float INK_MINUTES = 6.0F;
-    /** 数字和「分钟」整体相对 LEFT_X 往左让一点（数字占左、单位在右）。 */
+    /** 「N 分钟」数字的横坐标，较 LEFT_X 偏左，给右侧单位留位。 */
     private static final float MINUTES_X = 15.5F;
-    /** 「分钟」小字：设计稿 23 px。 */
     private static final float INK_UNIT_TEXT = 1.53F;
     private static final float UNIT_X = 20.3F;
     private static final float UNIT_DY = 1.8F;
-    /** 「开往:XXX」：设计稿 36 px。 */
     private static final float INK_DEST = 2.4F;
     private static final float CLOCK_Y = 54F;
     private static final float DATE_Y = 60.5F;
-    /** 时钟：设计稿 66 px，整体再放大一档（左栏宽度放得下「23:58」）。 */
+    /** 时钟字号放大一档，保证左栏放得下「23:58」。 */
     private static final float INK_CLOCK = 6.0F;
-    /**
-     * 「天津地铁欢迎您」在背景板里的宽度（画布单位，量自 tjpids.png：54..455 设计像素）。
-     * 日期那一行要撑到同样宽 —— 参考图里两行是左右对齐的，靠**放大字号**撑，不动字距。
-     */
+    /** 背景欢迎语的宽度（画布单位，tjpids.png 的 54..455 px）；日期放大字号撑到同宽。 */
     private static final float INK_WELCOME_WIDTH = 26.7F;
 
     private static final float AD_X = 36F;
@@ -59,18 +44,18 @@ public final class TrdmPisPanel {
     private static final float AD_W = 90F;
     private static final float AD_H = 54F;
 
-    /** 跑马灯文字的竖直中心（比裁剪条中心略高一点，视觉上更居中）。 */
+    /** 跑马灯文字竖直中心，略高于裁剪条中心以视觉居中。 */
     private static final float TICKER_Y = 60.5F;
     private static final float TICKER_START_X = 37F;
     private static final float TICKER_END_X = 126F;
-    /** 跑马灯文字整体滚动，不再逐字跳：速度单位是「画布单位/秒」（调慢后的值）。 */
+    /** 跑马灯整体滚动速度（画布单位/秒）。 */
     public static final float TICKER_SPEED = 16F;
-    /** 文字滚完一轮后，下一轮之间留的空档（画布单位）。 */
+    /** 每轮文字后的空档（画布单位）。 */
     private static final float TICKER_LOOP_GAP = 14F;
-    /** 裁剪区：正好盖住背景那条浅蓝跑马灯条。 */
+    /** 裁剪区，贴合背景的浅蓝跑马灯条。 */
     private static final float TICKER_CLIP_TOP = 58F;
     private static final float TICKER_CLIP_BOTTOM = 64F;
-    /** 跑马灯文字：**白字**压在浅蓝条上，字形高度基本顶满这条带子（上下留一点空隙）。 */
+    /** 白字，字形高度基本顶满浅蓝条。 */
     private static final int TICKER_COLOR = 0xFFFFFF;
     private static final float INK_TICKER = 4.2F;
 
@@ -78,24 +63,17 @@ public final class TrdmPisPanel {
     private static final float CAR_GAP = 1.2F;
     private static final float CAR_H = 6F;
     private static final float CAR_BOTTOM = 2F;
-    /** 车号：设计稿 23 px。 */
-    private static final float INK_CAR_NUMBER = 1.53F;    /** 中间车的车号要往左让一点（脚本里减 2.9）。 */
+    private static final float INK_CAR_NUMBER = 1.53F;
     private static final float CAR_MIDDLE_NUMBER_DX = 2.9F;
 
     private static final int ETA_COLOR = 0xFFFF00;
     private static final int TEXT_COLOR = 0xFFFFFF;
 
-    /**
-     * 一趟车。
-     * @param etaSeconds  还有多少秒到站（≤0 = 已到站，&lt;60 = 即将进站）
-     */
+    /** 一趟车；{@code etaSeconds <= 0} 为已到站，{@code < 60} 为即将进站。 */
     public record Arrival(int etaSeconds, String destination, int carCount) {
     }
 
-    /**
-     * 一帧画面。
-     * @param tickerOffset 跑马灯已经滚了多少画布单位（可以带小数：{@code TICKER_SPEED × 秒数}），
-     */
+    /** 一帧画面；{@code tickerOffset} 为已滚画布单位（{@code TICKER_SPEED × 秒数}）。 */
     public record View(Arrival first, Arrival second, String clock, String date,
                        String ticker, float tickerOffset) {
     }
@@ -103,10 +81,6 @@ public final class TrdmPisPanel {
     private TrdmPisPanel() {
     }
 
-    /**
-     * 画一帧。
-     * @param width      贴图宽（像素）
-     */
     public static BufferedImage render(int width, int height, View view, BufferedImage ad,
                                        BufferedImage carHead, BufferedImage carMiddle, BufferedImage carTail) {
         final BufferedImage image = new BufferedImage(width, height, BufferedImage.TYPE_INT_ARGB);
@@ -114,36 +88,27 @@ public final class TrdmPisPanel {
         return image;
     }
 
-    /**
-     * 画进一张**已经存在**的图里（先清空），供渲染器复用底图用 ——
-     * 每帧 new 一张 768×432 的 BufferedImage 会把 GC 压垮（每块屏每秒 10 张）。
-     */
+    /** 清空并复用已有图像，避免渲染器每帧分配大图触发 GC。 */
     public static void renderInto(BufferedImage target, View view, BufferedImage ad,
                                   BufferedImage carHead, BufferedImage carMiddle, BufferedImage carTail) {
         drawInto(target, view, ad, TrdmPisAssets.image(TrdmPisAssets.BACKGROUND),
                 carHead, carMiddle, carTail, true);
     }
 
-    /**
-     * 只画「静态部分」：背景 / 到站 / 时钟 / 日期 / 车厢 ——
-     * 不含广告、<b>也不含跑马灯</b>。渲染器把跑马灯单独按 30Hz 往合成图上画，滚动才丝滑。
-     */
+    /** 只画静态版面（不含广告、跑马灯）；跑马灯由渲染器按 30Hz 单独叠加。 */
     public static void renderBaseInto(BufferedImage target, View view,
                                       BufferedImage carHead, BufferedImage carMiddle, BufferedImage carTail) {
         renderBaseInto(target, view, TrdmPisAssets.image(TrdmPisAssets.BACKGROUND),
                 carHead, carMiddle, carTail);
     }
 
-    /**
-     * 同上，但背景图由调用方给 —— 后台烘版面时在渲染线程先把素材取好再传进来，
-     * 免得后台线程去碰 Minecraft 的资源管理器。
-     */
+    /** 背景图由调用方提供：后台烘焙须先在渲染线程取好素材，勿跨线程访问资源管理器。 */
     public static void renderBaseInto(BufferedImage target, View view, BufferedImage background,
                                       BufferedImage carHead, BufferedImage carMiddle, BufferedImage carTail) {
         drawInto(target, view, null, background, carHead, carMiddle, carTail, false);
     }
 
-    /** 把跑马灯单独画到一张图（合成图上 30Hz 调用，滚动由这里决定的精度决定）。 */
+    /** 将跑马灯单独叠到合成图（渲染器按 30Hz 调用）。 */
     public static void drawTickerInto(Graphics2D graphics, int width, String ticker, float offset) {
         graphics.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
         drawTicker(graphics, width / (float) CANVAS_WIDTH, ticker, offset);
@@ -166,38 +131,29 @@ public final class TrdmPisPanel {
 
             final float scale = width / (float) CANVAS_WIDTH;
 
-            // 背景板（JCM 那张 tjpids.png，整幅铺满）
             if (background != null) {
                 graphics.drawImage(background, 0, 0, width, height, null);
             }
 
-            // 左列：本次 / 下次列车
             drawArrival(graphics, scale, view.first(), ETA_Y, DEST_Y);
             drawArrival(graphics, scale, view.second(), ETA_Y + ROW_STEP, DEST_Y + ROW_STEP);
 
-            // 时钟 / 日期（日期靠放大字号撑到和「天津地铁欢迎您」同宽）
             drawCentred(graphics, scale, view.clock(), LEFT_X, CLOCK_Y, INK_CLOCK, TEXT_COLOR, true);
             drawFitted(graphics, scale, view.date(), LEFT_X, DATE_Y, INK_WELCOME_WIDTH, TEXT_COLOR);
 
-            // 广告
             drawAd(graphics, scale, ad);
 
-            // 跑马灯（渲染器自己按 30Hz 单独画，这样滚动才丝滑；预览工具里照常画）
             if (withTicker) {
                 drawTicker(graphics, scale, view.ticker(), view.tickerOffset());
             }
 
-            // 车厢示意图
             drawCars(graphics, scale, view.first(), carHead, carMiddle, carTail);
         } finally {
             graphics.dispose();
         }
     }
 
-    /**
-     * 广告区在某个贴图宽度下的像素矩形：{@code {x, y, 宽, 高}}。
-     * 渲染器要单独往版面底图上贴动图帧，所以这个矩形必须和 {@link #render} 里画广告的位置完全一致。
-     */
+    /** 广告区的像素矩形 {@code {x, y, 宽, 高}}，位置须与 {@link #render} 一致，供渲染器叠画帧。 */
     public static int[] adRect(int width) {
         final float scale = width / (float) CANVAS_WIDTH;
         return new int[]{
@@ -209,11 +165,8 @@ public final class TrdmPisPanel {
     }
 
     /**
-     * 版面内容的指纹：<b>只会影响底图像素的输入</b>才进 key。
-     * <p>
-     * 到站秒数按「显示档位」归一化（{@code 已到站 / 即将进站 / N 分钟}），所以一列倒计时
-     * 从 3:59 走到 3:00 都算同一张底图，只有跨过整分钟、换车、换时钟/日期才重烘。
-     * 广告、跑马灯走单独的图层，<b>不进这个 key</b>。
+     * 底图缓存键：仅含影响底图像素的输入；到站时间按显示档位归一化，跨整分钟、换车、时钟或日期变化才重烘。
+     * 广告和跑马灯是独立图层，不入键。
      */
     public static String contentKey(View view) {
         final StringBuilder key = new StringBuilder(96);
@@ -229,7 +182,7 @@ public final class TrdmPisPanel {
             key.append("none");
             return;
         }
-        // 和 drawArrival 的三个分支一一对应：<=0 已到站、<60 即将进站、其余按分钟取整
+        // 与 drawArrival 档位一致：<=0 已到站、<60 即将进站、其余取整分钟。
         final int eta = arrival.etaSeconds();
         if (eta <= 0) {
             key.append('A');
@@ -241,30 +194,21 @@ public final class TrdmPisPanel {
         key.append(',').append(cjkOnly(arrival.destination())).append(',').append(arrival.carCount());
     }
 
-    /** 跑马灯的一段：画布上的位置 {u0..u1} 和贴图坐标 {tu0..tu1}（都已归一化到 0~1）。 */
+    /** 跑马灯四边形段：画布位置 u0~u1 与贴图坐标 tu0~tu1 均归一化到 0~1。 */
     public record TickerSegment(float u0, float u1, float tu0, float tu1) {
     }
 
     /**
-     * 把「整条跑马灯贴图 + 当前滚动偏移」切成若干段四边形。
-     * <p>
-     * 贴图里存的是一整轮文字（文字 + 空档）。窗口左边缘对应 {@code offset - 窗口宽}
-     * 处的文字，向右递增到 {@code offset}；超出整轮宽度就回到开头。窗口比一轮窄时
-     * 只要一段；文字很短（一轮比窗口还窄）时要重复画几段把窗口填满，最多 8 段。
-     * 这样滚动就只是 UV 平移，不再每帧重画文字、也不再上传整张版面。
-     * <p>
-     * 旧实现只在 offset=0 时把文字放在条子右端、之后用两张副本平移，offset 超过
-     * {@code 2 × 一轮 + 窗口} 之后整条会空白；新版按相位取模循环，始终是满的。
-     *
-     * @param offsetUnits 已经滚了多少画布单位（{@link #TICKER_SPEED} × 秒数）
-     * @param loopUnits   一整轮文字在画布上有多宽（{@link TickerStrip#loopUnits()}）
+     * 按滚动偏移把整轮跑马灯贴图切成四边形。窗口覆盖 {@code [offset - 窗口宽, offset]}，按轮宽取模；
+     * 一轮比窗口窄时重复铺段（最多 8 段）。渲染只需平移 UV，无需重画文字或上传整张版面。
+     * {@code offsetUnits}/{@code loopUnits} 均为画布单位，后者为一轮宽度。
      */
     public static java.util.List<TickerSegment> tickerSegments(float offsetUnits, float loopUnits) {
         final float visible = TICKER_END_X - TICKER_START_X;
         if (loopUnits <= 0F || visible <= 0F) {
             return java.util.List.of();
         }
-        // 窗口左端在整轮里的位置（float 取模，负数也归一到 [0, loop)）
+        // 窗口左端在整轮中的位置；负数取模后归一到 [0, loop)。
         float textureStart = (offsetUnits - visible) % loopUnits;
         if (textureStart < 0F) {
             textureStart += loopUnits;
@@ -285,7 +229,6 @@ public final class TrdmPisPanel {
         return segments;
     }
 
-    /** 把广告图铺进广告区（贴图尺寸 = 版面尺寸）。 */
     public static void drawAd(Graphics2D graphics, int width, BufferedImage ad) {
         if (ad == null) {
             return;
@@ -321,10 +264,6 @@ public final class TrdmPisPanel {
                 TEXT_COLOR, true);
     }
 
-    /**
-     * 跑马灯：<b>整条文字当成一个整体连续平移</b>（不再是逐字跳）。
-     * <p>
-     */
     private static void drawTicker(Graphics2D graphics, float scale, String ticker, float offset) {
         if (ticker == null || ticker.isEmpty()) {
             return;
@@ -339,13 +278,12 @@ public final class TrdmPisPanel {
         }
         final float loopWidth = textWidth + TICKER_LOOP_GAP * scale;
 
-        // 只在这条带子里画
         graphics.setClip(Math.round(TICKER_START_X * scale), Math.round(TICKER_CLIP_TOP * scale),
                 Math.round((TICKER_END_X - TICKER_START_X) * scale),
                 Math.round((TICKER_CLIP_BOTTOM - TICKER_CLIP_TOP) * scale));
 
         final float baseline = TICKER_Y * scale + inkPx * 0.42F;
-        // 起点在条子右端，按偏移往左推；不足一轮时再补画一份接在后面
+        // 起点在条子右端，随偏移左移；补画下一轮接在后面。
         final float startX = TICKER_END_X * scale - offset * scale;
         graphics.setColor(new Color(TICKER_COLOR | 0xFF000000, true));
         graphics.drawString(ticker, startX, baseline);
@@ -380,10 +318,7 @@ public final class TrdmPisPanel {
         }
     }
 
-    /**
-     * 画一行「撑到指定宽度」的字：<b>靠放大/缩小字号来撑，字距保持字体自己的</b>（不拉字间距）。
-     * 日期那一行要和背景板里的「天津地铁欢迎您」左右对齐，用的就是这个。
-     */
+    /** 靠缩放字号把一行字撑到指定宽度，不改字距；用于日期与背景欢迎语对齐。 */
     private static void drawFitted(Graphics2D graphics, float scale, String text, float x, float y,
                                    float targetWidthUnits, int color) {
         if (text == null || text.isEmpty()) {
@@ -395,7 +330,6 @@ public final class TrdmPisPanel {
         if (naturalWidth <= 0F) {
             return;
         }
-        // 目标宽度 ÷ 自然宽度 = 字号倍率
         final float fontSize = probePx * (targetWidthUnits * scale) / naturalWidth;
         final Font font = TrdmHeaderTextures.pisFont(fontSize).deriveFont(Font.BOLD);
         graphics.setFont(font);
@@ -406,7 +340,7 @@ public final class TrdmPisPanel {
         graphics.drawString(text, x * scale - metrics.stringWidth(text) / 2F, baseline);
     }
 
-    /** 以 (x, y) 为中心画一行字；{@code inkUnits} 是设计稿里的**字形墨水高度**（画布单位）。 */
+    /** 以 (x, y) 居中绘字；{@code inkUnits} 为字形墨水高度（画布单位）。 */
     private static void drawCentred(Graphics2D graphics, float scale, String text, float x, float y,
                                     float inkUnits, int color, boolean cjk) {
         if (text == null || text.isEmpty()) {
@@ -414,18 +348,18 @@ public final class TrdmPisPanel {
         }
         final float inkPx = inkUnits * scale;
         final float fontSize = inkPx / TrdmHeaderTextures.pisInkRatio();
-        // PIS 整个版面都用思源黑体（中文、数字、英文同一套字形）
+        // 全版面统一用思源黑体（中文、数字、英文同一套字形）。
         final Font font = TrdmHeaderTextures.pisFont(fontSize).deriveFont(Font.BOLD);
         graphics.setFont(font);
         final FontMetrics metrics = graphics.getFontMetrics(font);
         graphics.setColor(new Color(color | 0xFF000000, true));
         final float px = x * scale;
-        // 让字形墨水（不是行高）垂直居中
+        // 按字形墨水而非行高垂直居中。
         final float baseline = y * scale + inkPx * 0.42F;
         graphics.drawString(text, px - metrics.stringWidth(text) / 2F, baseline);
     }
 
-    /** 「中文|English」只取中文那段（脚本里的 {@code TextUtil.getCjkParts}）。 */
+    /** 取「中文|English」的中文段（对应脚本 {@code TextUtil.getCjkParts}）。 */
     private static String cjkOnly(String destination) {
         if (destination == null) {
             return "";
@@ -434,35 +368,28 @@ public final class TrdmPisPanel {
         return parts[0].trim();
     }
 
-    // ===== 给方块渲染器用：拆成「静态版面」+「跑马灯贴图条」两层 =====
-
-    /** 跑马灯条在画布里的矩形（左、上、右、下）。 */
+    /** 跑马灯条的画布矩形：左、上、右、下。 */
     public static float[] tickerRect() {
         return new float[]{TICKER_START_X, TICKER_CLIP_TOP, TICKER_END_X, TICKER_CLIP_BOTTOM};
     }
 
-    /**
-     * 只画静态版面（不含跑马灯文字）—— 方块上这层每秒重烘一次就够了。
-     */
+    /** 只渲染静态版面（不含跑马灯），供方块上每秒重烘一次。 */
     public static BufferedImage renderPlate(int width, int height, View view, BufferedImage ad,
                                            BufferedImage carHead, BufferedImage carMiddle, BufferedImage carTail) {
         final View noTicker = new View(view.first(), view.second(), view.clock(), view.date(), "", 0F);
         return render(width, height, noTicker, ad, carHead, carMiddle, carTail);
     }
 
-    /** 跑马灯贴图的最大宽度（GL 的常见上限是 8192；超了按比例降低分辨率，显示不受影响）。 */
+    /** 跑马灯贴图最大宽度；超出常见 GL 上限 8192 时降分辨率。 */
     private static final int MAX_STRIP_WIDTH = 8192;
 
-    /**
-     * 跑马灯文字条：一整轮文字（文字 + 空档）烘成一条**透明底**的贴图，
-     * 渲染端拿它做 UV 平移，就能连续滚动而不用每帧重烘整块屏。
-     */
+    /** 将一整轮跑马灯（文字 + 空档）烘成透明底文字条，供渲染端平移 UV，无需每帧重烘整屏。 */
     public static TickerStrip renderTickerStrip(String ticker, int stripScale) {
         final String text = ticker == null ? "" : ticker;
         int scale = Math.max(1, stripScale);
         float loopUnits = measureTickerLoopUnits(text, scale);
-        // 设置界面允许每块屏写 512 个字，整轮贴图可能超过 GL 的纹理宽度上限：
-        // 按比例降分辨率（loopUnits 不变，UV 照旧），宁可模糊一点也不能建不出贴图。
+        // 单屏最多可设 512 字，整轮贴图可能超过 GL 纹理宽度上限；降分辨率并保持 loopUnits，
+        // UV 不变，宁可略糊也要能建出贴图。
         if (loopUnits * scale > MAX_STRIP_WIDTH) {
             scale = Math.max(1, (int) Math.floor(MAX_STRIP_WIDTH / loopUnits));
             loopUnits = measureTickerLoopUnits(text, scale);
@@ -480,8 +407,7 @@ public final class TrdmPisPanel {
             final Font font = TrdmHeaderTextures.pisFont(fontSize).deriveFont(Font.BOLD);
             graphics.setFont(font);
             graphics.setColor(new Color(TICKER_COLOR | 0xFF000000, true));
-            // 和版面里 drawTicker 的基线完全一致：它画在「整张版面」坐标里，
-            // 这里是那一条裁剪带的局部坐标，所以减掉带的顶边。
+            // 基线与 drawTicker 一致；这里是裁剪带局部坐标，需减去顶边。
             final float baseline = (TICKER_Y - TICKER_CLIP_TOP) * scale + inkPx * 0.42F;
             graphics.drawString(text, 0F, baseline);
         } finally {
@@ -490,7 +416,7 @@ public final class TrdmPisPanel {
         return new TickerStrip(image, loopUnits);
     }
 
-    /** 一整轮文字有多宽（画布单位，含字与字之间留的空档）。 */
+    /** 一整轮文字的宽度（画布单位，含末尾空档）。 */
     private static float measureTickerLoopUnits(String text, int scale) {
         final float inkPx = INK_TICKER * scale;
         final float fontSize = inkPx / TrdmHeaderTextures.pisInkRatio();
@@ -505,10 +431,7 @@ public final class TrdmPisPanel {
         }
     }
 
-    /**
-     * @param image     一整轮文字的贴图（透明底）
-     * @param loopUnits 这一轮在画布单位里有多宽（= 贴图宽 / 每单位像素数）
-     */
+    /** 跑马灯贴图条；{@code loopUnits} 为一轮宽度（画布单位 = 图宽 / 每单位像素数）。 */
     public record TickerStrip(BufferedImage image, float loopUnits) {
     }
 }

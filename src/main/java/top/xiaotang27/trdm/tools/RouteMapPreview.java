@@ -13,10 +13,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 
-/**
- * 离线预览线路图吊板：用样例数据（天津地铁 3 号线）按指定宽高比画一张 PNG 到 {@code build/preview/}，
- * 方便不开游戏也能核对版面比例。
- */
+/** 离线用样例数据（天津地铁 3 号线）按指定宽高比渲染线路图吊板 PNG 到 {@code build/preview/}。 */
 public final class RouteMapPreview {
 
     private static final int ROUTE_COLOR = 0x0075C2;
@@ -34,7 +31,7 @@ public final class RouteMapPreview {
 
         final boolean arrowLeft = args.length < 2 || Boolean.parseBoolean(args[1]);
 
-        // 站序照「行车方向朝左」排：序号大的在前方（左），所以从右往左填
+        // 站序按「行车方向朝左」排：序号大的在前方（左）。
         final List<TrdmRouteMap.Station> stations = new ArrayList<>();
         stations.add(station("南站", "NANZHAN", false));
         stations.add(station("王顶堤", "WANGDINGDI", false));
@@ -62,7 +59,7 @@ public final class RouteMapPreview {
         final int width = Math.max(64, Math.round(height * aspect));
         final BufferedImage image = new BufferedImage(width, height, BufferedImage.TYPE_INT_RGB);
         final Graphics2D graphics = image.createGraphics();
-        // 预览给白底，游戏里吊板本身不带底色（跟其他吊板一致）
+        // 预览用白底；游戏中吊板本身无底色。
         graphics.setColor(Color.WHITE);
         graphics.fillRect(0, 0, width, height);
         TrdmRouteMap.draw(graphics, width, height, model, 0F, 0F);

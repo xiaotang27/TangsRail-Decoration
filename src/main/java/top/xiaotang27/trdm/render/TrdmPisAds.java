@@ -16,24 +16,14 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
-/**
- * PIS 广告资源：<b>由资源包驱动</b>。
- * <pre>
- */
+/** 由资源包驱动的 PIS 广告资源。 */
 public final class TrdmPisAds {
 
-    /** 广告配置 json 的位置（资源包根：assets/trdm/pis_ads.json）。 */
     public static final ResourceLocation CONFIG = new ResourceLocation(Trdm.MOD_ID, "pis_ads.json");
-    /** 广告图目录（相对 assets/trdm）。 */
     public static final String TEXTURE_DIRECTORY = "textures/block/pis/ads/";
 
-    /**
-     * 一条广告。
-     * @param id        json 里的键
-     */
     public record Ad(String id, String name, int timeMs, ResourceLocation texture) {
 
-        /** 这条广告是不是 mp4 视频（界面上要单独提示「对性能影响较大」）。 */
         public boolean video() {
             return TrdmPisVideo.isVideo(texture);
         }
@@ -46,7 +36,7 @@ public final class TrdmPisAds {
     private TrdmPisAds() {
     }
 
-    /** 当前生效的广告列表（json 顺序）；读不到就是空列表。 */
+    /** 当前广告列表（JSON 顺序）；读不到为空列表。 */
     public static synchronized List<Ad> list() {
         if (loaded) {
             return cached == null ? List.of() : cached;
@@ -57,7 +47,7 @@ public final class TrdmPisAds {
         return cached;
     }
 
-    /** 没写广告顺序的屏幕按 json 顺序播：这个列表也是共享的，不要每块屏每帧新建一遍。 */
+    /** 默认播放顺序的共享 id 列表，请勿逐屏创建。 */
     public static synchronized List<String> ids() {
         if (cachedIds == null) {
             final List<String> ids = new ArrayList<>();
@@ -69,19 +59,18 @@ public final class TrdmPisAds {
         return cachedIds;
     }
 
-    /** 资源包变了 / 按了「重新扫描」：清缓存，下次重新读。 */
+    /** 资源包变化或重新扫描时清缓存。 */
     public static synchronized void invalidate() {
         loaded = false;
         cached = null;
         cachedIds = null;
     }
 
-    /** 广告配置里一共有几条（界面显示用）。 */
     public static int count() {
         return list().size();
     }
 
-    /** 有多少个资源包提供了 pis_ads.json（内置模组里没有这个文件，所以这就是广告资源包个数）。 */
+    /** 提供 {@code pis_ads.json} 的资源包数（模组未内置此文件）。 */
     public static int packCount() {
         try {
             final Minecraft minecraft = Minecraft.getInstance();
@@ -94,7 +83,6 @@ public final class TrdmPisAds {
         }
     }
 
-    /** 按 id 找一条广告（找不到返回 null）。 */
     public static Ad byId(String id) {
         if (id == null) {
             return null;
@@ -133,42 +121,27 @@ public final class TrdmPisAds {
                     if (rawName.isEmpty()) {
                         continue;
                     }
-                    // 没写扩展名按 png 处理；写 .gif / .mp4 就是动图 / 视频
+                    // 无扩展名按 png；.gif / .mp4 为动图 / 视频。
                     final String name = rawName.indexOf('.') >= 0 ? rawName : rawName + ".png";
                     final ResourceLocation texture = new ResourceLocation(Trdm.MOD_ID, TEXTURE_DIRECTORY + name);
                     final int time;
                     if (value.has("time")) {
                         time = Math.max(100, value.get("time").getAsInt());
                     } else {
-                        // 没写 time：视频默认按视频本身的长度播，其他默认 5 秒
+                        // 未写 time：视频按自身时长，其他默认 5 秒。
                         final long duration = TrdmPisVideo.durationMs(texture);
                         time = duration > 0 ? (int) Math.min(duration, 600_000L) : 5000;
                     }
                     result.add(new Ad(entry.getKey(), name, time, texture));
                 }
-                if (!result.isEmpty()) {
-                    final StringBuilder summary = new StringBuilder();
-                    for (final Ad ad : result) {
-                        if (summary.length() > 0) {
-                            summary.append(", ");
-                        }
-                        summary.append(ad.id()).append('(').append(ad.name()).append(", ")
-                                .append(ad.timeMs()).append("ms)");
-                    }
-                    Trdm.LOGGER.info("[pis ads] 读到 {} 条: {}", result.size(), summary);
-                }
                 return result;
             }
-        } catch (Exception e) {
-            Trdm.LOGGER.warn("[pis ads] 读不了 {} : {}", CONFIG, e.toString());
+        } catch (Exception ignored) {
             return List.of();
         }
     }
 
-    /**
-     * 按「启用 + 顺序 + 每张自己的 time」算当前该放哪张。
-     * @param ids     顺序（可能是屏幕里覆盖过的顺序）
-     */
+    /** 按启用状态、顺序与各自 {@code time} 计算当前广告；{@code ids} 可为屏幕覆盖的顺序。 */
     public static Ad current(List<String> ids, Map<String, Boolean> enabled, Map<String, Integer> times) {
         final Map<String, Ad> byId = new LinkedHashMap<>();
         for (final Ad ad : list()) {
@@ -181,8 +154,7 @@ public final class TrdmPisAds {
             if (ad == null || Boolean.FALSE.equals(enabled.get(id))) {
                 continue;
             }
-            // 0 / 负数 = 没设过（方块 NBT 里未编辑的条目就是 0），要用广告自己的时长，
-            // 不然一次设置界面点下来每条都变成 100ms，看着就像「只有一张图在闪」
+            // 0/负数表示未设置（未编辑的 NBT 条目为 0），改用广告自身时长；否则保存后全变成 100 ms，像只有一张图在闪。
             final Integer time = times.get(id);
             playable.add(ad);
             durations.add(time == null || time <= 0 ? ad.timeMs() : Math.max(100, time));

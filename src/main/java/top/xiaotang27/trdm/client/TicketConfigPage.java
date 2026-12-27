@@ -32,15 +32,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-/**
- * 通用设置里的“票务系统”页：票务规则列表 + 通用车票模板列表、规则/模板详情、非管理员遮罩。
- * <p>
- * 规则和线路绑定来自 {@link FareRuntime} 的 {@link FareConfig}（{@code config/trdm-fares.json}）；
- * 车票模板与计费规则共用列表/详情/积木编辑逻辑，只是积木类型不同。
- */
+/** 票务系统页：规则 / 车票模板的列表、详情与积木编辑，非管理员只读；数据为 {@code config/trdm-fares.json}（{@link FareRuntime}）。 */
 final class TicketConfigPage {
 
-    // ===== 布局 =====
     private static final float ENABLE_LABEL_Y = 64F;
     private static final float ENABLE_SUB_Y = 84F;
     private static final float ENABLE_TOGGLE_Y = 60F;
@@ -75,7 +69,7 @@ final class TicketConfigPage {
     private static final float DETAIL_CONTENT_VALUE_X = 170F;
     private static final float DETAIL_EDIT_BUTTON_Y = 466F;
 
-    // ===== 开启票务系统前的二次确认 =====
+    // 开启票务系统前的二次确认
     private static final float ENABLE_CONFIRM_W = 640F;
     private static final float ENABLE_CONFIRM_H = 190F;
     private static final float ENABLE_CONFIRM_X = (TrdmScreenBase.DESIGN_W - ENABLE_CONFIRM_W) / 2F;
@@ -86,7 +80,7 @@ final class TicketConfigPage {
     private static final float ENABLE_CONFIRM_BUTTON_W = 130F;
     private static final float ENABLE_CONFIRM_BUTTON_H = 28F;
 
-    // ===== 规则编辑器 =====
+    // 规则编辑器
     private static final float EDITOR_TYPE_SECTION_Y = 64F;
     private static final float EDITOR_TYPE_BUTTON_Y = 88F;
     private static final float EDITOR_TYPE_BUTTON_W = 190F;
@@ -122,7 +116,7 @@ final class TicketConfigPage {
 
     private static final Object FIELD_NAME = new Object();
 
-    // ===== 视图 / 下拉状态 =====
+    // 视图 / 下拉状态
     private static final int VIEW_MAIN = 0;
     private static final int VIEW_RULE = 1;
     private static final int VIEW_TEMPLATE = 2;
@@ -146,12 +140,12 @@ final class TicketConfigPage {
     private final List<PassRule> templates;
 
     private final List<String> lines = new ArrayList<>();
-    /** 线路名 → MTR 线路 ID；绑定按“维度|线路 ID”落盘。 */
+    /** 线路名 → 线路 ID；绑定键为“维度|线路 ID”。 */
     private final java.util.Map<String, Long> lineIds = new java.util.HashMap<>();
-    /** 线路名 → 规则下标；不在表里 = 系统行（MTR 原版公式）。 */
+    /** 线路名 → 规则下标；缺省即系统行（MTR 原版公式）。 */
     private final java.util.Map<String, Integer> lineOwner = new java.util.HashMap<>();
 
-    // 规则编辑器状态：draft 是编辑中的副本，保存时写回 rules。
+    // 规则编辑器状态：draft 为编辑副本，保存时写回 rules。
     private final Object flatFareField = new Object();
     private final Object maxFareField = new Object();
     private final List<Object> tierLimitFields = new ArrayList<>();
@@ -198,8 +192,6 @@ final class TicketConfigPage {
         seed();
     }
 
-    // ===== 初始化 =====
-
     private void seed() {
         final List<String> real = new ArrayList<>();
         for (final Route route : ClientData.ROUTES) {
@@ -216,7 +208,6 @@ final class TicketConfigPage {
         selectedIndex = -1;
     }
 
-    /** 从配置里的线路绑定反推“线路名 → 规则下标”，供下拉勾选状态和摘要使用。 */
     private void rebuildOwners() {
         lineOwner.clear();
         final String dimension = FareRuntime.dimensionId();
@@ -282,8 +273,6 @@ final class TicketConfigPage {
         lastClickIndex = -1;
         enableConfirmOpen = false;
     }
-
-    // ===== 绘制 =====
 
     void render(GuiGraphics guiGraphics, float mx, float my) {
         if (!inWorld()) {
@@ -427,10 +416,7 @@ final class TicketConfigPage {
                 host.hit(mx, my, okX, 320F, 120F, 28F), TrdmScreenBase.FONT_ROW);
     }
 
-    /**
-     * 开启 TRDM 票务前的二次确认：重点不是「覆盖 MTR」，而是提醒玩家
-     * 服务器上其他修改票务系统的模组也会被 TRDM 顶掉。
-     */
+    /** 开启票务前的二次确认：提醒 TRDM 还会顶掉其它修改票务的模组，而不只是覆盖 MTR。 */
     private void renderEnableConfirm(GuiGraphics guiGraphics, float mx, float my) {
         host.rect(guiGraphics, 0F, 0F, TrdmScreenBase.DESIGN_W, TrdmScreenBase.DESIGN_H, 0x90000000);
         host.rect(guiGraphics, ENABLE_CONFIRM_X - 1F, ENABLE_CONFIRM_Y - 1F,
@@ -731,7 +717,6 @@ final class TicketConfigPage {
                 host.hit(mx, my, deleteX, DETAIL_EDIT_BUTTON_Y, 120F, 24F), TrdmScreenBase.FONT_ROW);
     }
 
-    /** 规则详情：类型、票价档位、最高票价。 */
     private void renderRuleSummary(GuiGraphics guiGraphics, FareRule rule) {
         float y = DETAIL_CONTENT_TOP;
         summaryRow(guiGraphics, Component.translatable("gui.trdm.ticket.rule_type"), kindLabel(rule.kind), y);
@@ -855,8 +840,6 @@ final class TicketConfigPage {
                 host.hit(mx, my, x, DETAIL_EDIT_BUTTON_Y, 120F, 24F), TrdmScreenBase.FONT_ROW);
     }
 
-    // ===== 规则编辑器 =====
-
     private void renderRuleEditor(GuiGraphics guiGraphics, float mx, float my) {
         host.title(guiGraphics, Component.translatable("gui.trdm.ticket.editor.title"));
         host.buttonText(guiGraphics, TrdmScreenBase.CONTENT_RIGHT - BACK_W, TrdmScreenBase.TITLE_Y,
@@ -901,7 +884,7 @@ final class TicketConfigPage {
         }
     }
 
-    /** 最高票价低于档位票价时提醒：超出的部分会被该规则封顶。 */
+    /** 最高票价低于档位票价时的警告：超出部分会被封顶。 */
     private String capWarning() {
         if (draft == null || draft.maxFareCents <= 0L) {
             return "";
@@ -1130,7 +1113,6 @@ final class TicketConfigPage {
         rebuildOwners();
     }
 
-    /** 导出选中规则；若有被引用规则，先让玩家选择是否一起导出。 */
     private void exportSelectedRule() {
         if (detailRuleIndex < 0 || detailRuleIndex >= rules.size()) {
             return;
@@ -1207,7 +1189,6 @@ final class TicketConfigPage {
         showMessage(Component.translatable("gui.trdm.ticket.import_hint"));
     }
 
-    /** 处理拖入窗口的 JSON 文件。 */
     void importFiles(List<Path> paths) {
         if (paths == null || paths.isEmpty() || !canEdit()) {
             return;
@@ -1450,7 +1431,6 @@ final class TicketConfigPage {
             builder.start();
             return;
         } catch (Exception ignored) {
-            // 尝试 Desktop 兜底。
         }
         try {
             if (Desktop.isDesktopSupported()) {
@@ -1458,7 +1438,6 @@ final class TicketConfigPage {
                 return;
             }
         } catch (Exception ignored) {
-            // 打不开文件夹时文件仍然已保存。
         }
         showError(Component.translatable("gui.trdm.ticket.open_folder_failed"));
     }
@@ -1524,7 +1503,7 @@ final class TicketConfigPage {
         view = VIEW_RULE;
     }
 
-    /** 切换规则类型时把票价“带过去”，避免切到阶梯后出现 0 元票价。 */
+    /** 切换规则类型时迁移票价，避免切到阶梯后出现 0 元票价。 */
     private void switchKind(FareRule.Kind kind) {
         if (draft == null || draft.kind == kind) {
             return;
@@ -1716,7 +1695,7 @@ final class TicketConfigPage {
         return Component.translatable("gui.trdm.ticket.editor.invalid").getString();
     }
 
-    /** 解析“元”文本为分；最多两位小数。非法返回 {@code null}。 */
+    /** “元”文本转分（最多两位小数），非法返回 {@code null}。 */
     private static Long parseMoneyCents(String text) {
         if (text == null) {
             return null;
@@ -1736,7 +1715,7 @@ final class TicketConfigPage {
         }
     }
 
-    /** 解析档位上限，必须是正整数。 */
+    /** 解析档位上限，须为正整数；非法返回 {@code null}。 */
     private static Long parseCount(String text) {
         if (text == null) {
             return null;
@@ -1755,14 +1734,14 @@ final class TicketConfigPage {
 
 
     private void renderOverlay(GuiGraphics guiGraphics) {
-        // 非 OP 仍可查看规则和线路绑定，但所有编辑动作在 click 中被禁用。
+        // 非 OP 仍可查看规则与线路绑定，但所有编辑动作都被禁用
         host.rect(guiGraphics, TrdmScreenBase.CONTENT_RIGHT - 86F, 44F, 78F, 18F, 0x66000000);
         host.text(guiGraphics, Component.translatable("gui.trdm.ticket.read_only"),
                 TrdmScreenBase.CONTENT_RIGHT - 80F, 49F, TrdmScreenBase.FONT_SUB,
                 TrdmScreenBase.COLOR_TEXT);
     }
 
-    // ===== 点击 / 滚轮 / 键盘 =====
+    // 交互
 
     boolean click(float mx, float my) {
         if (!inWorld()) {
@@ -1869,7 +1848,6 @@ final class TicketConfigPage {
             if (config.enabled) {
                 setTicketEnabled(false);
             } else {
-                // 开启后 TRDM 票务会压过其他修改票务系统的模组，必须先确认
                 enableConfirmOpen = true;
             }
             return true;
@@ -1899,7 +1877,6 @@ final class TicketConfigPage {
         return false;
     }
 
-    /** 写开关、同步到服务端，并在聊天栏给出「已开 / 已关」的提示。 */
     private void setTicketEnabled(boolean enabled) {
         config.enabled = enabled;
         FareRuntime.get().save();
@@ -2128,8 +2105,6 @@ final class TicketConfigPage {
         selectedIndex = -1;
     }
 
-    // ===== 下拉 =====
-
     private void openDrop(int kind, int index) {
         dropKind = kind;
         dropIndex = index;
@@ -2252,8 +2227,6 @@ final class TicketConfigPage {
         return result;
     }
 
-    // ===== 数据摘要 =====
-
     private List<String> linesFor(int ruleIndex) {
         final List<String> result = new ArrayList<>();
         for (final String line : lines) {
@@ -2305,8 +2278,6 @@ final class TicketConfigPage {
         return rules.get(index).name;
     }
 
-    // ===== 工具 =====
-
     private boolean hoveredRow(float top, float mx, float my) {
         return mx >= TrdmScreenBase.CONTENT_X && mx < TrdmScreenBase.CONTENT_RIGHT
                 && my >= top && my < top + ROW_H - 2F;
@@ -2316,7 +2287,7 @@ final class TicketConfigPage {
         return my >= RULES_TOP && my < RULES_TOP + RULES_PANEL_H && hoveredRow(top, mx, my);
     }
 
-    /** 只读查看：返回点击到的规则索引（-1 为 MTR 原版行），没有命中返回 Integer.MIN_VALUE。 */
+    /** 只读模式命中的规则下标（-1 = MTR 原版行）；未命中返回 {@code Integer.MIN_VALUE}。 */
     private int readOnlyRuleRow(float mx, float my) {
         if (mx < TrdmScreenBase.CONTENT_X || mx >= TrdmScreenBase.CONTENT_RIGHT
                 || my < RULES_TOP || my >= RULES_TOP + RULES_PANEL_H) {
@@ -2334,7 +2305,7 @@ final class TicketConfigPage {
         return Minecraft.getInstance().player != null;
     }
 
-    /** 权限以服务端下发的快照为准（未同步时退回客户端近似判断）。 */
+    /** 权限以服务端快照为准；未同步时退回客户端近似判断。 */
     private boolean canEdit() {
         return FareRuntime.get().canEdit();
     }

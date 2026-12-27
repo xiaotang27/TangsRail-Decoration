@@ -36,7 +36,7 @@ public final class TicketClientNetwork {
                 });
     }
 
-    /** 设置页保存：把完整配置发给服务端，服务端校验后落盘并广播。 */
+    /** 设置页保存：发送完整配置，由服务端校验、落盘并广播。 */
     public static void sendConfigUpdate(String json) {
         final FriendlyByteBuf buf = PacketByteBufs.create();
         buf.writeUtf(json, 1_000_000);

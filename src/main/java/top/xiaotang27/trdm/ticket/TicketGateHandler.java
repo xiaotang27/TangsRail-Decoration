@@ -14,15 +14,10 @@ import top.xiaotang27.trdm.fare.FareMoney;
 import top.xiaotang27.trdm.fare.FareQuote;
 import top.xiaotang27.trdm.server.ServerFareRuntime;
 
-/**
- * 闸机进出校验：只认主手的 TRDM 单程票 / 交通卡。
- * <p>
- * 返回 {@code null} 表示「不接管」，交给 MTR 原版逻辑（票务系统停用时）；
- * 返回 CLOSED/OPEN 时由 {@code TicketSystemMixin} 直接作为闸机结果。
- */
+/** 闸机校验，只认主手 TRDM 票卡。返回 null 表示不接管，交给 MTR 原版（票务停用）；CLOSED/OPEN 由 TicketSystemMixin 直接作为结果。 */
 public final class TicketGateHandler {
 
-    /** 低于这个余额（分）就在进出站提示后面加一句“余额较低”。 */
+    /** 余额低于此值（分）时提示“余额较低”。 */
     private static final long LOW_BALANCE_CENTS = 1000L;
 
     private TicketGateHandler() {
@@ -60,10 +55,7 @@ public final class TicketGateHandler {
         return result;
     }
 
-    /**
-     * 双向闸机/检票机（canEnter 且 canExit）按票卡状态自动判方向，和 MTR 原版行为一致；
-     * 单向设备直接按 canEnter。
-     */
+    /** 双向闸机按票卡状态自动判方向（同 MTR 原版）；单向设备按 canEnter。 */
     private static boolean resolveEntrance(Player player, boolean canEnter, boolean canExit) {
         if (canEnter && canExit && player.getMainHandItem().is(Trdm.EXIT_TICKET_ITEM)) {
             return false;
@@ -111,7 +103,6 @@ public final class TicketGateHandler {
     private static TicketSystem.EnumTicketBarrierOpen transitCard(ServerLevel level, Player player,
                                                                   Station station, ItemStack card,
                                                                   boolean entrance) {
-        // 空白交通卡（例如从创造模式物品栏拿的）也能用：先按 0 余额初始化。
         final String dimension = ServerFareRuntime.dimensionId(level);
         TicketData.ensureCard(card, station, dimension);
         final long minimumFare = ServerFareRuntime.config().minimumFareCents();
@@ -187,7 +178,7 @@ public final class TicketGateHandler {
         return TicketSystem.EnumTicketBarrierOpen.OPEN;
     }
 
-    /** 无票补票发出的出站票：只能在本站、有效期内出站一次。 */
+    /** 补票出站票：限本站、有效期内出站一次。 */
     private static TicketSystem.EnumTicketBarrierOpen exitTicket(ServerLevel level, Player player,
                                                                  Station station, ItemStack ticket,
                                                                  boolean entrance) {
@@ -209,7 +200,7 @@ public final class TicketGateHandler {
         return TicketSystem.EnumTicketBarrierOpen.OPEN;
     }
 
-    /** 通票：首次入闸激活并快照有效期；有效期内免费、不限次，仅限本人。 */
+    /** 通票：首次入闸激活并快照有效期；期内免费不限次且仅限本人。 */
     private static TicketSystem.EnumTicketBarrierOpen pass(ServerLevel level, Player player,
                                                            Station station, ItemStack pass,
                                                            boolean entrance) {
@@ -328,7 +319,7 @@ public final class TicketGateHandler {
         return null;
     }
 
-    /** 旧通票没有 pass_name 时按定义 ID 回退显示名。 */
+    /** 旧通票缺 pass_name 时按定义 ID 回退显示名。 */
     private static Component passName(ItemStack pass) {
         final PassCatalog.Definition definition = PassCatalog.byId(TicketData.passDefinition(pass));
         return definition == null
@@ -336,10 +327,7 @@ public final class TicketGateHandler {
                 : Component.translatable(definition.nameKey());
     }
 
-    /** 入站 → 出站票价。
-     *
-     * @return -1 表示不连通且没有配置最高票价，拒绝出站
-     */
+    /** 入站到出站票价；-1 表示不连通且无最高票价兜底，应拒绝出站。 */
     private static long fareTo(ServerLevel level, long fromStationId, long toStationId) {
         final FareQuote quote = ServerFareRuntime.quote(level, fromStationId, toStationId);
         if (!quote.connected() && quote.maxFareCapCents() <= 0L) {

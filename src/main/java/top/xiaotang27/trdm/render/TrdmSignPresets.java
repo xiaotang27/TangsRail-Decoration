@@ -14,21 +14,12 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Optional;
 
-/**
- * 内置的 MTR 指示牌预设，格式和 {@code mtr_custom_resources.json} 的 {@code custom_signs} 一致：
- * <pre>
- */
+/** 内置 MTR 指示牌预设，格式同 {@code mtr_custom_resources.json} 的 {@code custom_signs}。 */
 public final class TrdmSignPresets {
 
-    /** 预设文件位置。 */
     public static final ResourceLocation FILE = new ResourceLocation(Trdm.MOD_ID, "sign_presets.json");
-    /** json 里的键名（和 MTR 一致）。 */
     private static final String KEY_SIGNS = "custom_signs";
 
-    /**
-     * 一条预设。
-     * @param id       mtr 里的标志 id
-     */
     public record Entry(String id, ResourceLocation texture, String text, boolean flip, boolean small) {
     }
 
@@ -37,19 +28,16 @@ public final class TrdmSignPresets {
     private TrdmSignPresets() {
     }
 
-    /** 全部预设（按 json 顺序）；读不到就是空表。 */
+    /** 全部预设（保持 JSON 顺序）；读不到返回空表。 */
     public static synchronized Map<String, Entry> entries() {
         if (cached != null) {
             return cached;
         }
         cached = read();
-        if (!cached.isEmpty()) {
-            Trdm.LOGGER.info("[sign presets] {} 个内置指示牌: {}", cached.size(), cached.keySet());
-        }
         return cached;
     }
 
-    /** 资源包切换后重新读。 */
+    /** 资源包切换时使缓存失效。 */
     public static synchronized void invalidate() {
         cached = null;
     }
@@ -82,8 +70,7 @@ public final class TrdmSignPresets {
                             !value.has("small") || value.get("small").getAsBoolean()));
                 }
             }
-        } catch (Exception e) {
-            Trdm.LOGGER.warn("[sign presets] 读不了 {} : {}", FILE, e.toString());
+        } catch (Exception ignored) {
         }
         return result;
     }

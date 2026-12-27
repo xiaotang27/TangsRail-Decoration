@@ -14,18 +14,13 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 
-/**
- * 站台选择界面：屏蔽门集控装置、站名牌、PIS 屏幕共用，只有底部多一行隔离开关的区别。
- * <p>
- */
+/** 站台选择界面：集控装置、站名牌、PIS 屏幕共用；集控装置多一行隔离开关。 */
 public class PsdControlScreen extends TrdmScreenBase {
 
     private static final float SEARCH_Y = 128F;
     private static final float SEARCH_H = 22F;
     private static final float LIST_TOP = 160F;
-    /** 没有隔离开关时列表的底。 */
     private static final float LIST_BOTTOM_PLAIN = 496F;
-    /** 有隔离开关时列表让出底部一行。 */
     private static final float LIST_BOTTOM_ISOLATE = 460F;
 
     private static final float ISOLATE_Y = 466F;
@@ -62,19 +57,13 @@ public class PsdControlScreen extends TrdmScreenBase {
     private String lastQuery = "";
     private float scroll;
 
-    /**
-     * @param targetPos          打开界面的那个方块（集控装置 / 站名牌 / PIS 屏幕）的位置，选完写回它
-     * @param selectedPlatformId 它当前选的站台（0 = 没选，用来高亮）
-     */
+    /** 操作 {@code targetPos} 处的方块，选择结果写回它；{@code selectedPlatformId} 为当前站台，0 = 未选。 */
     public PsdControlScreen(BlockPos targetPos, long selectedPlatformId, boolean isolated,
                             TrdmControlClient.SelectMode mode) {
         this(null, targetPos, selectedPlatformId, isolated, mode);
     }
 
-    /**
-     * 带返回界面的版本：从 PIS 设置界面点「选择站台」进来时，关掉这一页要回到设置界面，
-     * 而不是直接回游戏。
-     */
+    /** 带返回界面：关闭后回到 {@code parent}（从 PIS 设置选站台进入）。 */
     public PsdControlScreen(Screen parent, BlockPos targetPos, long selectedPlatformId, boolean isolated,
                             TrdmControlClient.SelectMode mode) {
         super(parent, Component.translatable(switch (mode) {
@@ -102,8 +91,7 @@ public class PsdControlScreen extends TrdmScreenBase {
         deviceStation = TrdmControlClient.resolveStation(controlPos);
         final List<Platform> platforms = new ArrayList<>(ClientData.PLATFORMS);
         platforms.sort(Comparator.comparing((Platform platform) -> platform.name, String.CASE_INSENSITIVE_ORDER));
-        // PIS 屏可能放在站区外面（站前广场 / 通道里），这时解析不到车站：不限制车站、列出全部站台，
-        // 让玩家自己挑这块屏要显示哪条线；其它设备仍然只列本站站台。
+        // PIS 屏在站区外、解析不到车站时列出全部站台；其它设备只列本站站台
         final boolean listAll = isPis() && deviceStation == null;
         for (final Platform platform : platforms) {
             final Station platformStation = StationScope.stationOf(ClientData.DATA_CACHE.platformIdToStation,
@@ -118,7 +106,6 @@ public class PsdControlScreen extends TrdmScreenBase {
         syncRows(query);
     }
 
-    /** 搜索框里的实时文字优先，没在输入就用已提交的关键字。 */
     private String effectiveQuery() {
         return fieldActive(FIELD_SEARCH) ? editingValue() : query;
     }
@@ -164,8 +151,6 @@ public class PsdControlScreen extends TrdmScreenBase {
         scroll = Math.max(0F, Math.min(scroll, totalHeight() - (listBottom() - LIST_TOP)));
     }
 
-    // ===== 绘制 =====
-
     @Override
     protected void renderPage(GuiGraphics guiGraphics, float mx, float my) {
         title(guiGraphics, title);
@@ -173,7 +158,7 @@ public class PsdControlScreen extends TrdmScreenBase {
                 ? Component.translatable(isPis() ? "gui.trdm.pis.outside_station" : "gui.trdm.psd_control.no_station")
                 : Component.translatable("gui.trdm.psd_control.station", deviceStation.name), CONTENT_X, SUB_Y);
         if (isPis()) {
-            // PIS 的「清除选择」= 回到自动跟随最近站台，和站名牌/集控装置的语义不完全一样，说清楚
+            // PIS 的「清除选择」是回到自动跟随最近站台，与其它设备语义不同
             hint(guiGraphics, "gui.trdm.pis.pick_hint", CONTENT_X, SUB_Y + SUB_LINE);
         }
 
@@ -252,8 +237,6 @@ public class PsdControlScreen extends TrdmScreenBase {
         }
     }
 
-    // ===== 点击 =====
-
     @Override
     protected boolean clickPage(float mx, float my) {
         if (hit(mx, my, CONTENT_X, SEARCH_Y, CONTENT_W, SEARCH_H)) {
@@ -309,7 +292,6 @@ public class PsdControlScreen extends TrdmScreenBase {
         return false;
     }
 
-    /** 列表一行：一个站台 + 它停靠的线路。 */
     private record Row(long platformId, String platformNumber, List<PlatformSummary.Line> routes) {
 
         private boolean matches(String needle) {

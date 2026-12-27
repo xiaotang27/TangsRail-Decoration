@@ -15,13 +15,9 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 
-/**
- * 一次性小工具：不开游戏，按方块网格画出「悬挂式站外站名牌」的模型示意
- * （3 格 / 6 格正视图 + 侧视图），用来核对尺寸
- */
+/** 离线按方块网格绘制悬挂式站外站名牌的正视图（3 格/9 格）与侧视图，核对尺寸。 */
 public final class HungSignPreview {
 
-    /** 每格画多少像素。 */
     private static final int PX = 72;
 
     private static final Color CEILING = new Color(0x2B2B2B);
@@ -39,7 +35,7 @@ public final class HungSignPreview {
     public static void main(String[] args) throws Exception {
         final Path outDir = Path.of("build/preview");
         Files.createDirectories(outDir);
-        // 大站名牌那张图要用地铁标志素材，离线从这里读
+        // 离线从源码目录读取地铁标志素材。
         TrdmSignAssets.primeFromDirectory(Path.of("src/main/resources/assets/trdm/textures/block/sign"));
 
         final int height = MARGIN * 2 + PX + 82;
@@ -65,11 +61,11 @@ public final class HungSignPreview {
         System.out.println("wrote " + target.toAbsolutePath() + "  " + width + "x" + height);
     }
 
-    /** 正视图：天花板 + 两端吊杆 + 牌面。返回这一段右边缘的 x。 */
+    /** 绘制正视图，返回该段右边缘的 x。 */
     private static int drawFront(Graphics2D g, int left, int top, int blockBottom, int blocks, String caption)
             throws Exception {
         final int runWidth = blocks * PX;
-        // 逐格切片：整段版面铺满全部格子，没有 8 格封顶
+        // 逐格切片：版面铺满整段，不设 8 格上限。
         final int plateWidth = runWidth;
         final int plateLeft = left;
         final int runCentre = left + runWidth / 2;
@@ -79,7 +75,7 @@ public final class HungSignPreview {
         g.setColor(CEILING);
         g.fillRect(left, top - 12, runWidth, 12);
 
-        // 吊杆：整段两端各一根，位置是最左 / 最右一格的中心；一格时画中间一根
+        // 两端各一根吊杆，位于最左/最右一格中心；单格时居中一根。
         final int rodWidth = Math.max(3, PX / 16);
         g.setColor(ROD);
         if (blocks == 1) {
@@ -91,7 +87,6 @@ public final class HungSignPreview {
             g.fillRect(rightRod - rodWidth / 2, plateTop - rodLength, rodWidth, rodLength);
         }
 
-        // 牌面
         final float aspect = blocks / (12F / 16F);
         final TrdmHeaderTextures.TextureSize size = TrdmHeaderTextures.bigSignTextureSize(aspect);
         final BufferedImage plate = TrdmBigStationSignPanel.render(size.width(), size.height(),
@@ -100,7 +95,6 @@ public final class HungSignPreview {
         g.drawImage(plate, plateLeft, plateTop, plateLeft + plateWidth, blockBottom,
                 0, 0, plate.getWidth(), plate.getHeight(), null);
 
-        // 方块网格
         g.setColor(GRID);
         g.setStroke(new BasicStroke(1F));
         for (int block = 0; block <= blocks; block++) {

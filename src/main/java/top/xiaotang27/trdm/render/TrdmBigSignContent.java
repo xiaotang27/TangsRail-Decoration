@@ -16,16 +16,9 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 
-/**
- * 大站名牌（墙挂 / 悬挂两款共用）的「内容」：站名、本站所有线路的编号块、出口字母、
- * 站名后缀（STATION / ZHAN）、无障碍电梯牌开关。
- */
 public final class TrdmBigSignContent {
 
-    /**
-     * @param stationName 本站（MTR 的「中文|English」）
-     * @param badges      本站所有线路的编号标识，按线路名排序
-     */
+    /** 版面内容；站名为 MTR「中文|English」，{@code badges} 按线路名排序。 */
     public record Content(String stationName, List<TrdmHeaderTextures.Badge> badges, String exitName,
                           boolean zhanStyle, boolean elevator) {
     }
@@ -33,7 +26,7 @@ public final class TrdmBigSignContent {
     private TrdmBigSignContent() {
     }
 
-    /** 整段牌的版面内容缓存：合并牌里的每一格每帧都会来查一次，没必要每格重查车站、重排线路。 */
+    /** 整段牌的内容缓存，避免各格重复解析车站与线路。 */
     private static final long CACHE_TTL_MS = 250L;
     private static final Map<RunKey, Cached> CACHE = new java.util.HashMap<>();
 
@@ -43,11 +36,7 @@ public final class TrdmBigSignContent {
     private record Cached(Content content, long stamp) {
     }
 
-    /**
-     * {@link #resolve} 的缓存版：同一段牌的所有格子共用一份内容（250 ms 过期，改出口 / 后缀当帧生效）。
-     * <p>
-     * 每格都要按「段首 + 段长」共用同一个 key，否则每格各查一遍车站和线路列表。
-     */
+    /** {@link #resolve} 的缓存版：同段共享结果，250 ms 过期，出口/后缀改动当帧生效；各格须用相同的段首与段长键。 */
     public static Content resolveCached(Level world, List<BlockPos> run) {
         if (run.isEmpty()) {
             return null;
@@ -66,12 +55,12 @@ public final class TrdmBigSignContent {
         return content;
     }
 
-    /** 换世界 / 资源重载后丢掉缓存（车站、出口、线路都可能已经变了）。 */
+    /** 切换世界或资源重载时清空缓存。 */
     public static void invalidate() {
         CACHE.clear();
     }
 
-    /** 解出一整段牌要画的内容；牌不在任何车站范围内时返回 null。 */
+    /** 解析整段牌内容；不在车站范围内返回 {@code null}。 */
     public static Content resolve(Level world, List<BlockPos> run) {
         if (run.isEmpty()) {
             return null;
@@ -81,14 +70,13 @@ public final class TrdmBigSignContent {
             return null;
         }
 
-        // 出口 / 后缀 / 无障碍电梯牌：段里任何一格被设置过就认它
+        // 出口、后缀、电梯设置取段内任一已配置格。
         BlockTrdmBigStationSign.TileEntityTrdmBigStationSign source = null;
         for (final BlockPos member : run) {
             if (!(world.getBlockEntity(member) instanceof BlockTrdmBigStationSign.TileEntityTrdmBigStationSign sign)) {
                 continue;
             }
             if (source == null) {
-                // 兜底：整段都没设置过就用段首那格
                 source = sign;
             }
             if (sign.isConfigured()) {
@@ -102,8 +90,7 @@ public final class TrdmBigSignContent {
 
         final String stationName = station.name;
         String exitName = source.getExitName();
-        // 出口被改名 / 删掉之后，存的旧名字在车站里就不存在了 —— 这时退到本站排序后的第一个出口，
-        // 保证牌子上那个字母始终跟着 MTR 里的出口信息走。
+        // 存的出口名已失效时退回本站排序后的第一个出口，跟随 MTR 数据。
         if (!exitName.isEmpty() && !ExitNames.isKnown(station, exitName)) {
             final List<String> exitNames = new ArrayList<>(station.exits.keySet());
             exitNames.sort(ExitNames::compare);
@@ -112,7 +99,7 @@ public final class TrdmBigSignContent {
             }
         }
 
-        // 本站所有线路：按线路名排序，全部画进编号块（每块粗白描边）
+        // 全部线路按线路名排序后绘成编号块。
         final Map<Integer, ClientCache.ColorNameTuple> stationRoutes = ClientData.DATA_CACHE.stationIdToRoutes.get(station.id);
         final List<TrdmHeaderTextures.Badge> badges = new ArrayList<>();
         if (stationRoutes != null && !stationRoutes.isEmpty()) {
@@ -127,7 +114,7 @@ public final class TrdmBigSignContent {
         return new Content(stationName, badges, exitName, source.isZhanStyle(), source.isElevator());
     }
 
-    /** 找标牌所在车站：站区范围内的车站，没有就用最近站台所属车站。 */
+    /** 定位车站：优先站区范围内，否则取最近站台所属车站。 */
     public static Station resolveStation(BlockPos pos) {
         final Station inArea = StationScope.stationAt(ClientData.STATIONS, pos);
         if (inArea != null) {
@@ -137,10 +124,7 @@ public final class TrdmBigSignContent {
         return closestPlatformId == 0 ? null : ClientData.DATA_CACHE.platformIdToStation.get(closestPlatformId);
     }
 
-    /**
-     * 「3号线|Line 3」→「3号线」「Line 3」。
-     * 「||」后面是注释（如「6号线|Line 6||1」），中英文与牌面都忽略：在第一个「||」处截断。
-     */
+    /** 将「3号线|Line 3」拆成中英文；第一个「||」起为注释并忽略（如「6号线|Line 6||1」）。 */
     public static String[] splitRouteName(String routeName) {
         String name = routeName == null ? "" : routeName.trim();
         final int comment = name.indexOf("||");

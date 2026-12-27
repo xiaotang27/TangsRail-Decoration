@@ -12,13 +12,10 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Arrays;
 
-/**
- * 一次性小工具：不开游戏，把集控装置的站台选择界面按同样的坐标/配色画成 PNG，
- * 用来核对排版（线路色块 + 线路名 + 开往终点站、站台编号、隔离开关）。
- */
+/** 离线按相同坐标与配色把集控装置站台选择界面画成 PNG，核对排版。 */
 public final class ControlUiPreview {
 
-    // ===== 和 PsdControlScreen 里一致的布局常量 =====
+    // 与 PsdControlScreen 一致的布局常量。
     private static final int WIDTH = 360;
     private static final int HEIGHT = 268;
     private static final int LIST_WIDTH = 320;
@@ -45,7 +42,7 @@ public final class ControlUiPreview {
         final Font text = font(11);
         final Font small = font(10);
 
-        // 背景（MC 的 renderBackground 是压暗的渐变，这里用纯深色近似）
+        // 用纯深色近似 MC renderBackground 的压暗渐变。
         graphics.setColor(new Color(0x101010));
         graphics.fillRect(0, 0, WIDTH, HEIGHT);
 
@@ -54,11 +51,9 @@ public final class ControlUiPreview {
         final int listRight = listLeft + LIST_WIDTH;
         final int listBottom = HEIGHT - LIST_BOTTOM_MARGIN;
 
-        // 标题 + 车站
         drawCentered(graphics, text, "选择要控制的站台", centerX, 8, 0xFFFFFF);
         drawCentered(graphics, small, "车站：人民广场", centerX, 20, 0xAAAAAA);
 
-        // 搜索框
         graphics.setColor(new Color(0x000000));
         graphics.fillRect(listLeft, 30, LIST_WIDTH, 18);
         graphics.setColor(new Color(0xFF808080));
@@ -68,7 +63,6 @@ public final class ControlUiPreview {
         graphics.setFont(small);
         graphics.drawString("搜索站名 / 站台名…", listLeft + 4, 42);
 
-        // 列表底
         graphics.setColor(new Color(0, 0, 0, 112));
         graphics.fillRect(listLeft - 1, LIST_TOP - 1, LIST_WIDTH + 2, listBottom - LIST_TOP + 2);
 
@@ -89,7 +83,7 @@ public final class ControlUiPreview {
                         new Route("8", "塘铁8号线|Tangs Rail Line 8", "开往 机场北", 0xE0B015)
                 }, top, listLeft, listRight);
 
-        // 隔离开关行（标题 + 状态字 + 药丸形开关）+ 两个按钮
+        // 隔离开关行（标题、状态字、药丸开关）与底部按钮。
         drawToggleRow(graphics, small, listLeft, listRight, HEIGHT - 54, true);
 
         final int buttonWidth = (LIST_WIDTH - 4) / 2;

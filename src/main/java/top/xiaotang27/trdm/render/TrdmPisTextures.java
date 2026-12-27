@@ -16,49 +16,34 @@ import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.LinkedBlockingQueue;
 
 /**
- * PIS 的<b>版面层</b>：静态版面（背景 + 到站 + 时钟 + 日期 + 车厢）和跑马灯条。
- *
- * <h2>为什么要按内容共享</h2>
- * 原来每块屏各自持有一张 768×432 的贴图，10 Hz 重画、30 Hz 重合成并上传。离线实测
- * （{@code gradlew benchPis}）一次完整重画 ≈ 10 ms，一块屏一秒就要 300 ms 渲染线程时间，
- * 同屏 4 块就已经不可能 60 fps。
- * <p>
- * 现在：
- * <ul>
- *   <li><b>版面按内容指纹缓存</b>：同一站台的 10 块屏只烘 1 张，只在「分钟数变了 / 换车 /
- *       跨分钟 / 换日期」时重烘（见 {@link TrdmPisPanel#contentKey}）。</li>
- *   <li><b>跑马灯单独一条贴图</b>：文字变化才生成一次，滚动完全靠四边形 UV 平移，
- *       不再为了滚动而重传整张版面。</li>
- *   <li><b>AWT 烘焙挪到后台线程</b>：渲染线程只负责在 {@code WorldRenderEvents.END}
- *       里做一次 GL 上传（按每帧预算），版面内容变化时不会卡帧。</li>
- * </ul>
- * 所有贴图都只在渲染线程创建 / 上传 / 释放；后台线程只做纯 Java 的 AWT 绘制和
- * {@link NativeImage} 内存填充。
+ * PIS 版面层：静态版面（背景、到站、时钟、日期、车厢）与跑马灯条。
+ * <p>版面按内容指纹缓存，同站台多屏共用，仅在分钟数 / 车次 / 日期等变化时重烘（{@link TrdmPisPanel#contentKey}）；跑马灯单独贴图，滚动只平移 UV。
+ * 贴图只在渲染线程创建 / 上传 / 释放；AWT 烘焙与 {@link NativeImage} 填充在后台线程，渲染线程仅在 {@code WorldRenderEvents.END} 按预算上传。
  */
 public final class TrdmPisTextures {
 
-    /** 版面贴图尺寸（128×72 画布 × 6）。 */
+    /** 版面贴图尺寸：128×72 画布 × 6。 */
     public static final int PLATE_WIDTH = TrdmPisPanel.CANVAS_WIDTH * 6;
     public static final int PLATE_HEIGHT = TrdmPisPanel.CANVAS_HEIGHT * 6;
-    /** 跑马灯贴图的像素密度（画布单位 → 像素）。 */
+    /** 跑马灯像素密度（画布单位 → 像素）。 */
     private static final int TICKER_SCALE = 6;
 
-    /** 版面缓存上限：同一时刻不同站台/不同内容的屏最多保留这么多张（每张 768×432）。 */
+    /** 版面缓存上限（每张 768×432）。 */
     private static final int MAX_PLATES = 32;
-    /** 跑马灯文字缓存上限（每条是一整轮文字的透明贴图）。 */
+    /** 跑马灯文字缓存上限（每条为一整轮文字）。 */
     private static final int MAX_TICKERS = 32;
-    /** 后台烘焙队列上限：屏很多又同时换内容时，超出的请求下一帧再排。 */
+    /** 后台烘焙队列上限；队满时请求被丢弃，下一帧再排。 */
     private static final int MAX_JOBS = 64;
-    /** 每帧最多上传几张新贴图（一张 768×432 的 GL 上传约 0.3 ms）。 */
+    /** 每帧最多上传的新贴图数（768×432 上传约 0.3 ms/张）。 */
     private static final int UPLOADS_PER_FRAME = 3;
-    /** 超过缓存上限时，只有「这么久没被任何屏用到」的贴图才允许淘汰。 */
+    /** 超限时只淘汰超过这么久（毫秒）未用的贴图。 */
     private static final long STALE_MS = 5000L;
-    /** 没人看超过这么久就直接回收（一块屏一分钟换一次内容，历史版本不该一直占显存）。 */
+    /** 超过这么久（毫秒）未用即回收，避免旧内容长期占显存。 */
     private static final long IDLE_TRIM_MS = 60_000L;
 
     private static final Map<String, PlateEntry> PLATES = new LinkedHashMap<>(16, 0.75F, true);
     private static final Map<String, TickerEntry> TICKERS = new LinkedHashMap<>(16, 0.75F, true);
-    /** 稳定的贴图 id 池：内容每分钟变一次，不能让 id 无限增长（MTR 会按 id 缓存 RenderType）。 */
+    /** 稳定的贴图 id 池：id 不能随内容无限增长（MTR 按 id 缓存 RenderType）。 */
     private static final java.util.Deque<ResourceLocation> FREE_PLATE_IDS = new java.util.ArrayDeque<>();
     private static final java.util.Deque<ResourceLocation> FREE_TICKER_IDS = new java.util.ArrayDeque<>();
     private static final Set<String> PLATE_PENDING = new LinkedHashSet<>();
@@ -71,7 +56,7 @@ public final class TrdmPisTextures {
     private static boolean initialized;
     private static boolean idsReady;
     private static Thread worker;
-    /** 每次资源重载 / 换世界 +1：后台算到一半的旧结果直接丢掉。 */
+    /** 资源重载 / 换世界时 +1；generation 不匹配的后台结果丢弃。 */
     private static int generation;
     private static int fallbackIdCounter;
     private static long lastBakeNanos;
@@ -80,7 +65,7 @@ public final class TrdmPisTextures {
     private TrdmPisTextures() {
     }
 
-    /** 一张烘好的版面。{@code alive} 在贴图被 LRU 淘汰后置 false，持有它的屏下一帧就不再画。 */
+    /** 烘好的版面；{@code alive} 在贴图被淘汰后置 false，屏下一帧起不再绘制。 */
     static final class PlateEntry {
         final String key;
         final ResourceLocation id;
@@ -94,7 +79,6 @@ public final class TrdmPisTextures {
         }
     }
 
-    /** 一条烘好的跑马灯贴图。 */
     static final class TickerEntry {
         final String text;
         final ResourceLocation id;
@@ -110,10 +94,7 @@ public final class TrdmPisTextures {
         }
     }
 
-    /**
-     * 渲染线程取版面贴图：命中就返回；没有就排后台烘焙，这一帧返回 null
-     * （调用方继续用自己上一张，不会闪黑）。
-     */
+    /** 渲染线程取版面贴图：命中即返回；否则排队烘焙并返回 null，调用方继续用上一张。 */
     static PlateEntry plate(String key, TrdmPisPanel.View view) {
         ensureInit();
         final PlateEntry cached = PLATES.get(key);
@@ -133,7 +114,6 @@ public final class TrdmPisTextures {
         return null;
     }
 
-    /** 渲染线程取跑马灯贴图：文字没变就一直用同一张。 */
     static TickerEntry ticker(String text) {
         if (text == null || text.isEmpty()) {
             return null;
@@ -156,10 +136,7 @@ public final class TrdmPisTextures {
         return null;
     }
 
-    /**
-     * 渲染线程把后台烘好的结果注册成贴图（{@code WorldRenderEvents.END} 调用）。
-     * 每帧有预算，避免同一分钟换内容时几十张 768×432 在一次 END 里全传上去。
-     */
+    /** 渲染线程注册后台烘好的贴图（{@code WorldRenderEvents.END} 调用）；每帧有上传预算，避免跨分钟时几十张 768×432 一次全传。 */
     public static void uploadPending() {
         for (int uploaded = 0; uploaded < UPLOADS_PER_FRAME; uploaded++) {
             final Baked baked = DONE.poll();
@@ -176,14 +153,14 @@ public final class TrdmPisTextures {
                     PLATE_FAILED.add(plate.key());
                     continue;
                 }
-                // 同一内容重复烘好（极少见）先把旧的让出来，id 收回池子复用
+                // 同内容重复烘好（极少见）：先释放旧条目并回收 id
                 final PlateEntry previous = PLATES.remove(plate.key());
                 if (previous != null) {
                     release(previous);
                     FREE_PLATE_IDS.addFirst(previous.id);
                 }
                 while (PLATES.size() >= MAX_PLATES && evictStalePlate(System.currentTimeMillis(), STALE_MS)) {
-                    // 只清没人看的；都还在显示就允许暂时超过上限，避免每帧互相踢掉
+                    // 只清没人用的；都在显示时允许暂时超限，避免互相踢掉
                 }
                 final ResourceLocation id = nextId(FREE_PLATE_IDS, "pis_plate");
                 register(id, plate.image());
@@ -201,7 +178,6 @@ public final class TrdmPisTextures {
                     FREE_TICKER_IDS.addFirst(previous.id);
                 }
                 while (TICKERS.size() >= MAX_TICKERS && evictStaleTicker(System.currentTimeMillis(), STALE_MS)) {
-                    // 同上
                 }
                 final ResourceLocation id = nextId(FREE_TICKER_IDS, "pis_ticker");
                 register(id, ticker.image());
@@ -212,7 +188,7 @@ public final class TrdmPisTextures {
         }
     }
 
-    /** 资源重载 / 换世界：释放所有 PIS 贴图，后台结果作废。只在渲染线程调用。 */
+    /** 资源重载 / 换世界：释放全部贴图并作废后台结果，只在渲染线程调用。 */
     public static void invalidateAll() {
         generation++;
         for (final PlateEntry entry : PLATES.values()) {
@@ -227,7 +203,6 @@ public final class TrdmPisTextures {
         TICKER_PENDING.clear();
         PLATE_FAILED.clear();
         TICKER_FAILED.clear();
-        // id 池重建：所有标准 id 都回到池子里（贴图已经释放，可以重新注册）
         idsReady = true;
         FREE_PLATE_IDS.clear();
         for (int index = 0; index < MAX_PLATES; index++) {
@@ -244,7 +219,6 @@ public final class TrdmPisTextures {
         }
     }
 
-    /** 给 /trdm pisstats 用的简短统计。 */
     public static String stats() {
         return "plates=" + PLATES.size() + "/" + MAX_PLATES
                 + " tickers=" + TICKERS.size() + "/" + MAX_TICKERS
@@ -254,12 +228,9 @@ public final class TrdmPisTextures {
     }
 
     /**
-     * 把当前缓存的版面 RenderType 先放进这一帧的 BufferSource。
-     * <p>
-     * 版面走 opaque 的 {@code beacon_beam}（写深度），广告/跑马灯走 translucent 变体
-     * （不写深度）。BufferSource 是按 RenderType 第一次入队的顺序 flush 的；如果某块屏的
-     * overlay 类型先入队、它自己的版面类型后入队，后画的版面会盖掉 overlay。
-     * 每块屏画内容前先调一次，把所有版面类型排在 overlay 前面。
+     * 把缓存的版面 RenderType 预先放入本帧 BufferSource。
+     * <p>版面走写深度的 opaque {@code beacon_beam}，广告 / 跑马灯走不写深度的 translucent 变体；BufferSource 按 RenderType 首次入队顺序 flush，
+     * 若 overlay 先入队、版面后入队，后画的版面会盖掉 overlay。故每块屏画内容前先调用，把所有版面类型排在 overlay 前。
      */
     static void primePlateRenderTypes(net.minecraft.client.renderer.MultiBufferSource buffers) {
         if (PLATES.isEmpty()) {
@@ -272,15 +243,12 @@ public final class TrdmPisTextures {
         }
     }
 
-    // ===== 内部实现 =====
-
     private static void ensureInit() {
         if (initialized) {
             return;
         }
         initialized = true;
-        // 字体资源的第一读、Minecraft 资源管理器的读取都必须在渲染线程先做一次；
-        // 后台线程只拿已经加载好的 Font / BufferedImage 用。
+        // 字体与资源管理器的首次读取须在渲染线程完成；后台线程只用已加载的 Font / BufferedImage
         TrdmPisAssets.image(TrdmPisAssets.BACKGROUND);
         TrdmPisAssets.image(TrdmPisAssets.CAR_HEAD);
         TrdmPisAssets.image(TrdmPisAssets.CAR_MIDDLE);
@@ -321,8 +289,7 @@ public final class TrdmPisTextures {
             Baked baked;
             try {
                 baked = job.bake();
-            } catch (Throwable e) {
-                Trdm.LOGGER.error("[pis] 后台烘焙失败", e);
+            } catch (Throwable ignored) {
                 baked = job.failure();
             }
             if (baked != null) {
@@ -336,7 +303,7 @@ public final class TrdmPisTextures {
         if (id != null) {
             return id;
         }
-        // 正常走不到：池子大小和缓存上限一致。留个兜底，避免 NPE。
+        // 兜底（正常不会走到）：避免 NPE
         return new ResourceLocation(Trdm.MOD_ID, "dynamic/" + prefix + "_fallback_" + (fallbackIdCounter++));
     }
 
@@ -344,7 +311,7 @@ public final class TrdmPisTextures {
         final long start = System.nanoTime();
         final PisTexture texture = new PisTexture(image);
         Minecraft.getInstance().getTextureManager().register(id, texture);
-        // 像素已经进 GPU：CPU 侧不再保留一份（768×432 RGBA ≈ 1.3 MiB/张）
+        // 像素已进 GPU，释放 CPU 副本（768×432 RGBA ≈ 1.3 MiB/张）
         texture.releasePixels();
         lastBakeNanos = System.nanoTime() - start;
     }
@@ -363,14 +330,13 @@ public final class TrdmPisTextures {
         }
     }
 
-    /** 淘汰最久没用的版面（必须确实没人看），把它的 id 还回池子。 */
     private static boolean evictStalePlate(long now, long maxIdleMs) {
         final Iterator<Map.Entry<String, PlateEntry>> iterator = PLATES.entrySet().iterator();
         if (!iterator.hasNext()) {
             return false;
         }
         final PlateEntry entry = iterator.next().getValue();
-        // 访问顺序 = 最近使用顺序：队头都不旧，后面更不会旧
+        // 访问顺序即 LRU：队头未过期，后面的只会更新
         if (now - entry.lastUsed <= maxIdleMs) {
             return false;
         }
@@ -395,27 +361,20 @@ public final class TrdmPisTextures {
         return true;
     }
 
-    /** 客户端 tick 调用：清掉超过上限且没人看的、以及很久没人看的旧贴图。 */
+    /** 客户端 tick：清理超限且闲置的旧贴图。 */
     public static void maintain() {
         final long now = System.currentTimeMillis();
         while (PLATES.size() > MAX_PLATES && evictStalePlate(now, STALE_MS)) {
-            // keep trimming
         }
         while (TICKERS.size() > MAX_TICKERS && evictStaleTicker(now, STALE_MS)) {
-            // keep trimming
         }
         while (evictStalePlate(now, IDLE_TRIM_MS)) {
-            // 历史版本 / 离开视野很久的屏：一分钟没人用就回收
         }
         while (evictStaleTicker(now, IDLE_TRIM_MS)) {
-            // 同上
         }
     }
 
-    /**
-     * 上传后释放 CPU 像素的 DynamicTexture：{@code setPixels(null)} 之后再 release 时，
-     * 原版 {@code DynamicTexture.close()} 不会 releaseId，所以这里补一个覆写。
-     */
+    /** 上传后释放 CPU 像素的 DynamicTexture：{@code setPixels(null)} 后 {@code close()} 不再 releaseId，故覆写 close 补上。 */
     private static final class PisTexture extends DynamicTexture {
         private PisTexture(NativeImage image) {
             super(image);
@@ -432,7 +391,7 @@ public final class TrdmPisTextures {
         }
     }
 
-    /** 后台任务：只做纯 Java 的绘制 + NativeImage 内存填充，绝不碰 GL / 资源管理器。 */
+    /** 后台任务：只做纯 Java 绘制与 NativeImage 填充，不碰 GL / 资源管理器。 */
     private interface Job {
         Baked bake();
 

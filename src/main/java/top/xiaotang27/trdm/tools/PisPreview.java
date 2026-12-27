@@ -9,13 +9,9 @@ import java.awt.image.BufferedImage;
 import java.nio.file.Files;
 import java.nio.file.Path;
 
-/**
- * 一次性小工具：不开游戏，用固定假数据把 PIS 屏幕整块烘出来（16:9，136×72 画布放大 8 倍），
- * 用来和 JCM 版（MTR4）逐项对比版面：到站倒计时、开往站、时钟日期、广告位、跑马灯、车厢图。
- */
+/** 离线用假数据烘焙 PIS 整屏预览（136×72 画布放大 8 倍），用于对比到站、时钟、广告、跑马灯与车厢图。 */
 public final class PisPreview {
 
-    /** 画布放大倍数（136×72 → 1088×576）。 */
     private static final int SCALE = 8;
 
     private PisPreview() {
@@ -23,7 +19,6 @@ public final class PisPreview {
 
     public static void main(String[] args) throws Exception {
         final Path assets = Path.of("src/main/resources/assets/trdm/textures/block/pis");
-        // 预览也用打进 jar 的思源黑体，和游戏里一致
         TrdmHeaderTextures.primeBundledFont(Path.of("src/main/resources/assets/trdm/font/sourcehansanshwsc-vf.ttf"));
         TrdmPisAssets.primeFromDirectory(assets);
         System.out.println("background: " + (TrdmPisAssets.image(TrdmPisAssets.BACKGROUND) == null ? "missing" : "loaded"));
@@ -33,7 +28,7 @@ public final class PisPreview {
         final Path outDir = Path.of("build/preview");
         Files.createDirectories(outDir);
 
-        // 量一下字体的实际墨水比例（换字体后字号观感会变，靠这个把版面比例钉死）
+        // 打印字体实际墨水比例，换字体后用于校准版面比例。
         final java.awt.image.BufferedImage probe = new java.awt.image.BufferedImage(1, 1,
                 java.awt.image.BufferedImage.TYPE_INT_ARGB);
         final java.awt.Graphics2D probeGraphics = probe.createGraphics();
@@ -52,21 +47,19 @@ public final class PisPreview {
         final BufferedImage middle = TrdmPisAssets.image(TrdmPisAssets.CAR_MIDDLE);
         final BufferedImage tail = TrdmPisAssets.image(TrdmPisAssets.CAR_TAIL);
 
-        // 1) 正常：两趟车都是 N 分钟（跑马灯停在小数偏移上，验证是连续平移不是跳字）
+        // 跑马灯取小数偏移，验证是连续平移而非跳字。
         write(outDir, "pis_far", width, height, ad, head, middle, tail, new TrdmPisPanel.View(
                 new TrdmPisPanel.Arrival(15 * 60, "梅江会展中心|MEIJIANG HUIZHANZHONGXIN", 6),
                 new TrdmPisPanel.Arrival(22 * 60, "梅江会展中心|MEIJIANG HUIZHANZHONGXIN", 6),
                 "20:31", "2026/02/14 星期六",
                 "欢迎乘坐天津地铁 6 号线，请先下后上，注意脚下安全。      (C)TRTIMC 2026", 42.7F));
 
-        // 2) 本车即将进站、下次 3 分钟
         write(outDir, "pis_arriving", width, height, ad, head, middle, tail, new TrdmPisPanel.View(
                 new TrdmPisPanel.Arrival(30, "南何庄|NANHEZHUANG", 4),
                 new TrdmPisPanel.Arrival(3 * 60, "南何庄|NANHEZHUANG", 4),
                 "07:05", "2026/02/15 星期日",
                 "本次列车即将进站，请站在黄线以内候车。      (C)TRTIMC 2026", 120F));
 
-        // 3) 已到站
         write(outDir, "pis_at_platform", width, height, ad, head, middle, tail, new TrdmPisPanel.View(
                 new TrdmPisPanel.Arrival(0, "西站|XI ZHAN", 8),
                 new TrdmPisPanel.Arrival(9 * 60, "西站|XI ZHAN", 8),

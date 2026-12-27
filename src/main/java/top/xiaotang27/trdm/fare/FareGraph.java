@@ -8,22 +8,14 @@ import java.util.List;
 import java.util.Map;
 import java.util.PriorityQueue;
 
-/**
- * 站点图。
- * <p>
- * 节点是 MTR 车站（不是站台）：同一车站的多个站台合并成一个节点。
- * 边来自每条线路相邻两个站台映射到的车站；多条线路经过同一对车站时保留多条边，
- * 这样 B 分段计价才能按 {@code routeId} 切段。
- * <p>
- * 区间数 = 边数；里程 = 车站中心 XZ 直线距离（1 格 = 1 米）。
- */
+/** 站点图：节点为 MTR 车站（同站多站台合并），边为各线路相邻站台所属车站；同一对车站的多条线路各留一条边，以便按 routeId 切段。区间数即边数；里程为车站中心 XZ 直线距离（1 格 = 1 米）。 */
 public final class FareGraph {
 
-    /** 一条有向边。{@code meters} 未知时为 0。 */
+    /** 有向边；meters 未知时为 0。 */
     public record Edge(long from, long to, long routeId, String routeName, long meters) {
     }
 
-    /** 一条路径。{@code connected} 为假表示不可达（{@code edges} 为空）。 */
+    /** 路径；connected=false 表示不可达且 edges 为空。 */
     public record Path(List<Edge> edges, boolean connected) {
 
         public Path {
@@ -66,7 +58,7 @@ public final class FareGraph {
         return empty;
     }
 
-    /** 车站/线路/坐标的哈希；用于判断 MTR 数据变了没有，变了才重建图。 */
+    /** 车站、线路与坐标的哈希，用于判断是否重建图。 */
     public long signature() {
         return signature;
     }
@@ -143,10 +135,7 @@ public final class FareGraph {
         return Math.max(0L, Math.round(Math.hypot(a.x() - b.x(), a.z() - b.z())));
     }
 
-    /**
-     * 最短路径。{@code metric} 决定主权重（区间数或里程），另一个作为平局时的次级权重。
-     * 不可达返回 {@link #UNREACHABLE}。
-     */
+    /** 最短路径：metric 为主权重，另一项破平局；不可达返回 UNREACHABLE。 */
     public Path shortest(long from, long to, FareConfig.Metric metric) {
         if (from == to) {
             return new Path(List.of(), true);

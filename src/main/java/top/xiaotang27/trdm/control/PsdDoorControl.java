@@ -13,30 +13,19 @@ import net.minecraft.world.phys.Vec3;
 import java.util.ArrayList;
 import java.util.List;
 
-/**
- * 屏蔽门集控装置的服务端逻辑：找门、按开/关值驱动门、算车站范围。
- * <p>
- */
+/** 屏蔽门集控的服务端逻辑：找门、驱动门与车站定位。 */
 public final class PsdDoorControl {
 
-    /**
-     * 以站台两端标记为基准，往四周扩展多少格来找门。
-     * 站台标记通常就在屏蔽门旁边一两格，8 格足够覆盖站台宽度；再大就会摸到隔壁平行站台。
-     */
+    /** 从站台两端标记向外找门的格数；8 覆盖站台宽度，更大易碰到相邻站台。 */
     private static final int SCAN_SIDE = 8;
     private static final int SCAN_DOWN = 4;
     private static final int SCAN_UP = 4;
-    /** 兜底：单个站台的扫描体积上限，防止有人把两个标记放到世界两端。 */
     private static final int MAX_SCAN_VOLUME = 400_000;
 
     private PsdDoorControl() {
     }
 
-    /**
-     * 一个站台全部屏蔽门的位置。
-     *
-     * @return 站台不存在时返回 null；存在但附近没有门时返回空表
-     */
+    /** 站台的全部屏蔽门；站台不存在返回 null，附近无门返回空表。 */
     public static List<BlockPos> findDoors(ServerLevel world, long platformId) {
         final RailwayData railwayData = RailwayData.getInstance(world);
         if (railwayData == null) {
@@ -66,7 +55,7 @@ public final class PsdDoorControl {
             return List.of();
         }
 
-        // 集控装置不一定在站台旁边（集控室可能在别处），扫到的区块先加载出来再数门
+        // 集控可能在别处，先加载区块再查门。
         for (int chunkX = minX >> 4; chunkX <= maxX >> 4; chunkX++) {
             for (int chunkZ = minZ >> 4; chunkZ <= maxZ >> 4; chunkZ++) {
                 world.getChunk(chunkX, chunkZ);
@@ -92,19 +81,12 @@ public final class PsdDoorControl {
         return doors;
     }
 
-    /**
-     * 把一组门设成开 / 关。
-     *
-     * @return 真的找到并设置了的门扇数量
-     */
+    /** 开或关一组门，返回实际设置的扇数。 */
     public static int apply(ServerLevel world, List<BlockPos> doors, boolean open) {
         return apply(world, doors, open ? BlockPSDAPGDoorBase.MAX_OPEN_VALUE : 0);
     }
 
-    /**
-     * 把一组门设成指定的开度（0 = 全关，{@link BlockPSDAPGDoorBase#MAX_OPEN_VALUE} = 全开）。
-     * 集控装置按 tick 逐步调这个值，门才会像列车自动开关那样慢慢动。
-     */
+    /** 设置开度：0 全关，MAX_OPEN_VALUE 全开；按 tick 逐步调整以缓慢开合。 */
     public static int apply(ServerLevel world, List<BlockPos> doors, int openValue) {
         final int value = Mth.clamp(openValue, 0, BlockPSDAPGDoorBase.MAX_OPEN_VALUE);
         int count = 0;
@@ -118,10 +100,7 @@ public final class PsdDoorControl {
         return count;
     }
 
-    /**
-     * 集控装置所在的车站：先看它是不是落在某个车站范围内；
-     * 不在范围内（比如集控室盖在站区外面）就退一步用「离它最近的站台」的车站。
-     */
+    /** 集控所属车站；不在站区内时取最近站台的车站。 */
     public static Station deviceStation(ServerLevel world, BlockPos pos) {
         final RailwayData railwayData = RailwayData.getInstance(world);
         if (railwayData == null) {
@@ -135,15 +114,12 @@ public final class PsdDoorControl {
         return closestPlatformId == 0 ? null : StationScope.stationOf(railwayData.dataCache.platformIdToStation, closestPlatformId);
     }
 
-    /** 这个站台属于哪个车站（服务端）。 */
     public static Station platformStation(ServerLevel world, long platformId) {
         final RailwayData railwayData = RailwayData.getInstance(world);
         return railwayData == null ? null : StationScope.stationOf(railwayData.dataCache.platformIdToStation, platformId);
     }
 
-    /**
-     * 站台显示名（站名 + 站台号），找不到就返回 null。只用来给玩家发提示。
-     */
+    /** 站台显示名（站名＋站台号），缺失返回 null。 */
     public static String platformLabel(ServerLevel world, long platformId) {
         final RailwayData railwayData = RailwayData.getInstance(world);
         if (railwayData == null) {
@@ -170,10 +146,7 @@ public final class PsdDoorControl {
         return null;
     }
 
-    /**
-     * 离这个坐标最近的站台 id（0 = 一个都没有）。距离按「到两个标记连成的线段」算，
-     * 所以长站台中间的门也算得准，平行站台也不会互相抢门。
-     */
+    /** 最近站台 id，0 为没有；距离取到站台两端标记连线的距离。 */
     private static long nearestPlatformId(RailwayData railwayData, BlockPos pos) {
         final Vec3 point = Vec3.atCenterOf(pos);
         long nearestId = 0;

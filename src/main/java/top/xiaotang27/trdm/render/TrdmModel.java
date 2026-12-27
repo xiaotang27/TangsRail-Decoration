@@ -27,58 +27,44 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 
-/**
- * 极简的「原版方块模型」（{@code .json} 里的 elements / faces）加载与绘制。
- * <p>
- */
+/** 原版方块模型（{@code .json} 中的 {@code elements} / {@code faces}）的加载与绘制。 */
 public final class TrdmModel {
 
-    /** PIDS 本体（屏幕外壳 + 两侧挡板 + 短立杆）。 */
+    /** PIDS 本体：屏幕外壳、两侧挡板和短立杆。 */
     public static final ResourceLocation PIDS = new ResourceLocation(Trdm.MOD_ID, "models/block/pids_rv.json");
-    /** 加长立杆（0~24 像素，1.5 格高）。 */
+    /** 加长立杆：0~24 像素，1.5 格高。 */
     public static final ResourceLocation POLE_EXTENDED =
             new ResourceLocation(Trdm.MOD_ID, "models/block/rv_pids_pole_extended.json");
-    /** 站外线路导向牌：吊牌 + 斜撑，斜撑元素带 ±22.5° 的 rotation。 */
+    /** 站外线路导向牌：吊牌和带 ±22.5° 旋转的斜撑。 */
     public static final ResourceLocation LINE_GUIDE_SIGN =
             new ResourceLocation(Trdm.MOD_ID, "models/block/line_guide_sign.json");
-    /** 乘客咨询显示屏（样式 2）：PIS 的换贴图版，两侧斜翼带 ±22.5° 的 rotation。 */
+    /** 乘客咨询显示屏（样式 2）：换贴图的 PIS，两侧斜翼旋转 ±22.5°。 */
     public static final ResourceLocation PIDS2 =
             new ResourceLocation(Trdm.MOD_ID, "models/block/rv_pids_sil_1.json");
 
-    /** 一个面：UV（0~16 方块纹理坐标）+ 贴图。 */
+    /** 面：UV 为 0~16 方块纹理坐标，附带贴图。 */
     public record Face(ResourceLocation texture, float u1, float v1, float u2, float v2) {
     }
 
-    /** 一个立方体：坐标是 0~16 的方块像素（y 可以超出 0..16）。 */
+    /** 立方体：坐标为 0~16 方块像素，y 可超出该范围。 */
     public record Element(String name, float x1, float y1, float z1, float x2, float y2, float z2,
                           Map<Direction, Face> faces) {
     }
 
     /**
-     * 带元素旋转的立方体：坐标语义同 {@link Element}，另外记一份
-     * {@code rotation{angle, axis, origin}} —— 绕 {@code (ox, oy, oz)} 沿 axis 转 angle 度。
-     * <p>
-     * 两个新模型（导向牌的斜撑、样式 2 的斜翼）都有 ±22.5° 的元素旋转，
-     * 而 {@link #load} 只认 {@code from/to}（它服务的 PIDS / 灯管模型没有旋转），
-     * 硬套会把斜撑画成直的，所以另开一条读取路径。
-     *
-     * @param rotated 模型里有没有写 {@code rotation}（没有时 angle/axis/origin 无意义）
-     * @param axis    0 = X、1 = Y、2 = Z
-     * @param angleX  欧拉角格式（Blockbench 通用格式导出的 {@code rotation{x,y,z}}）的 X 分量；
-     *                单轴格式时三个欧拉角全 0，旋转走 angle/axis
-     * @param angleY  欧拉角 Y 分量
-     * @param angleZ  欧拉角 Z 分量
+     * 带元素旋转的立方体，坐标语义同 {@link Element}；绕 {@code origin} 沿 {@code axis} 旋转 {@code angle} 度。
+     * {@link #load} 只认 {@code from/to}，带旋转的模型须走 {@link #loadRotated}。
+     * {@code rotated} 为 false 时旋转字段无效；{@code axis} 为 0/1/2（X/Y/Z）；
+     * {@code angleX/Y/Z} 为 Blockbench 欧拉角分量，非全零时走欧拉角旋转，否则用单轴 {@code angle/axis}。
      */
     public record RotElement(String name, float x1, float y1, float z1, float x2, float y2, float z2,
                              boolean rotated, float angle, int axis, float angleX, float angleY, float angleZ,
                              float ox, float oy, float oz, Map<Direction, Face> faces) {
 
-        /** 欧拉角格式：三个分量只要有一个非零就走 {@link #rotateEuler}。 */
         public boolean euler() {
             return angleX != 0F || angleY != 0F || angleZ != 0F;
         }
 
-        /** 模型空间里绕 pivot 施加本元素的旋转（单轴或欧拉角）。 */
         public Vec3 rotate(Vec3 point) {
             if (!rotated) {
                 return point;
@@ -87,7 +73,6 @@ public final class TrdmModel {
             return rotateVector(point.subtract(pivot)).add(pivot);
         }
 
-        /** 只旋转向量（法线用），不带 pivot 平移。 */
         public Vec3 rotateVector(Vec3 vector) {
             if (!rotated) {
                 return vector;
@@ -98,7 +83,7 @@ public final class TrdmModel {
     }
 
     private static final Map<ResourceLocation, List<Element>> CACHE = new HashMap<>();
-    /** 带旋转版本单独一份缓存：两种读取结果的类型不同，混在一起就得每帧互相清缓存。 */
+    /** 旋转模型单独缓存，避免与普通模型缓存互相驱逐。 */
     private static final Map<ResourceLocation, List<RotElement>> ROTATED_CACHE = new HashMap<>();
 
     private TrdmModel() {
@@ -114,15 +99,13 @@ public final class TrdmModel {
         return elements;
     }
 
-    /** 资源包换了之后清缓存。 */
+    /** 资源重载时清空缓存。 */
     public static synchronized void invalidate() {
         CACHE.clear();
         ROTATED_CACHE.clear();
     }
 
-    /**
-     * 读带元素旋转的模型（缓存版，语义同 {@link #load}）。
-     */
+    /** 读取带元素旋转的模型（带缓存）。 */
     public static synchronized List<RotElement> loadRotated(ResourceLocation location) {
         final List<RotElement> cached = ROTATED_CACHE.get(location);
         if (cached != null) {
@@ -133,12 +116,6 @@ public final class TrdmModel {
         return elements;
     }
 
-    /**
-     * 读 {@code elements[]}，额外解析 {@code rotation}。
-     * <p>
-     * 没有和 {@link #read} 合并：那个方法的 Element 里没有旋转字段，硬塞进去会改到
-     * RenderTrdmPis / TrdmLightRenderer 正在用的数据结构（PLAN §2.4 明确不让动）。
-     */
     private static List<RotElement> readRotated(ResourceLocation location) {
         try {
             final Minecraft minecraft = Minecraft.getInstance();
@@ -147,7 +124,6 @@ public final class TrdmModel {
             }
             final Optional<Resource> resource = minecraft.getResourceManager().getResource(location);
             if (resource.isEmpty()) {
-                Trdm.LOGGER.warn("[model] missing {}", location);
                 return List.of();
             }
             try (InputStreamReader reader = new InputStreamReader(resource.get().open(), StandardCharsets.UTF_8)) {
@@ -187,7 +163,7 @@ public final class TrdmModel {
                             angle = rotation.get("angle").getAsFloat();
                             axis = axisIndex(rotation.has("axis") ? rotation.get("axis").getAsString() : "y");
                         } else {
-                            // Blockbench 通用格式（format_version 26.x）：{x, y, z, origin} 欧拉角
+                            // Blockbench 欧拉角格式：{x, y, z, origin}
                             angleX = rotation.has("x") ? rotation.get("x").getAsFloat() : 0F;
                             angleY = rotation.has("y") ? rotation.get("y").getAsFloat() : 0F;
                             angleZ = rotation.has("z") ? rotation.get("z").getAsFloat() : 0F;
@@ -205,13 +181,12 @@ public final class TrdmModel {
                 }
                 return elements;
             }
-        } catch (Exception e) {
-            Trdm.LOGGER.warn("[model] failed to read {}: {}", location, e.toString());
+        } catch (Exception ignored) {
             return List.of();
         }
     }
 
-    /** 解析一个元素的 {@code faces{}}，贴图按 {@code textures{}} 里的名字（带 # 的引用）解析。 */
+    /** 解析 {@code faces}；贴图引用可带 {@code #}。 */
     private static Map<Direction, Face> readFaces(JsonObject element, Map<String, ResourceLocation> textures) {
         final Map<Direction, Face> faces = new HashMap<>();
         if (!element.has("faces")) {
@@ -236,7 +211,6 @@ public final class TrdmModel {
         return faces;
     }
 
-    /** 模型里的轴名是小写字符串（{@code "x"} / {@code "y"} / {@code "z"}）。 */
     private static int axisIndex(String axis) {
         return switch (axis.toLowerCase(Locale.ROOT)) {
             case "x" -> 0;
@@ -253,7 +227,6 @@ public final class TrdmModel {
             }
             final Optional<Resource> resource = minecraft.getResourceManager().getResource(location);
             if (resource.isEmpty()) {
-                Trdm.LOGGER.warn("[model] missing {}", location);
                 return List.of();
             }
             try (InputStreamReader reader = new InputStreamReader(resource.get().open(), StandardCharsets.UTF_8)) {
@@ -299,8 +272,7 @@ public final class TrdmModel {
                 }
                 return elements;
             }
-        } catch (Exception e) {
-            Trdm.LOGGER.warn("[model] failed to read {}: {}", location, e.toString());
+        } catch (Exception ignored) {
             return List.of();
         }
     }
@@ -313,10 +285,7 @@ public final class TrdmModel {
         return values;
     }
 
-    /**
-     * 模型里写的是 {@code mtr:block/metal} 这种「短名」，贴图实际路径是
-     * {@code mtr:textures/block/metal.png}；已经是完整路径的原样返回。
-     */
+    /** 短贴图名补全为 {@code textures/<path>.png}；完整路径原样返回。 */
     private static ResourceLocation texture(String value) {
         final ResourceLocation raw = new ResourceLocation(value);
         final String path = raw.getPath();
@@ -335,10 +304,7 @@ public final class TrdmModel {
         return null;
     }
 
-    /**
-     * 画一整个模型。
-     * @param origin  方块原点（世界坐标，方块最小角）
-     */
+    /** 收集模型各面的贴图批次，跳过 {@code skipName} 指定的元素。 */
     public static void render(PoseStack matrices, List<Element> elements, Vec3 origin, Direction facing,
                               String skipName, float scale, int light, Map<ResourceLocation, List<Face>> out) {
         for (final Element element : elements) {
@@ -352,7 +318,7 @@ public final class TrdmModel {
         }
     }
 
-    /** 单个面的四个顶点（世界坐标，已按 facing 旋转、按 1/16 缩放到格）。 */
+    /** 单个面的四个顶点：世界坐标，按 {@code facing} 旋转并缩放到格。 */
     public static Vec3[] corners(Element element, Direction face, Vec3 origin, Direction facing, float scale) {
         final float x1 = element.x1() * scale;
         final float y1 = element.y1() * scale;
@@ -361,7 +327,7 @@ public final class TrdmModel {
         final float y2 = element.y2() * scale;
         final float z2 = element.z2() * scale;
 
-        // 原版模型的顶点顺序（从外面看：左下、右下、右上、左上）
+        // 从面外看：左下、右下、右上、左上（原版顶点顺序）
         final float[][] order = switch (face) {
             case NORTH -> new float[][]{{x2, y2, z1}, {x1, y2, z1}, {x1, y1, z1}, {x2, y1, z1}};
             case SOUTH -> new float[][]{{x1, y2, z2}, {x2, y2, z2}, {x2, y1, z2}, {x1, y1, z2}};
@@ -378,13 +344,9 @@ public final class TrdmModel {
         return result;
     }
 
-    /**
-     * 把「模型坐标」按方块 facing 旋转到世界方向。
-     * <p>
-     */
+    /** 按方块朝向旋转模型坐标并换算为格坐标。 */
     private static Vec3 rotate(float[] point, Direction facing) {
-        // 屏幕在模型里朝 ±X，为了让屏幕朝着方块 facing（也就是放下去时朝着玩家），
-        // 整体再转 90°：facing=north → y 90（和 blockstates/pis.json 里的 y 值一一对应）
+        // 屏幕在模型中朝 ±X，需按 facing 再转 90°；映射与 blockstates/pis.json 的 y 值一致。
         final float degrees = switch (facing) {
             case NORTH -> 90F;
             case EAST -> 180F;
@@ -402,13 +364,12 @@ public final class TrdmModel {
         return new Vec3((rx + 8F) / 16F, point[1] / 16F, (rz + 8F) / 16F);
     }
 
-    /** 画一个带 UV 的面（UV 用 0~16 的方块纹理坐标），颜色纯白。 */
     public static void emit(Matrix4f pose, VertexConsumer vertexConsumer, Vec3[] corners, Face face,
                             Vec3 outward, int light) {
         emit(pose, vertexConsumer, corners, face, outward, light, IGui.ARGB_WHITE);
     }
 
-    /** 画一个带 UV 的面；{@code argb} 用来给可染色灯的 color 贴图着色。 */
+    /** 用指定 {@code argb} 着色（可染色灯的 color 贴图）。 */
     public static void emit(Matrix4f pose, VertexConsumer vertexConsumer, Vec3[] corners, Face face,
                             Vec3 outward, int light, int argb) {
         final float[] us = {face.u2() / 16F, face.u1() / 16F, face.u1() / 16F, face.u2() / 16F};
@@ -430,47 +391,29 @@ public final class TrdmModel {
         }
     }
 
-    // ===== 带旋转的模型：站外线路导向牌 / 乘客咨询显示屏（样式 2）=====
-
-    /** 六面明暗，和原版方块模型一致：上 1.0 / 下 0.5 / 南北 0.8 / 东西 0.6。 */
+    /** 六面明暗系数，与原版方块模型一致。 */
     private static final float ROT_SHADE_UP = 1.0F;
     private static final float ROT_SHADE_DOWN = 0.5F;
     private static final float ROT_SHADE_NORTH_SOUTH = 0.8F;
     private static final float ROT_SHADE_EAST_WEST = 0.6F;
 
     /**
-     * 画一整个带元素旋转的模型。
-     * <p>
-     * 模型点映射规则：{@code world = origin + xAxis*((x-centerX)*scale) + yAxis*((y-centerY)*scale)
-     * + zAxis*((z-centerZ)*scale)}。
-     * <b>中心要传进来</b>：两家的模型中心不在同一处（导向牌 z 中心是 0，样式 2 的 x 中心是 8），
-     * 写死 8 会把其中一家整体挪偏半格。
-     * <p>
-     * 每个元素先把 8 个角绕自己的 {@code rotation} 转一遍，再按<b>旋转前</b>的方位取 6 个面
-     * （north = z 最小、south = z 最大、west = x 最小、east = x 最大、up / down 同理），
-     * 面法线也跟着转 —— 斜撑、斜翼才不会画成直的。
-     *
-     * @param origin   方块中心（世界坐标）
-     * @param xAxis   模型 +X 映射到的世界方向（单位向量）
-     * @param yAxis   模型 +Y 映射到的世界方向
-     * @param zAxis   模型 +Z 映射到的世界方向
-     * @param centerX 模型空间的映射中心（像素）
-     * @param scale   像素 → 格（一般 1/16）
-     * @param skipNames 这些名字的元素不画（比如双面屏的第二份要跳过吊杆）
+     * 绘制带元素旋转的模型。
+     * 映射：{@code world = origin + xAxis*((x-centerX)*scale) + yAxis*((y-centerY)*scale) + zAxis*((z-centerZ)*scale)}；
+     * {@code origin} 为方块中心（世界坐标）。中心必须由调用方给出：导向牌 z 中心为 0，样式 2 的 x 中心为 8。
+     * 每个元素先将 8 个角绕自身 {@code rotation} 旋转，再按旋转前的方位取面，法线也随旋转。
+     * {@code xAxis/yAxis/zAxis} 为单位方向，{@code scale} 为像素到格的系数（通常 1/16），{@code skipNames} 为跳过的元素名。
      */
     public static void emitModel(Matrix4f pose, MultiBufferSource buffers, List<RotElement> elements,
                                  Vec3 origin, Vec3 xAxis, Vec3 yAxis, Vec3 zAxis,
                                  float centerX, float centerY, float centerZ, float scale, int light,
                                  Set<String> skipNames) {
-        // 历史行为：灯箱类外壳自发光（PIDS / 站名牌 / 导向牌都靠这个）
+        // 灯箱外壳（PIDS、站名牌、导向牌）默认满亮自发光。
         emitModel(pose, buffers, elements, origin, xAxis, yAxis, zAxis,
                 centerX, centerY, centerZ, scale, light, skipNames, 0xF000F0);
     }
 
-    /**
-     * 同上，但可以指定外壳顶点的 {@code uv2}：信息牌这类要跟随环境光的方块传世界光照，
-     * 灯箱类继续用满亮 {@code 0xF000F0}。
-     */
+    /** 指定外壳顶点的 {@code uv2}：信息牌跟随环境光，灯箱类传满亮 {@code 0xF000F0}。 */
     public static void emitModel(Matrix4f pose, MultiBufferSource buffers, List<RotElement> elements,
                                  Vec3 origin, Vec3 xAxis, Vec3 yAxis, Vec3 zAxis,
                                  float centerX, float centerY, float centerZ, float scale, int light,
@@ -478,7 +421,7 @@ public final class TrdmModel {
         if (elements.isEmpty()) {
             return;
         }
-        // 同一张贴图只取一次 VertexConsumer（和 RenderTrdmPis.emitModelFace 的做法一致）
+        // 每张贴图复用一个 VertexConsumer。
         final Map<ResourceLocation, VertexConsumer> consumers = new HashMap<>();
         for (final RotElement element : elements) {
             if (skipNames != null && skipNames.contains(element.name())) {
@@ -500,9 +443,8 @@ public final class TrdmModel {
                             centerX, centerY, centerZ, scale);
                 }
                 final Vec3 rotatedNormal = element.rotateVector(faceNormal(direction));
-                // 外壳贴图是用 alpha=0（RGB 纯黑）的像素「裁」出板形的，必须用 cutout 层：
-                // MTR 的 getLight() 是 RenderType.beaconBeam，不裁透明像素、也不写深度，
-                // 那些裁边会被画成实心黑块（侧壳上的黑边），还会和别的面混在一起。
+                // 外壳靠 alpha=0 的黑色像素裁形，必须走 cutout；MTR 的 getLight() 是 beaconBeam，
+                // 不裁透明像素也不写深度，会露出黑边并与其他面混叠。
                 final VertexConsumer vertexConsumer = consumers.computeIfAbsent(face.texture(),
                         texture -> buffers.getBuffer(RenderType.entityCutout(texture)));
                 emitRotatedQuad(pose, vertexConsumer, corners, face,
@@ -512,10 +454,8 @@ public final class TrdmModel {
     }
 
     /**
-     * 一个面在模型空间里的四个角，顺序是左上 / 右上 / 右下 / 左下 ——
-     * 贴图的 {@code u1,v1} 就在左上，往右 u 增大、往下 v 增大（原版的 UV 约定）。
-     * <p>
-     * 公开给 {@code RenderTrdmPis2} 用：它按模型里 {@code screen} 元素的大面算动态画面四边形。
+     * 面在模型空间里的四角，顺序为左上、右上、右下、左下（UV 原点在左上，u 向右、v 向下）。
+     * {@code RenderTrdmPis2} 用它按 {@code screen} 元素的大面构造动态画面四边形。
      */
     public static Vec3[] faceCorners(RotElement element, Direction direction) {
         final double x1 = element.x1();
@@ -540,7 +480,7 @@ public final class TrdmModel {
         };
     }
 
-    /** 面在模型空间里的朝外法线（公开给 {@code RenderTrdmPis2} 判断哪一面朝观众）。 */
+    /** 面在模型空间里的朝外法线，供 {@code RenderTrdmPis2} 判断朝向。 */
     public static Vec3 faceNormal(Direction direction) {
         return switch (direction) {
             case SOUTH -> new Vec3(0, 0, 1);
@@ -561,12 +501,7 @@ public final class TrdmModel {
         };
     }
 
-    /**
-     * 绕原点沿 axis（0 = X、1 = Y、2 = Z）转 {@code angle} 度。
-     * <p>
-     * 用右手定则（和 JOML 的 {@code Matrix3f#rotation} 同一个方向），也就是原版方块模型
-     * {@code rotation} 的实现方式。
-     */
+    /** 绕 axis（0=X、1=Y、2=Z）按右手定则旋转 angle 度，与原版方块模型一致。 */
     private static Vec3 rotate(Vec3 vector, float angle, int axis) {
         if (angle == 0F) {
             return vector;
@@ -587,11 +522,7 @@ public final class TrdmModel {
         };
     }
 
-    /**
-     * Blockbench 通用格式的欧拉角旋转：先绕 X、再绕 Y、最后绕 Z（各自右手定则），
-     * 和 Blockbench 预览里 {@code rotation{x,y,z}} 的语义一致。
-     * 本项目的模型只出现「x=±180 配 z=±157.5/±180」这类组合，该顺序与导出预览吻合。
-     */
+    /** Blockbench 欧拉角：依次绕 X、Y、Z 右手旋转，与导出预览一致。 */
     private static Vec3 rotateEuler(Vec3 vector, float angleX, float angleY, float angleZ) {
         Vec3 result = vector;
         if (angleX != 0F) {
@@ -606,7 +537,6 @@ public final class TrdmModel {
         return result;
     }
 
-    /** 模型空间点 → 世界坐标（中心可指定，见 {@link #emitModel} 的说明）。 */
     private static Vec3 mapPoint(Vec3 point, Vec3 origin, Vec3 xAxis, Vec3 yAxis, Vec3 zAxis,
                                  float centerX, float centerY, float centerZ, float scale) {
         return origin
@@ -615,12 +545,11 @@ public final class TrdmModel {
                 .add(zAxis.scale((point.z - centerZ) * scale));
     }
 
-    /** 模型空间方向 → 世界方向（只换基底、不平移，单位化后再当法线用）。 */
     private static Vec3 mapDirection(Vec3 direction, Vec3 xAxis, Vec3 yAxis, Vec3 zAxis) {
         return xAxis.scale(direction.x).add(yAxis.scale(direction.y)).add(zAxis.scale(direction.z)).normalize();
     }
 
-    /** 一个带 UV / 明暗的面；顶点顺序按法线判一次，反了就倒过来（旋转后的元素绕向会变）。 */
+    /** 绘制带 UV 与明暗的四边形；旋转后绕向可能反转，按法线决定是否倒序顶点。 */
     private static void emitRotatedQuad(Matrix4f pose, VertexConsumer vertexConsumer, Vec3[] corners, Face face,
                                         Vec3 outward, float shade, int light) {
         final float[] us = {face.u1() / 16F, face.u2() / 16F, face.u2() / 16F, face.u1() / 16F};
@@ -643,7 +572,6 @@ public final class TrdmModel {
         }
     }
 
-    /** 明暗系数 → 顶点色（和 RenderTrdmPis.shade 同一套算法）。 */
     private static int shadeColor(float factor) {
         final int value = Math.max(0, Math.min(255, Math.round(255F * factor)));
         return 0xFF000000 | (value << 16) | (value << 8) | value;

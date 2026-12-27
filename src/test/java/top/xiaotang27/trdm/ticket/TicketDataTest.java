@@ -12,7 +12,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/** 车票/交通卡 NBT 状态机。需要一个最小的注册表环境。 */
+/** 车票/交通卡 NBT 状态机；需要最小注册表环境。 */
 class TicketDataTest {
 
     private static Station station;

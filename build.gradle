@@ -4,12 +4,10 @@ plugins {
 }
 
 group = "top.xiaotang27.trdm"
-// 版本号统一由 gradle.properties 的 version 提供，避免两处各写一份。
+// version 统一来自 gradle.properties。
 
-// ===== 本机专属配置 =====
-// 依赖 jar 的路径、本地素材位置这些「每台机器都不一样」的值不进仓库，写在 mod 根目录的
-// local.properties（已在 .gitignore 里，模板见 local.properties.example）。
-// 取值顺序：local.properties → 环境变量 → 约定好的同级目录
+// 本机专属路径（依赖 jar、本地素材）不入库，写在 local.properties（模板见 local.properties.example）。
+// 取值顺序：local.properties → 环境变量 → 约定好的同级目录。
 def localProps = new Properties()
 def localPropsFile = file('local.properties')
 if (localPropsFile.isFile()) {
@@ -36,21 +34,15 @@ def requireJar = { File jarFile, String key ->
 }
 
 repositories {
-    // 国内镜像优先，缓解 mavenCentral / gradlePluginPortal 拉取慢的问题。
-    // Fabric 专属坐标（fabric-loader / fabric-api / fabric-loom）仍由 loom 自动注入的
-    // maven.fabricmc.net 提供，这里不用重复声明。
+    // 国内镜像优先；fabric-loader/api/loom 的坐标由 loom 注入的 maven.fabricmc.net 提供，无需声明。
     maven { url = "https://maven.aliyun.com/repository/public" }
     maven { url = "https://maven.aliyun.com/repository/gradle-plugin" }
     maven { url = "https://maven.terraformersmc.com/releases/" }
     mavenCentral()
 }
 
-// ===== 开发环境的 LWJGL 版本 =====
-// Minecraft 1.20.1 自带 LWJGL 3.3.1。项目用 Java 21 构建，Loom 的 LWJGL3UpgradeLibraryProcessor
-// 会在 Java 19+ 的开发环境里把 LWJGL 自动升到 3.3.2 —— 但 Sodium 0.5.x 的启动检查严格要求
-// 1.20.1 对应的 3.3.1，否则直接报「LWJGL version is not compatible」拒绝启动（IDEA 的
-// Minecraft Client 运行配置和 gradlew runClient 都会中招）。这里把所有 LWJGL 模块钉回 3.3.1，
-// 让开发实例和正式游戏用同一个版本；以后升级 Minecraft 版本时把这里一起去掉/改掉。
+// Java 21 构建时 Loom 会把开发环境 LWJGL 从 1.20.1 自带的 3.3.1 升到 3.3.2，
+// Sodium 0.5.x 要求 3.3.1 否则拒绝启动；钉回 3.3.1 与正式游戏一致（升级 MC 时同步调整）。
 configurations.configureEach {
     resolutionStrategy.eachDependency { details ->
         if (details.requested.group == 'org.lwjgl') {
@@ -61,31 +53,26 @@ configurations.configureEach {
 
 dependencies {
     minecraft "com.mojang:minecraft:1.20.1"
-    // 官方 Mojang 映射（mojmap）：Fabric 1.x 时代全用 mojmap，不用 yarn。
-    // 注意：mojmap 工程里类名是 BuiltInRegistries/Item.Properties/CommandSourceStack 等，
-    // 与社区教程常见的 Yarn 名（Registries/Item.Settings/ServerCommandStack）不同，勿混用。
+    // 官方 Mojang 映射（mojmap）：类名为 BuiltInRegistries/Item.Properties/CommandSourceStack 等，勿与 Yarn 名混用。
     mappings loom.officialMojangMappings()
     modImplementation "net.fabricmc:fabric-loader:0.19.3"
     modImplementation "net.fabricmc.fabric-api:fabric-api:0.92.11+1.20.1"
 
-    // MTR（mod id "mtr"）：生产版 jar，Loom 会从 intermediary 重映射到 named。
-    // 路径来自 local.properties 的 mtr_jar。
+    // MTR 生产版 jar（mod id "mtr"），Loom 会从 intermediary 重映射到 named；路径取自 local.properties 的 mtr_jar。
     modImplementation files(requireJar(mtrJar, 'mtr_jar'))
 
-    // MTR 的 fabric.mod.json 没声明 Architectury，但它的客户端入口会直接引用
-    // dev.architectury.event.events.client.ClientTickEvent，缺了会在客户端入口崩。
+    // MTR 未声明 Architectury 依赖，但其客户端入口直接引用 ClientTickEvent，缺了会在客户端入口崩。
     modImplementation files(requireJar(architecturyJar, 'architectury_jar'))
 
-    // PIS 广告的 mp4 播放：JCodec 纯 Java 解 H.264/MP4，不带任何原生库。
-    // 用 include 夹进 jar（Fabric 的 jar-in-jar），玩家不用另外装。
+    // PIS 广告的 mp4 播放：JCodec 纯 Java 解 H.264/MP4，无原生库；include（jar-in-jar）打入，玩家无需另装。
     implementation include("org.jcodec:jcodec:0.2.5")
     implementation include("org.jcodec:jcodec-javase:0.2.5")
-    // ModMenu：编译期依赖，装了才加载入口
+    // ModMenu：仅编译期依赖，玩家安装后才加载入口。
     modCompileOnly "com.terraformersmc:modmenu:7.2.2"
 
 }
 
-// 计费引擎（fare 包）是纯 Java，不碰 Minecraft 类，单元测试直接跑 JUnit。
+// fare 包为纯 Java、不依赖 Minecraft，可直接用 JUnit 单测。
 dependencies {
     testImplementation 'org.junit.jupiter:junit-jupiter:5.10.2'
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher:1.10.2'
@@ -93,33 +80,29 @@ dependencies {
 
 tasks.named('test') {
     useJUnitPlatform()
-    // 有些沙箱不允许往系统临时目录（/var/folders/...）创建目录；
-    // 把 JUnit 的临时目录放进 build/，测试才能跑完 @TempDir 那几个用例。
+    // 部分沙箱无法在系统临时目录（如 /var/folders/...）建目录，JUnit 临时目录改放 build/ 以跑通 @TempDir 用例。
     def testTmp = layout.buildDirectory.dir('tmp/test-tmp')
     systemProperty 'java.io.tmpdir', testTmp.get().asFile.absolutePath
     doFirst { testTmp.get().asFile.mkdirs() }
 }
 
 processResources {
-    // 把 Gradle version 展开进 fabric.mod.json 的 ${version}。
-    // 把 version 声明成输入：只改 gradle.properties 的版本号时，processResources 也必须重跑，
-    // 否则增量构建会把旧版本的 fabric.mod.json 原样打进 jar（jar 文件名变了、mod 版本没变）。
+    // 把 version 展开进 fabric.mod.json 的 ${version}，并声明为输入：只改版本号时也会重跑，
+    // 否则增量构建会把旧版本 fabric.mod.json 打进 jar（jar 名变了、mod 版本没变）。
     inputs.property "version", version
     filesMatching('fabric.mod.json') {
         expand "version": version
     }
 }
 
-// 每个 jar 都夹带许可证与第三方声明：MIT 正文 + MTR/思源黑体/JCodec 的声明，
-// 这样从 Release 下载的 jar 单独拿出去也满足许可要求。
+// 随 jar 附带许可证（MIT）与第三方声明（MTR/思源黑体/JCodec），单独分发也满足许可要求。
 jar {
     from('LICENSE') { into 'META-INF' }
     from('THIRD-PARTY-NOTICES.md') { into 'META-INF' }
 }
 
-// 目标 Java 版本用 toolchain 声明：环境 JDK 低于目标（例如环境是 17、目标是 21）时，
-// 只有 toolchain 会让 foojay 自动 provision 对应 JDK，否则 javac 报「不支持发行版本」。
-// 1.20.1 本身可以在 Java 21 上运行；产物不再兼容仍用 Java 17 启动的客户端。
+// Java 21 toolchain：环境 JDK 较低时由 foojay 自动下载，否则 javac 报「不支持发行版本」。
+// 1.20.1 可在 Java 21 上运行；产物不兼容用 Java 17 启动的客户端。
 java {
     withSourcesJar()
     toolchain {
@@ -127,8 +110,7 @@ java {
     }
 }
 
-// Loom 的 runClient / runServer 默认跟随 Gradle 守护进程的 JVM。Gradle 还跑在 17 上时，
-// 开发实例会拿 17 启动、被 fabric.mod.json 的 java >=21 拒绝；这里显式钉到 21。
+// Loom 运行任务默认跟随 Gradle 守护进程 JVM；显式钉到 Java 21，否则被 fabric.mod.json 的 java >=21 拒绝。
 def java21Launcher = javaToolchains.launcherFor {
     languageVersion = JavaLanguageVersion.of(21)
 }
@@ -136,8 +118,7 @@ tasks.matching { it.name == "runClient" || it.name == "runServer" }.configureEac
     it.javaLauncher = java21Launcher
 }
 
-// 一次性工具：重新生成站点信息吊板的箭头素材（assets/trdm/textures/block/sign/arrow.png）。
-// 生成后可以直接用同尺寸 PNG 覆盖，渲染端把它当黑色剪影蒙版用。
+// 重新生成门楣箭头素材 arrow.png；渲染端将其作为黑色剪影蒙版，可用同尺寸 PNG 覆盖。
 tasks.register('generateArrowAsset', JavaExec) {
     group = 'trdm'
     description = 'Regenerates the default door-header arrow asset'
@@ -145,7 +126,7 @@ tasks.register('generateArrowAsset', JavaExec) {
     mainClass = 'top.xiaotang27.trdm.tools.ArrowAssetGenerator'
 }
 
-// 一次性工具：检查 assets/trdm/textures/block/sign/ 下素材的透明度构成（决定渲染端按 alpha 还是按亮度取蒙版）。
+// 检查牌面素材的透明度构成，决定渲染端按 alpha 还是亮度取蒙版。
 tasks.register('inspectSignAssets', JavaExec) {
     group = 'trdm'
     description = 'Prints alpha statistics for the sign icon assets'
@@ -153,7 +134,7 @@ tasks.register('inspectSignAssets', JavaExec) {
     mainClass = 'top.xiaotang27.trdm.tools.SignAssetInspector'
 }
 
-// 一次性工具：把参考图按 build/preview/crops.txt 裁成放大裁剪图，输出到 build/preview/。
+// 按 build/preview/crops.txt 裁剪放大参考图，输出到 build/preview/。
 tasks.register('cropImage', JavaExec) {
     group = 'trdm'
     description = 'Crops reference images according to build/preview/crops.txt'
@@ -166,7 +147,7 @@ tasks.register('cropImage', JavaExec) {
     }
 }
 
-// 一次性工具：按 build/preview/scan.txt 扫描参考图的行/列，打印颜色区间，用来量尺寸。
+// 按 build/preview/scan.txt 扫描参考图行列的颜色区间，用于量尺寸。
 tasks.register('pixelScan', JavaExec) {
     group = 'trdm'
     description = 'Scans rows/columns of a reference image according to build/preview/scan.txt'
@@ -179,7 +160,7 @@ tasks.register('pixelScan', JavaExec) {
     }
 }
 
-// 一次性工具：打印 MTR 里某个类（含嵌套类）的字段/方法签名。
+// 打印指定类（含嵌套类）的字段与方法签名。
 tasks.register('inspectClass', JavaExec) {
     group = 'trdm'
     description = 'Prints fields and methods of the given classes (-Pcls=a,b)'
@@ -190,7 +171,7 @@ tasks.register('inspectClass', JavaExec) {
     }
 }
 
-// 一次性工具：导出/摘要 jar 里的资源（看原版模型长什么样）。
+// 列出/导出 jar 内资源，或打印模型摘要。
 tasks.register('jarDump', JavaExec) {
     group = 'trdm'
     description = 'Dumps jar entries (-Pjar=path -Pprefix=assets/mtr/models/block/psd_top [-PlistOnly=true])'
@@ -203,7 +184,7 @@ tasks.register('jarDump', JavaExec) {
     }
 }
 
-// 一次性工具：从参考图里抠出装饰带中央的「文字 + logo」图（去洋红底 → 透明 PNG）。
+// 从参考图提取装饰带中央的「文字 + logo」，去洋红底存为透明 PNG。
 tasks.register('extractBandCenter', JavaExec) {
     group = 'trdm'
     description = 'Extracts the band centre artwork from a reference screenshot (-Pinput= -Pout= -Pbox=x0,y0,x1,y1)'
@@ -216,7 +197,7 @@ tasks.register('extractBandCenter', JavaExec) {
     }
 }
 
-// 一次性工具：离线预览「开往 / 下一站」站点信息吊板（核对长玻璃段是否被拉伸）。
+// 离线预览「开往 / 下一站」站点信息吊板，核对长玻璃段是否被拉伸。
 tasks.register('previewStationInfo', JavaExec) {
     group = 'trdm'
     description = 'Renders preview PNGs of the station info panels for 2..8 glass blocks'
@@ -224,7 +205,7 @@ tasks.register('previewStationInfo', JavaExec) {
     mainClass = 'top.xiaotang27.trdm.tools.StationInfoPreview'
 }
 
-// 一次性工具：离线预览玻璃装饰带的版面，输出到 build/preview/。
+// 离线预览玻璃装饰带版面。
 tasks.register('previewBand', JavaExec) {
     group = 'trdm'
     description = 'Renders preview PNGs of the PSD glass decal band'
@@ -232,7 +213,7 @@ tasks.register('previewBand', JavaExec) {
     mainClass = 'top.xiaotang27.trdm.tools.BandCenterPreview'
 }
 
-// 一次性工具：离线预览线路图吊板（不开游戏），输出到 build/preview/。
+// 离线预览线路图吊板。
 tasks.register('previewRouteMap', JavaExec) {
     group = 'trdm'
     description = 'Renders a preview PNG of the route map panel (-Paspect=4.57 -ParrowLeft=true)'
@@ -244,7 +225,7 @@ tasks.register('previewRouteMap', JavaExec) {
     }
 }
 
-// 一次性工具：离线预览集控装置的站台选择界面（排版核对），输出到 build/preview/。
+// 离线预览集控装置站台选择界面，核对排版。
 tasks.register('previewControlUi', JavaExec) {
     group = 'trdm'
     description = 'Renders a mockup of the PSD control device platform selector UI'
@@ -252,7 +233,7 @@ tasks.register('previewControlUi', JavaExec) {
     mainClass = 'top.xiaotang27.trdm.tools.ControlUiPreview'
 }
 
-// 一次性工具：离线预览站名牌的版面，输出到 build/preview/。
+// 离线预览站名牌版面。
 tasks.register('previewStationSign', JavaExec) {
     group = 'trdm'
     description = 'Renders preview PNGs of the station name sign panel'
@@ -260,7 +241,7 @@ tasks.register('previewStationSign', JavaExec) {
     mainClass = 'top.xiaotang27.trdm.tools.StationSignPreview'
 }
 
-// 一次性工具：离线预览大站名牌的版面，输出到 build/preview/。
+// 离线预览大站名牌版面。
 tasks.register('previewBigStationSign', JavaExec) {
     group = 'trdm'
     description = 'Renders preview PNGs of the large station sign panel'
@@ -268,7 +249,7 @@ tasks.register('previewBigStationSign', JavaExec) {
     mainClass = 'top.xiaotang27.trdm.tools.BigStationSignPreview'
 }
 
-// 一次性工具：量站名牌贴图烘一张要多久（同步烘焙的卡顿时长）。
+// 测量站名牌各板宽的同步烘焙耗时。
 tasks.register('benchSignBake', JavaExec) {
     group = 'trdm'
     description = 'Measures the bake time of station sign textures per plate width'
@@ -276,7 +257,7 @@ tasks.register('benchSignBake', JavaExec) {
     mainClass = 'top.xiaotang27.trdm.tools.SignBakeBench'
 }
 
-// 一次性工具：画「悬挂式站外站名牌」的模型示意（正视图 + 侧视图），输出到 build/preview/。
+// 绘制悬挂式站外站名牌的正视/侧视模型示意。
 tasks.register('previewHungSign', JavaExec) {
     group = 'trdm'
     description = 'Draws a model sketch (front + side view) of the hanging station sign'
@@ -284,7 +265,7 @@ tasks.register('previewHungSign', JavaExec) {
     mainClass = 'top.xiaotang27.trdm.tools.HungSignPreview'
 }
 
-// 一次性工具：离线预览门楣「站名吊板」（站名中英比例 + 换乘线路标志）。
+// 离线预览门楣站名吊板，核对中英比例与换乘线路标志。
 tasks.register('previewHeaderPanel', JavaExec) {
     group = 'trdm'
     description = 'Renders preview PNGs of the PSD header station-name panel'
@@ -292,8 +273,7 @@ tasks.register('previewHeaderPanel', JavaExec) {
     mainClass = 'top.xiaotang27.trdm.tools.HeaderPanelPreview'
 }
 
-// 一次性工具：离线预览 PIS 屏幕（16:9，JCM 那套贴图），输出到 build/preview/。
-// 一次工具：不开游戏直接烘焙「站外线路导向牌」的版面预览图到 build/preview/（核对箭头/标志/线路标签排版）。
+// 离线烘焙站外线路导向牌版面预览，核对箭头、标志与线路标签排版。
 tasks.register('previewLineGuideSign', JavaExec) {
     group = 'trdm'
     description = 'Bakes line guide sign panel previews into build/preview/'
@@ -308,8 +288,7 @@ tasks.register('previewPis', JavaExec) {
     mainClass = 'top.xiaotang27.trdm.tools.PisPreview'
 }
 
-// 一次性工具：离线量 PIS 版面 / 视频帧 / 跑马灯的 CPU 成本（不开游戏），
-// 用来对比「每块屏每帧重烘」和「按内容共享贴图」两条路线的开销。
+// 离线测量 PIS 版面、视频帧与跑马灯贴图的 CPU 耗时。
 tasks.register('benchPis', JavaExec) {
     group = 'trdm'
     description = 'Measures CPU cost of PIS plate, video frame and ticker bakes'
@@ -317,8 +296,7 @@ tasks.register('benchPis', JavaExec) {
     mainClass = 'top.xiaotang27.trdm.tools.PisBakeBench'
 }
 
-// 一次性工具：离线核对 PIS 分层渲染（版面 / 广告 / 跑马灯）的几何与 UV，
-// 把重新合成的图和旧版整张版面逐像素比较。
+// 离线核对 PIS 分层（版面/广告/跑马灯）的几何与 UV，并逐像素对比整张合成图。
 tasks.register('previewPisLayers', JavaExec) {
     group = 'trdm'
     description = 'Verifies the split PIS layers reconstruct the old composite'
@@ -326,7 +304,7 @@ tasks.register('previewPisLayers', JavaExec) {
     mainClass = 'top.xiaotang27.trdm.tools.PisLayerPreview'
 }
 
-// 一次性工具：生成 PIS 广告示例资源包（两张 png + 一个 mp4），输出到 build/sample-pack/。
+// 生成 PIS 广告示例资源包（两张 PNG + 一个 MP4），输出到 build/sample-pack/。
 tasks.register('makeSamplePack', JavaExec) {
     group = 'trdm'
     description = 'Generates a sample PIS ad resource pack (-Pout=build/sample-pack/trdm-pis-sample)'
@@ -337,7 +315,7 @@ tasks.register('makeSamplePack', JavaExec) {
     }
 }
 
-// 一次性工具：量 PIS 背景图里欢迎语的居中位置（左栏文字的竖中对齐用）。
+// 量取 PIS 背景图欢迎语的居中位置，用于左栏文字竖中对齐。
 tasks.register('measurePisBackground', JavaExec) {
     group = 'trdm'
     description = 'Measures the horizontal centre of the welcome text in tjpids.png'
@@ -345,8 +323,7 @@ tasks.register('measurePisBackground', JavaExec) {
     mainClass = 'top.xiaotang27.trdm.tools.PisMeasure'
 }
 
-// 一次性工具：把 JCM（TJPIS 资源包）里的 PIS 贴图搬进本 mod 的资源目录
-// （用户决定「模型和贴图先使用 jcm 的」）。只在需要重新导入时手动跑。
+// 将 JCM（TJPIS 资源包）的 PIS 贴图导入本 mod 资源目录，仅在需要时手动运行。
 tasks.register('importJcmAssets', Copy) {
     group = 'trdm'
     description = 'Imports the JCM PIS textures into src/main/resources/assets/trdm/textures/block/pis'
@@ -355,9 +332,8 @@ tasks.register('importJcmAssets', Copy) {
     into 'src/main/resources/assets/trdm/textures/block/pis'
 }
 
-// 一次性工具：把用户提供的思源黑体（Source Han Sans HW SC VF）打进 jar，
-// PIS / 站名牌的中文都用它（AWT 从 jar 里的 ttf 加载，不依赖系统装没装）。
-// 注意：资源路径只能是小写，所以统一存成 sourcehansanshwsc-vf.ttf。
+// 将思源黑体（Source Han Sans HW SC VF）打入 jar，供 PIS/站名牌使用（AWT 直接读 jar 内 TTF）。
+// 资源路径须小写，故统一存为 sourcehansanshwsc-vf.ttf。
 tasks.register('importPisFont') {
     group = 'trdm'
     description = 'Copies SourceHanSansHWSC-VF.ttf into src/main/resources/assets/trdm/font'
@@ -373,7 +349,7 @@ tasks.register('importPisFont') {
     }
 }
 
-// 一次性工具：列出某个 jar 里的 class 引用了哪些成员（核对第三方 mod 的真实字节码）。
+// 列出 jar 内某个类引用了哪些成员（核对第三方 mod 字节码）。
 tasks.register('classRefs', JavaExec) {
     group = 'trdm'
     description = 'Lists member references of a class inside a jar (-Pjar= -Pentry= -Pfilter=)'

@@ -14,10 +14,7 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.BlockHitResult;
 import top.xiaotang27.trdm.Trdm;
 
-/**
- * TRD 全高屏蔽门（门扇），与 MTR 的 BlockPSDDoor 完全一致（独立 BE）。
- * 默认状态保持 MTR 原样：UNLOCKED = false，需要先用 mtr:brush 点一下解锁，列车才会开门。
- */
+/** TRD 全高屏蔽门扇，与 MTR 的 BlockPSDDoor 一致（独立 BE）；默认 UNLOCKED = false，需先用 mtr:brush 解锁，列车才会开门。 */
 public class BlockTrdmPSDDoor extends BlockPSDAPGDoorBase {
 
     public BlockTrdmPSDDoor() {
@@ -41,7 +38,7 @@ public class BlockTrdmPSDDoor extends BlockPSDAPGDoorBase {
         if (!updated.hasProperty(END) || !updated.getValue(END)) {
             return updated;
         }
-        // 邻接直角端头玻璃时按普通门处理（END 只影响外观/交互分支）
+        // 邻接直角端头玻璃时按普通门处理（END 只影响外观与交互）
         for (final Direction horizontal : Direction.Plane.HORIZONTAL) {
             if (world.getBlockState(pos.relative(horizontal)).getBlock() instanceof BlockTrdmPSDGlassEnd) {
                 return updated.setValue(END, false);

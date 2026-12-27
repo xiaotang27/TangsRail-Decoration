@@ -19,13 +19,8 @@ import top.xiaotang27.trdm.mixin.SavedRailScreenBaseAccessor;
 import top.xiaotang27.trdm.net.StopOffsetNetwork;
 
 /**
- * 在 MTR 铁路仪表板的「站台设置」界面里追加停车位置偏移控件。
- * <p>
- * 复选框常驻；只有勾选后才显示「偏移距离」滑动条和「精确值」输入框。
- * 滑动条按 0.1 格走，输入框可以填到 0.01 格。
- * <p>
- * 不替换 {@link PlatformScreen}：用 Fabric 的 {@code ScreenEvents} 在它初始化完之后
- * 往同一个界面的按钮列表里加控件，再在渲染完之后补标签和数值。
+ * 在 MTR 的站台设置界面追加停车位置偏移控件：复选框常驻，勾选后显示滑动条（0.1 格一步）与精确输入框（0.01 格）。
+ * 通过 Fabric {@code ScreenEvents} 扩展 {@link PlatformScreen}，不替换原界面。
  */
 public final class PlatformStopOffsetUi {
 
@@ -34,7 +29,7 @@ public final class PlatformStopOffsetUi {
     private static final int SLIDER_Y = 182;
     private static final int INPUT_Y = 198;
     private static final int INPUT_WIDTH = 72;
-    /** 滑动条总步数：0.1 格一步，±5 格 = 100 步。 */
+    /** 滑动条总步数：0.1 格一步，范围 ±5 格。 */
     private static final int SLIDER_STEPS = 100;
     private static final int SLIDER_HALF = SLIDER_STEPS / 2;
     private static final int TEXT_COLOR = 0xFFE0E0E0;
@@ -56,7 +51,7 @@ public final class PlatformStopOffsetUi {
     private WidgetShorterSlider slider;
     private WidgetBetterTextField input;
     private int sliderX;
-    /** 防止「滑动条改输入框」和「输入框改滑动条」互相触发。 */
+    /** 防止滑动条与输入框互相回写。 */
     private boolean syncing;
 
     private PlatformStopOffsetUi(Screen screen, Platform platform, int textWidth) {
@@ -70,7 +65,7 @@ public final class PlatformStopOffsetUi {
         this.offsetHundredths = this.initialOffsetHundredths;
     }
 
-    /** 客户端入口调用一次；之后每次打开 MTR 的站台设置界面都会自动追加控件。 */
+    /** 注册后每次打开 MTR 站台设置界面都会自动追加控件。 */
     public static void register() {
         ScreenEvents.AFTER_INIT.register((client, screen, scaledWidth, scaledHeight) -> {
             if (!(screen instanceof PlatformScreen) || !(screen instanceof SavedRailScreenBaseAccessor accessor)) {
@@ -80,11 +75,11 @@ public final class PlatformStopOffsetUi {
             if (!(savedRail instanceof Platform platform)) {
                 return;
             }
-            // 连续运行模式（船 / 飞机）没有停站，不显示这个设置。
+            // 连续运行模式（船 / 飞机）没有停站，不显示。
             if (platform.transportMode.continuousMovement) {
                 return;
             }
-            // 服务端没装 TRDM 时没有可保存的地方，不显示假控件。
+            // 服务端未装 TRDM 时无法保存，不显示无效控件。
             if (!ClientPlayNetworking.canSend(StopOffsetNetwork.UPDATE)) {
                 return;
             }
@@ -94,9 +89,8 @@ public final class PlatformStopOffsetUi {
 
     private void install(Minecraft client) {
         final Font font = client.font;
-        // 左侧标签列沿用 MTR 的 textWidth，但「偏移距离」比它宽时不能让字压到滑动手柄上。
+        // 标签列沿用 MTR 的 textWidth，并须容下「偏移距离」以免压住滑动手柄。
         final int labelWidth = Math.max(this.textWidth, font.width(DISTANCE_TEXT) + 6);
-        // 给右侧数值留出「前进 5.00 格」这种最长写法的位置。
         final int valueWidth = Math.max(
                 font.width(Component.translatable("gui.trdm.platform.stop_offset.forward", "5.00")),
                 font.width(Component.translatable("gui.trdm.platform.stop_offset.backward", "5.00"))) + 8;
@@ -156,7 +150,6 @@ public final class PlatformStopOffsetUi {
         }
     }
 
-    /** 勾选时把输入框恢复成当前有效值，清掉上次没输完时的红字。 */
     private void resetInputText() {
         this.syncing = true;
         this.input.setValue(formatHundredths(this.offsetHundredths));
@@ -244,7 +237,7 @@ public final class PlatformStopOffsetUi {
         return sign + (absolute / 100) + "." + (fraction < 10 ? "0" + fraction : Integer.toString(fraction));
     }
 
-    /** 滑动条拖动时同步输入框；点击/拖动由 MTR 的滑动条内部调用 applyValue。 */
+    /** 拖动时同步输入框；applyValue 由 MTR 滑动条内部调用。 */
     private final class OffsetSlider extends WidgetShorterSlider {
 
         private OffsetSlider(int x, int width) {

@@ -32,14 +32,9 @@ import top.xiaotang27.trdm.Trdm;
 import top.xiaotang27.trdm.board.SignDocument;
 
 /**
- * 立式信息牌：模型（方座 + 立杆 + 斜面板）外壳由 {@code RenderTrdmStandingInfoBoard} 画，
- * 面板上的动态贴图由刷子右键打开的编辑器生成。
- *
- * <p>方块本身是 {@link RenderShape#INVISIBLE}：外壳和面板都在 BER 里画，
- * 这样面板才能按方块朝向取到模型 {@code dttt} 元素的四边形（主规划 §8）。
- *
- * <p>方块实体只存一份 JSON 文档 + 修订号；服务端校验后递增 rev 并走块实体同步，
- * 客户端 rev 一变就重烘贴图。
+ * 立式信息牌：外壳（方座 + 立杆 + 斜面板）由 RenderTrdmStandingInfoBoard 绘制，面板动态贴图由刷子右键打开的编辑器生成。
+ * 方块为 RenderShape.INVISIBLE：外壳与面板都在 BER 绘制，才能按朝向取到模型 dttt 元素的四边形。
+ * 方块实体只存一份 JSON 文档 + 修订号；服务端校验后递增 rev 并同步方块实体，客户端 rev 一变就重烘贴图。
  */
 public class BlockTrdmStandingInfoBoard extends BaseEntityBlock {
 
@@ -59,7 +54,7 @@ public class BlockTrdmStandingInfoBoard extends BaseEntityBlock {
         builder.add(FACING);
     }
 
-    /** 牌面朝向玩家（和线路导向牌一致）。 */
+    /** 牌面朝向玩家，与线路导向牌一致。 */
     @Override
     public BlockState getStateForPlacement(BlockPlaceContext context) {
         return defaultBlockState().setValue(FACING, context.getHorizontalDirection().getOpposite());
@@ -70,11 +65,7 @@ public class BlockTrdmStandingInfoBoard extends BaseEntityBlock {
         return RenderShape.INVISIBLE;
     }
 
-    /**
-     * 方座 + 立杆在格内；斜面板在方块上方（模型 y 到 21.3 像素），
-     * 必须一起算进 shape，否则玩家瞄着牌面右键时射线打不到方块、刷子开不了界面。
-     * 牌面按模型包围盒给一个 0.5 见方的盒子，四个朝向都盖得住。
-     */
+    /** 方座 + 立杆在格内，斜面板伸到方块上方（模型 y 至 21.3 像素），必须一起计入 shape，否则瞄准牌面右键时射线打不到、刷子开不了界面；牌面用模型包围盒的 0.5 见方盒子，四朝向都盖得住。 */
     @Override
     public VoxelShape getShape(BlockState state, BlockGetter world, BlockPos pos, CollisionContext context) {
         return Shapes.or(box(5.8D, 0D, 5.8D, 10.2D, 16D, 10.2D),
@@ -91,7 +82,7 @@ public class BlockTrdmStandingInfoBoard extends BaseEntityBlock {
         return Trdm.STANDING_INFO_BOARD_ITEM;
     }
 
-    /** 刷子右键 → 编辑界面；空手右键不拦截。 */
+    /** 刷子右键打开编辑界面；空手右键不拦截。 */
     @Override
     public InteractionResult use(BlockState state, Level world, BlockPos pos, Player player, InteractionHand hand,
                                  BlockHitResult hitResult) {
@@ -104,7 +95,7 @@ public class BlockTrdmStandingInfoBoard extends BaseEntityBlock {
         return InteractionResult.PASS;
     }
 
-    /** 文档 + rev；内容校验在 {@link #setDocument(String)}。 */
+    /** 存文档与 rev；内容校验见 setDocument。 */
     public static class TileEntityTrdmStandingInfoBoard extends BlockEntity {
 
         private String document = "";
@@ -120,7 +111,7 @@ public class BlockTrdmStandingInfoBoard extends BaseEntityBlock {
             return document;
         }
 
-        /** 给编辑器用的副本；解析不了就给一张空文档，不抛异常。 */
+        /** 给编辑器用的副本；解析失败返回空文档，不抛异常。 */
         public SignDocument getDocument() {
             final SignDocument parsed = SignDocument.parse(document);
             return parsed == null ? new SignDocument() : parsed;
@@ -130,10 +121,7 @@ public class BlockTrdmStandingInfoBoard extends BaseEntityBlock {
             return rev;
         }
 
-        /**
-         * 内容指纹：SHA-256(document)。同样的文档（比如同一个模板放的很多牌）
-         * 会命中同一张烘焙贴图，避免每块牌各烘一张 540×384。
-         */
+        /** 内容指纹 SHA-256(document)：相同文档（如同一模板放的许多牌）命中同一张烘焙贴图，避免每块各烘一张 540×384。 */
         public String getContentKey() {
             if (contentKey == null) {
                 contentKey = hash(document);
@@ -152,15 +140,12 @@ public class BlockTrdmStandingInfoBoard extends BaseEntityBlock {
                 }
                 return builder.toString();
             } catch (final Exception e) {
-                // 理论上不会发生；退化到长度+哈希，至少还能用
+                // 理论上不会发生；退化到长度 + 哈希，至少可用
                 return "fallback:" + text.length() + ":" + Integer.toHexString(text.hashCode());
             }
         }
 
-        /**
-         * 服务端写入口：再 sanitize 一次并卡 8 KiB，rev 自增后同步给客户端。
-         * 客户端不应直接调用（编辑器改的是副本，走 C2S 包）。
-         */
+        /** 服务端写入口：再 sanitize 并校验 8 KiB 上限，rev 自增后同步客户端；客户端勿直接调用（编辑器改副本，经 C2S 包提交）。 */
         public void setDocument(final String json) {
             final SignDocument parsed = SignDocument.parse(json);
             if (parsed == null) {

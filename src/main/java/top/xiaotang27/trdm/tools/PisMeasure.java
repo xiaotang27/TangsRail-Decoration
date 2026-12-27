@@ -4,10 +4,7 @@ import javax.imageio.ImageIO;
 import java.awt.image.BufferedImage;
 import java.nio.file.Path;
 
-/**
- * 一次性小工具：量 PIS 背景图（tjpids.png，1920×1080 设计稿）里
- * 「天津地铁欢迎您」那行白字所占的水平范围，算出<b>「铁」字的中心 x</b>，
- */
+/** 量取 PIS 背景图（tjpids.png，1920×1080 设计稿）欢迎白字的水平范围与中心 x。 */
 public final class PisMeasure {
 
     private PisMeasure() {
@@ -22,10 +19,10 @@ public final class PisMeasure {
         }
         final int width = image.getWidth();
         final int height = image.getHeight();
-        final double unit = height / 72D;   // 1080 / 72 = 15 设计像素每画布单位
+        final double unit = height / 72D;   // 1080/72 = 15 px/画布单位。
         System.out.println("background " + width + "x" + height + "  unit=" + unit + " px");
 
-        // 逐行打印，先看清楚每一带白字在哪（调试用）；注意这里是**设计像素**，不乘 unit
+        // 逐行打印每带白字的位置；这里是设计像素，不乘 unit。
         for (int y = 10; y < 240 && y < height; y += 10) {
             int rowMin = width;
             int rowMax = -1;
@@ -46,7 +43,7 @@ public final class PisMeasure {
             }
         }
 
-        // 欢迎语那一行：设计稿 y 大约 20..170（放宽一点，别把字的边缘漏掉）
+        // 欢迎语行位于设计稿 y≈20..170（略放宽以包含字缘）。
         int minX = width;
         int maxX = -1;
         for (int y = 20; y < 170 && y < height; y++) {

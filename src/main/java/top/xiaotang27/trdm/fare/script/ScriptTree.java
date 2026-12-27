@@ -4,30 +4,17 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 
-/**
- * 积木语句树的纯模型操作：分支链、嵌套、移动、删除和值引用清理。
- * <p>
- * 语句链按“帽子的 next → 普通语句 next / if 的 after”串起来；
- * if 的 {@code next} 是“那么”分支，{@code otherwise} 是“否则”分支。
- * 这里不涉及画布坐标和界面状态，界面与单元测试共用同一套结构操作。
- */
+/** 积木语句树纯模型操作（分支、移动、删除、值引用），不涉及画布与界面。语句链沿帽子 next、普通语句 next、if 的 after 串联；if 的 next 为那么分支，otherwise 为否则分支。 */
 public final class ScriptTree {
 
-    /** 语句链属于哪里。 */
+    /** 语句链分支：TOP 主链，THEN/ELSE 为 if 的两支。 */
     public enum Branch {
-        /** 帽子块之后的主链。 */
         TOP,
-        /** if 的“那么”分支。 */
         THEN,
-        /** if 的“否则”分支。 */
         ELSE
     }
 
-    /**
-     * 一条语句链的起点。
-     *
-     * @param ownerId 分支拥有者：TOP 时为空串，THEN/ELSE 时是 if 节点 ID
-     */
+    /** 语句链起点；TOP 的 ownerId 为空串，否则为 if 节点 ID。 */
     public record Slot(String ownerId, Branch branch) {
 
         public static Slot top() {
@@ -35,14 +22,13 @@ public final class ScriptTree {
         }
     }
 
-    /** 某个值节点被哪个节点的哪个输入引用。 */
     public record ValueOwner(String ownerId, String slot) {
     }
 
     private ScriptTree() {
     }
 
-    /** 分支槽必须属于一个 if，且不能把语句塞进它自己的分支。 */
+    /** 分支槽须为有效 if 分支，且不能放进该 if 自己的分支。 */
     private static boolean validSlot(FareScript script, Slot slot, String id) {
         if (slot.branch() == Branch.TOP) {
             return true;
@@ -56,8 +42,6 @@ public final class ScriptTree {
         }
         return !isDescendant(script, owner.id, id);
     }
-
-    // ===== 链操作 =====
 
     public static String first(FareScript script, Slot slot) {
         if (script == null || slot == null) {
@@ -96,7 +80,7 @@ public final class ScriptTree {
         }
     }
 
-    /** 同一语句链里的下一个语句；if 的整体后继是 after。 */
+    /** 同链下一个语句；if 的整体后继是 after。 */
     public static String next(FareScript script, String statementId) {
         if (script == null || statementId == null) {
             return null;
@@ -127,7 +111,7 @@ public final class ScriptTree {
         setNext(script, statementId, null);
     }
 
-    /** 追加到分支末尾；节点若已在链上会先被摘下。 */
+    /** 追加到分支末尾；已在链上的节点会先摘下。 */
     public static void append(FareScript script, Slot slot, String id) {
         if (script == null || slot == null || script.node(id) == null || !validSlot(script, slot, id)) {
             return;
@@ -150,7 +134,7 @@ public final class ScriptTree {
         clearLink(script, id);
     }
 
-    /** 插入到分支里的 beforeId 之前；beforeId 为空时追加。 */
+    /** 插到 beforeId 前；为空则追加。 */
     public static void insertBefore(FareScript script, Slot slot, String id, String beforeId) {
         if (script == null || slot == null || script.node(id) == null || !validSlot(script, slot, id)) {
             return;
@@ -186,11 +170,7 @@ public final class ScriptTree {
         append(script, slot, id);
     }
 
-    /**
-     * 从语句树中摘下一个语句（保留它自己的分支和值），并清空它与旧链的连接。
-     *
-     * @return 是否找到并摘下
-     */
+    /** 摘下语句，保留其分支和值并断开旧链；返回是否找到。 */
     public static boolean detach(FareScript script, String id) {
         if (script == null || id == null) {
             return false;
@@ -239,7 +219,7 @@ public final class ScriptTree {
         return false;
     }
 
-    /** candidate 是否在 ancestor 的“那么/否则”分支里（after 不算）。 */
+    /** candidate 是否在 ancestor 的 if 分支内，不含 after。 */
     public static boolean isDescendant(FareScript script, String candidate, String ancestor) {
         if (script == null || candidate == null || ancestor == null) {
             return false;
@@ -292,7 +272,7 @@ public final class ScriptTree {
         }
     }
 
-    /** 收集一个语句及其嵌套分支、值槽（不包含它之后的兄弟）。 */
+    /** 收集语句及其嵌套分支、值槽，不含后续兄弟。 */
     public static void collectSubtree(FareScript script, String id, Set<String> out) {
         collectStatement(script, id, out);
     }
@@ -314,7 +294,6 @@ public final class ScriptTree {
         }
     }
 
-    /** 收集一条分支链上的所有语句；到达链尾或遇到已收集节点时停止。 */
     private static void collectChain(FareScript script, String firstId, Set<String> out) {
         String cursor = firstId;
         int guard = 0;
@@ -340,7 +319,7 @@ public final class ScriptTree {
         }
     }
 
-    /** 删除从帽子块不可达的语句和值节点。 */
+    /** 删除从帽子不可达的语句与值节点。 */
     public static void prune(FareScript script) {
         if (script == null) {
             return;
@@ -390,8 +369,6 @@ public final class ScriptTree {
         }
     }
 
-    // ===== 值引用 =====
-
     public static ValueOwner ownerOfValue(FareScript script, String valueId) {
         if (script == null || valueId == null) {
             return null;
@@ -406,7 +383,6 @@ public final class ScriptTree {
         return null;
     }
 
-    /** 找到引用 valueId 的最内层语句节点。 */
     public static String containingStatement(FareScript script, String valueId) {
         if (script == null || valueId == null) {
             return null;
@@ -481,12 +457,7 @@ public final class ScriptTree {
         }
     }
 
-    // ===== 复制 / 粘贴 =====
-
-    /**
-     * 复制一个语句子树或值子树，保留原 ID 和内部连接，供剪贴板使用。
-     * 语句只复制它自己的嵌套分支和值，不复制 after 之后的兄弟。
-     */
+    /** 供剪贴板复制语句或值子树，保留原 ID 与内部连接；语句不含 after 之后的兄弟。 */
     public static List<ScriptNode> copyNodes(FareScript source, String rootId, boolean statement) {
         if (source == null || rootId == null || source.node(rootId) == null) {
             return List.of();
@@ -506,10 +477,7 @@ public final class ScriptTree {
         return copies;
     }
 
-    /**
-     * 把剪贴板节点重新分配 ID 后加入目标脚本，返回新根节点 ID。
-     * 只加节点，不插入语句链；调用方负责 {@link #append}/{@link #insertBefore}。
-     */
+    /** 为剪贴板节点重新分配 ID 并加入目标脚本，返回新根 ID；不加链，需调用方 append/insertBefore。 */
     public static String duplicate(FareScript target, List<ScriptNode> clipboard, String sourceRootId) {
         if (target == null || clipboard == null || clipboard.isEmpty() || sourceRootId == null) {
             return null;

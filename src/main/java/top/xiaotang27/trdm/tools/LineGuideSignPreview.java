@@ -12,21 +12,14 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * 一次性小工具：不开游戏，直接烘焙几张「站外线路导向牌」预览图，用来核对排版
- * （箭头 / 地铁标志 / 线路编号块 / 地铁 Metro 字样，以及勾很多条线路时的等比缩放）。
- * <p>
- * 每份内容烘两张：{@code _front} 是正面观众看到的版面，{@code _back} 是背面那张
- * （贴图坐标里整块版面镜像：箭头 / 内容换边、编号块顺序倒过来，每个元素仍然正着画）。
- * 两张图上下拼成 {@code _atlas}，就是游戏里真正注册的那张贴图（v 0~0.5 正面、0.5~1 背面）。
- * 两张图上下对照，箭头应该指向「同一个世界方向」—— 背面观众站在另一侧看这张镜像图，
- * 视线里的箭头和正面观众看到的正好相反，合起来才是世界里同一侧。
- * <p>
- * 和 {@link BigStationSignPreview} 同一套做法：素材走 {@code primeFromDirectory}，
- * 文案直接写字面量 —— 烘焙线程 / 无游戏环境都碰不到语言表。
+ * 离线烘焙站外线路导向牌预览图，核对箭头、地铁标志、线路编号块与 Metro 字样的排版缩放。
+ * 每份 {@code _front} 为正面，{@code _back} 为镜像背面（箭头换边、编号倒序、字仍正向），
+ * 上下拼成 {@code _atlas} 即游戏贴图（v 0~0.5 正面、0.5~1 背面）；背面反向箭头对应同一世界方向。
+ * 文案为字面量，无游戏环境无需语言表。
  */
 public final class LineGuideSignPreview {
 
-    /** 和渲染器里 {@code RenderTrdmLineGuideSign.TEXTURE_ASPECT} 保持一致：内容区 20 × 7.392 像素。 */
+    /** 与渲染器 TEXTURE_ASPECT 一致：内容区 20 × 7.392 像素。 */
     private static final float ASPECT = 20F / 7.392F;
 
     private LineGuideSignPreview() {
@@ -42,13 +35,13 @@ public final class LineGuideSignPreview {
                 + (TrdmSignAssets.tintedSprite(TrdmSignAssets.MTR_ARROW, 0xFFFFFF, false) == null
                 ? "missing" : "loaded"));
 
-        // 和游戏里一样用 MTR 原版 arrow.png：原图朝左，镜像后朝右。
+        // 同游戏：用 MTR 原版 arrow.png，原图朝左，镜像后朝右。
         final TrdmSignAssets.Sprite arrowRightSprite = TrdmSignAssets.tintedSprite(
                 TrdmSignAssets.MTR_ARROW, 0xFFFFFF, true);
         final TrdmSignAssets.Sprite arrowLeftSprite = TrdmSignAssets.tintedSprite(
                 TrdmSignAssets.MTR_ARROW, 0xFFFFFF, false);
 
-        // 和用户实机截图同款：3 号线（蓝）+ 5 号线（橙），箭头朝右
+        // 3 号线（蓝）+ 5 号线（橙），箭头朝右。
         write(outDir, "line_sign_lines_35_right", 0,
                 badges("3号线|Line 3", 0x1B86B8, "5号线|Line 5", 0xF07F13), true,
                 arrowLeftSprite, arrowRightSprite);
@@ -57,7 +50,7 @@ public final class LineGuideSignPreview {
                 arrowLeftSprite, arrowRightSprite);
         write(outDir, "line_sign_lines_1", 0, badges("8号线|Line 8", 0x8B1A8B), false,
                 arrowLeftSprite, arrowRightSprite);
-        // 实机反馈里那块「1 号线 + 箭头朝右」的牌子：背面应该镜像成箭头朝左，字仍然正着
+        // 1 号线 + 箭头朝右：背面应镜像为箭头朝左，字仍正向。
         write(outDir, "line_sign_lines_1_right", 0, badges("1号线|Line 1", 0x9CB46D), true,
                 arrowLeftSprite, arrowRightSprite);
         write(outDir, "line_sign_metro_right", 1, List.of(), true, arrowLeftSprite, arrowRightSprite);
@@ -88,17 +81,12 @@ public final class LineGuideSignPreview {
         return result;
     }
 
-    /**
-     * @param arrowRight 正面观众看到的箭头侧（true = 在右）；和 BE 里存的 arrowRight 相反
-     */
+    /** @param arrowRight 正面观众看到的箭头侧（true 为右），与 BE 存储的 arrowRight 相反 */
     private static void write(Path outDir, String name, int mode, List<TrdmHeaderTextures.Badge> badges,
                               boolean arrowRight, TrdmSignAssets.Sprite arrowLeftSprite,
                               TrdmSignAssets.Sprite arrowRightSprite) throws Exception {
         final TrdmHeaderTextures.TextureSize size = TrdmHeaderTextures.bigSignTextureSize(ASPECT);
         final TrdmSignAssets.Sprite logo = TrdmSignAssets.sprite(TrdmSignAssets.STATION_LOGO);
-        // 这里的 arrowRight 是「正面观众看到的箭头侧」，和游戏 BE 里存的 arrowRight 正好相反：
-        // 上半 = 正面观众看到的版面；下半 = 整块版面左右镜像（箭头换边、编号块顺序倒过来、
-        // 箭头素材也翻）。贴到背面后两面同向，字仍然正着。
         final BufferedImage front = TrdmLineGuideSignPanel.render(size.width(), size.height(), mode, badges,
                 arrowRight, false, logo, arrowRight ? arrowRightSprite : arrowLeftSprite, "地铁", "Metro");
         final BufferedImage back = TrdmLineGuideSignPanel.render(size.width(), size.height(), mode, badges,

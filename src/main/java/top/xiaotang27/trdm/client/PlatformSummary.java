@@ -12,23 +12,19 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * 站台的一句话摘要：站台名 + 停靠线路（线路色块里的数字、线路名、终点站、线路色）。
- * <p>
- * 站台选择界面（{@link PsdControlScreen}）和 PIS 设置界面（{@link PisSettingsScreen}）共用，
- * 保证两处对同一个站台的描述完全一致 —— 选站台的地方和显示「当前选了哪个站台」的地方不会各写一套。
+ * 站台的统一摘要（站台名与停靠线路），供 {@link PsdControlScreen} 和 {@link PisSettingsScreen} 共用，保证两处描述一致。
  */
 final class PlatformSummary {
 
     private static final Pattern DIGITS = Pattern.compile("\\d+");
 
-    /** 一条线路：色块里的线路号、线路全名、终点站那一行、线路色。 */
     record Line(String badgeText, String routeName, String terminus, int color) {
     }
 
     private PlatformSummary() {
     }
 
-    /** 站台显示名（MTR 里就是站台编号，比如「1」）；找不到返回 null。 */
+    /** 站台显示名（即 MTR 站台编号，如「1」）；找不到返回 null。 */
     static String name(long platformId) {
         for (final Platform platform : ClientData.PLATFORMS) {
             if (platform.id == platformId) {
@@ -38,10 +34,7 @@ final class PlatformSummary {
         return null;
     }
 
-    /**
-     * 一个站台的线路列表（MTR 的 PlatformRouteDetails：线路色、线路名、站序）。
-     * 终点站取这条线路的末站；本站就是末站时显示「终点站」。
-     */
+    /** 站台线路列表（MTR PlatformRouteDetails）；终点站取线路末站，本站即末站时显示「终点站」。 */
     static List<Line> lines(long platformId) {
         final List<ClientCache.PlatformRouteDetails> details = new ArrayList<>(
                 ClientData.DATA_CACHE.requestPlatformIdToRoutes(platformId));
@@ -65,7 +58,7 @@ final class PlatformSummary {
         return lines;
     }
 
-    /** 线路色块里那个数字：线路名里第一段连续数字（「1号线|Line 1」→「1」），没有就取头两个字符。 */
+    /** 色块文字：取线路名第一段连续数字（如「1号线|Line 1」→「1」），没有则取中文段前两个字符。 */
     static String badgeText(String routeName) {
         final String chinesePart = routeName == null ? "" : routeName.split("\\|")[0].trim();
         final Matcher matcher = DIGITS.matcher(chinesePart);
@@ -75,7 +68,7 @@ final class PlatformSummary {
         return chinesePart.isEmpty() ? "#" : chinesePart.substring(0, Math.min(2, chinesePart.length()));
     }
 
-    /** 色块上的字：线路色偏亮就用黑字，偏暗就用白字。 */
+    /** 色块文字颜色：亮色用黑字，暗色用白字。 */
     static int textColor(int rgb) {
         final int red = (rgb >> 16) & 0xFF;
         final int green = (rgb >> 8) & 0xFF;

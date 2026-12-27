@@ -10,7 +10,7 @@ import top.xiaotang27.trdm.net.StopOffsetNetwork;
 import java.util.HashMap;
 import java.util.Map;
 
-/** 站台停车位置偏移的客户端收发：接收服务端快照、把界面里改好的值发回去。 */
+/** 站台停车位置偏移的客户端网络：接收服务端快照，回传界面修改。 */
 public final class StopOffsetClientNetwork {
 
     private StopOffsetClientNetwork() {
@@ -33,7 +33,7 @@ public final class StopOffsetClientNetwork {
                 (handler, client) -> PlatformStopOffsets.clear());
     }
 
-    /** 仪表板里保存后发给服务端；服务端校验通过会广播回所有人。 */
+    /** 保存后发给服务端，校验通过后广播回所有客户端。 */
     public static void sendUpdate(long platformId, boolean enabled, int offsetHundredths) {
         if (!ClientPlayNetworking.canSend(StopOffsetNetwork.UPDATE)) {
             return;
@@ -45,7 +45,7 @@ public final class StopOffsetClientNetwork {
         try {
             ClientPlayNetworking.send(StopOffsetNetwork.UPDATE, buffer);
         } catch (RuntimeException ignored) {
-            // 界面在退出世界时也会收到 remove 事件，这时连接已经关了，不必再发包。
+            // 退出世界时界面也会收到 remove 事件，此时连接已关，忽略发包失败。
         }
     }
 }

@@ -11,14 +11,8 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/**
- * 信息牌文档数据层的纯 Java 校验（不碰渲染，同 fare 包约定）：
- * JSON 往返、数值 clamp、元素上限、未知类型丢弃、id 唯一、线元素不被 clamp 撑粗、
- * 图层顺序、贴图路径校验、8 KiB 上限、颜色与不透明度换算。
- */
+/** 信息牌文档数据层纯 Java 校验：JSON 往返、clamp、元素上限、图层、贴图路径安全、8 KiB 上限与颜色换算。 */
 class SignDocumentTest {
-
-    // ===== JSON 往返与解析 =====
 
     @Test
     void jsonRoundTripKeepsFields() {
@@ -111,8 +105,6 @@ class SignDocumentTest {
         assertEquals(0x80FF0000, back.tint);
     }
 
-    // ===== 元素上限与未知类型 =====
-
     @Test
     void unknownElementTypeIsDropped() {
         final SignDocument doc = SignDocument.parse(
@@ -167,9 +159,7 @@ class SignDocumentTest {
         }
     }
 
-    // ===== clamp =====
-
-    /** 线＝宽或高 ≤1 的退化矩形；clamp 必须在抬最小值之前判定，否则线会被撑成 2 粗。 */
+    /** 线 = 宽或高 ≤1 的退化矩形；clamp 须先判定线再抬最小值，否则线会被撑成 2 粗。 */
     @Test
     void clampKeepsThinLineThin() {
         final SignElement.Rect line = new SignElement.Rect("l1", 5F, 5F, 40F, 1F);
@@ -186,7 +176,7 @@ class SignDocumentTest {
 
     @Test
     void clampEnforcesMinimumSizeOnRegularRect() {
-        // 宽高都 >1 才算普通矩形；0.2×0.5 按约定是“线”，clamp 不会把它撑成 2×2
+        // 宽高都 >1 为普通矩形，会被抬到 MIN_BOX。
         final SignElement.Rect rect = new SignElement.Rect("r1", 5F, 5F, 1.5F, 1.5F);
         rect.clamp();
         assertFalse(rect.isLine());
@@ -247,7 +237,7 @@ class SignDocumentTest {
         assertEquals(1, image.sw);
         assertEquals(SignElement.MAX_SRC_SIZE, image.sh);
 
-        // u+sw 不能超过 8192
+        // u+sw 不得超过 8192。
         image.u = 8000;
         image.sw = 4000;
         image.clamp();
@@ -278,8 +268,6 @@ class SignDocumentTest {
         assertFalse(text.text.contains("\t"));
     }
 
-    // ===== 贴图路径校验（服务端安全边界，主规划 §10）=====
-
     @Test
     void acceptsValidTexturePaths() {
         assertTrue(SignElement.isTexturePathValid("minecraft:textures/item/minecart.png"));
@@ -290,7 +278,7 @@ class SignDocumentTest {
 
     @Test
     void rejectsPathTraversal() {
-        // ResourceLocation 本身允许 ..，必须自己挡住，否则文档能跳到 assets 外
+        // ResourceLocation 允许 ..，须自行拦截，否则能跳出 assets。
         assertFalse(SignElement.isTexturePathValid("minecraft:textures/../secret.png"));
         assertFalse(SignElement.isTexturePathValid("../textures/item/x.png"));
         assertFalse(SignElement.isTexturePathValid("minecraft:textures/../../etc/passwd"));
@@ -308,12 +296,12 @@ class SignDocumentTest {
         assertFalse(SignElement.isTexturePathValid(null));
         assertFalse(SignElement.isTexturePathValid(""));
         assertFalse(SignElement.isTexturePathValid("minecraft:textures/"));
-        assertFalse(SignElement.isTexturePathValid("a:b:c/textures/x.png"));      // 多冒号
-        assertFalse(SignElement.isTexturePathValid("Minecraft:textures/x/x.png")); // 大写命名空间
-        assertFalse(SignElement.isTexturePathValid("minecraft:textures//x.png"));  // 双斜杠
-        assertFalse(SignElement.isTexturePathValid("minecraft:textures/ x.png"));  // 空格
+        assertFalse(SignElement.isTexturePathValid("a:b:c/textures/x.png"));
+        assertFalse(SignElement.isTexturePathValid("Minecraft:textures/x/x.png"));
+        assertFalse(SignElement.isTexturePathValid("minecraft:textures//x.png"));
+        assertFalse(SignElement.isTexturePathValid("minecraft:textures/ x.png"));
         assertFalse(SignElement.isTexturePathValid(
-                "minecraft:textures/" + "a".repeat(200) + ".png"));                // 超长
+                "minecraft:textures/" + "a".repeat(200) + ".png"));
     }
 
     @Test
@@ -330,8 +318,6 @@ class SignDocumentTest {
         assertEquals(1, doc.elements.size());
         assertEquals("good", doc.elements.get(0).id);
     }
-
-    // ===== 图层顺序 =====
 
     @Test
     void moveUpAndDownSwapArrayOrder() {
@@ -352,7 +338,7 @@ class SignDocumentTest {
         doc.add(new SignElement.Rect("a", 0F, 0F, 4F, 4F));
         doc.add(new SignElement.Rect("b", 0F, 0F, 4F, 4F));
 
-        // 最上层不能再上移，最底层不能再下移（数组顺序＝图层顺序，靠后在上）
+        // 数组顺序＝图层顺序（靠后在上）：顶层不能上移，底层不能下移。
         assertFalse(doc.moveUp("b"));
         assertFalse(doc.moveDown("a"));
         assertFalse(doc.moveUp("missing"));
@@ -402,8 +388,6 @@ class SignDocumentTest {
         assertFalse(doc.remove("missing"));
     }
 
-    // ===== 文档体积上限 =====
-
     @Test
     void demoDocumentIsWithinSizeLimit() {
         final SignDocument doc = SignDocument.demo();
@@ -414,7 +398,7 @@ class SignDocumentTest {
     @Test
     void oversizedDocumentIsDetected() {
         final SignDocument doc = new SignDocument();
-        // 32 个元素各塞满 512 个汉字（UTF-8 每字 3 字节）才撑得过 8 KiB
+        // 32 个元素各填满 512 个汉字（UTF-8 每字 3 字节）才超过 8 KiB。
         for (int index = 0; index < 32; index++) {
             final SignElement.Text text = new SignElement.Text("big" + index, 0F, 0F, 80F, 20F);
             text.text = "站".repeat(512);
@@ -424,16 +408,14 @@ class SignDocumentTest {
         assertFalse(doc.isWithinSizeLimit(), "应超出 8 KiB，实际 " + doc.byteSize() + " 字节");
     }
 
-    // ===== 颜色与不透明度 =====
-
     @Test
     void parsesRgbAndArgbFormats() {
         assertEquals(0xFFFFFFFF, SignColor.parse("#FFFFFF", 0));
         assertEquals(0xFFFFFFFF, SignColor.parse("FFFFFF", 0));
         assertEquals(0xFF000000, SignColor.parse("#000000", 0xFF112233));
         assertEquals(0x80FF0000, SignColor.parse("#80FF0000", 0));
-        assertEquals(0xFFFFFFFF, SignColor.parse("#FFF", 0));        // 3 位简写
-        assertEquals(0xFFAABBCC, SignColor.parse("  #aabbcc  ", 0)); // 小写与空格
+        assertEquals(0xFFFFFFFF, SignColor.parse("#FFF", 0));
+        assertEquals(0xFFAABBCC, SignColor.parse("  #aabbcc  ", 0));
     }
 
     @Test
@@ -447,16 +429,14 @@ class SignDocumentTest {
 
     @Test
     void formatsMatchDocumentAndUiConventions() {
-        // 文档存 8 位，界面字段只暴露 6 位（UI 方案 §5.4：alpha 归不透明度管）
+        // 文档存 8 位 ARGB，界面只暴露 6 位 RGB；alpha 由不透明度管理。
         assertEquals("#80FF0000", SignColor.format(0x80FF0000));
         assertEquals("#FF0000", SignColor.formatRgb(0x80FF0000));
     }
 
     @Test
     void applyRgbKeepsAlphaAndOpacityKeepsRgb() {
-        // 改 RGB 不动 alpha
         assertEquals(0x80123456, SignFormat.replaceRgb(0x80FF0000, 0x123456));
-        // 改 alpha 不动 RGB
         assertEquals(0x00FF0000, SignFormat.applyOpacity(0xFFFF0000, 0F));
         assertEquals(0x80FF0000, SignFormat.applyOpacity(0x00FF0000, 50F));
         assertEquals(0xFFFF0000, SignFormat.applyOpacity(0x00FF0000, 100F));
@@ -481,14 +461,12 @@ class SignDocumentTest {
         assertEquals(0xFF123456, SignColor.withAlpha(0x00123456, 255));
     }
 
-    // ===== 解析工具 =====
-
     @Test
     void parseUnitAllowsHalfStepsOnly() {
         assertEquals(3F, SignFormat.parseUnit("3"));
         assertEquals(3F, SignFormat.parseUnit("3.0"));
         assertEquals(3.5F, SignFormat.parseUnit("3.5"));
-        // 四分之一被吸到 0.5 步进
+        // 小数吸附到最近的 0.5 步进：3.4 → 3.5。
         assertEquals(3.5F, SignFormat.parseUnit("3.4"));
         assertEquals(-2F, SignFormat.parseUnit("-2"));
         assertNull(SignFormat.parseUnit(null));
@@ -500,7 +478,7 @@ class SignDocumentTest {
     @Test
     void parseIntRejectsOutOfRange() {
         assertEquals(2, SignFormat.parseInt("2", 1, 4));
-        // 超范围一律返回 null（UI 方案 §5.3：回退旧值），不做静默 clamp
+        // 超范围返回 null（界面回退旧值），不做静默 clamp。
         assertNull(SignFormat.parseInt("99", 1, 4));
         assertNull(SignFormat.parseInt("0", 1, 4));
         assertNull(SignFormat.parseInt("5", 1, 4));
@@ -584,8 +562,6 @@ class SignDocumentTest {
         assertEquals(2, restored.direction);
         assertFalse(restored.lockRatio);
     }
-
-    // ===== 形状（圆 / 圆环 / 三角形）=====
 
     @Test
     void shapeRoundTripKeepsFields() {
@@ -703,8 +679,6 @@ class SignDocumentTest {
         assertEquals(22F, restored.w);
         assertEquals(12F, restored.h);
     }
-
-    // ===== 多选批量操作 =====
 
     @Test
     void duplicateAllCopiesEachSelectedElement() {

@@ -34,30 +34,9 @@ import net.minecraft.world.phys.shapes.VoxelShape;
 import top.xiaotang27.trdm.Trdm;
 
 /**
- * 高站台门延伸板：放在高站台门门楣的同一高度，把门楣继续往两边/拐角延伸。
- * <p>
- * 造型完全沿用现成的三种门楣模型（不新增美术资源）：
- * <ul>
- *     <li>{@link EnumShape#STRAIGHT}：直线段，用普通高站台门「无倒角」门楣
- *         （{@code psd_top_left} + {@code psd_top_right} 左右两半拼成整格）；</li>
- * </ul>
- * 直线段的竖向接缝跟下方门 / 合并玻璃 / 门楣自己走：一扇门、一组用刷子合并的玻璃内部无缝，
- * 只在一组玻璃的两端、玻璃和滑动门之间用带边线的半模型（和普通门楣的 MTR 原版规则一致）。
- * <ul>
- *     <li>{@link EnumShape#CORNER_LEFT} / {@link EnumShape#CORNER_RIGHT}：转角，用直角转弯的 L 形门楣
- *         （{@code psd_top_end_square_left/right}）；</li>
- *     <li>{@link EnumShape#END_WALL}：转过弯后的那一段，用端门门楣（{@code psd_end_gate_top}，
- *         4px 厚、和端门齐平），并沿着这一段继续往两边传播。</li>
- * </ul>
- * 放置规则照 MC 原版楼梯：{@code facing} 取玩家朝向（门楣正面朝外），形状由四邻自动推：
- * <ul>
- *     <li>本格内侧（{@code facing} 的反方向）接了一块朝向另一条边的延伸板，并且左右至少有一块同朝向的直线段
- *         → 转角；L 形往左还是往右由内侧那块板的朝向决定；</li>
- *     <li>左右紧贴着一块「内侧带同朝向直线段」的转角板，或者紧贴着一块已经判成 {@link EnumShape#END_WALL}
- *         的同朝向延伸板 → {@link EnumShape#END_WALL}（前者是过弯第一格，后者把端门门楣继续传下去）；</li>
- *     <li>其余 → 直线段。</li>
- * </ul>
- * 这样一段延伸板在拐角处自动变成 L 形，拐弯后的整段自动变成端门门楣，和楼梯的 straight / corner 规则一个思路。
+ * 高站台门延伸板：放在门楣同高度，把门楣向两边 / 拐角延伸，造型沿用现成门楣模型：STRAIGHT = 普通无倒角门楣（psd_top_left + psd_top_right 拼成整格）；CORNER_LEFT / CORNER_RIGHT = L 形直角门楣（psd_top_end_square_left/right）；END_WALL = 过弯后的端门门楣（psd_end_gate_top，4px 厚、与端门齐平），并继续往两边传播。
+ * 直线段竖向接缝随下方门 / 合并玻璃 / 门楣分组（同 MTR 原版）：一扇门、一组刷子合并的玻璃内部无缝，仅玻璃组两端、玻璃与滑动门之间用带边线的半模型。
+ * 放置同原版楼梯：facing 取玩家朝向（门楣正面朝外），形状按四邻自动推——内侧（facing 反向）贴着朝另一条边的延伸板且左右至少一块同朝向直线段 → 转角，L 朝左 / 右由内侧板朝向定；左右紧贴内侧带同朝向直线段的转角板，或贴着已判为 END_WALL 的同朝向延伸板 → END_WALL（前者为过弯第一格，后者续传端门门楣）；其余 → 直线段。
  */
 public class BlockTrdmPSDExtension extends Block implements EntityBlockMapper {
 
@@ -67,13 +46,10 @@ public class BlockTrdmPSDExtension extends Block implements EntityBlockMapper {
     /** 这一段用哪套门楣模型，见类注释。 */
     public static final EnumProperty<EnumShape> SHAPE = EnumProperty.create("shape", EnumShape.class);
 
-    /**
-     * 直线段的竖向接缝侧别，跟下方门 / 合并玻璃 / 门楣分组走（MTR 原版门楣同一套规则）：
-     * {@code left}/{@code right} 只在一侧压边，{@code middle} 两侧无缝，{@code single} 两侧压边。
-     */
+    /** 直线段竖向接缝侧别，随下方门 / 合并玻璃 / 门楣分组（同 MTR 原版门楣）：left / right 单侧压边，middle 两侧无缝，single 两侧压边。 */
     public static final EnumProperty<IBlock.EnumSide> SIDE = IBlock.SIDE_EXTENDED;
 
-    /** 这一格延伸板上装着灯时为 true，方块发光（和门楣同一套做法，见 {@link BlockTrdmPSDTop#LIT}）。 */
+    /** 这一格装了灯时为 true，方块发光（同门楣，见 {@link BlockTrdmPSDTop#LIT}）。 */
     public static final BooleanProperty LIT = BlockStateProperties.LIT;
 
     /** 普通门楣 / 转角门楣按 6px 厚做选中框；端门门楣 4px。 */
@@ -94,7 +70,7 @@ public class BlockTrdmPSDExtension extends Block implements EntityBlockMapper {
         builder.add(FACING, SHAPE, SIDE, LIT);
     }
 
-    /** 和楼梯一样：朝向取玩家水平朝向，形状按放置时四周的延伸板自动推；接缝侧别看下方门/玻璃分组。 */
+    /** 同楼梯：朝向取玩家水平朝向，形状按放置时四周延伸板自动推，接缝侧别随下方门 / 玻璃分组。 */
     @Override
     public BlockState getStateForPlacement(BlockPlaceContext context) {
         BlockState state = defaultBlockState().setValue(FACING, context.getHorizontalDirection());
@@ -102,7 +78,7 @@ public class BlockTrdmPSDExtension extends Block implements EntityBlockMapper {
         return withShape(state, context.getLevel(), context.getClickedPos());
     }
 
-    /** 任意邻格变化都重推形状；接缝侧别跟着下方门/玻璃/门楣的分组一起更新。 */
+    /** 任意邻格变化都重推形状，接缝侧别随下方门 / 玻璃 / 门楣分组更新。 */
     @Override
     public BlockState updateShape(BlockState state, Direction direction, BlockState neighborState,
                                   LevelAccessor level, BlockPos pos, BlockPos neighborPos) {
@@ -128,13 +104,7 @@ public class BlockTrdmPSDExtension extends Block implements EntityBlockMapper {
         return state.setValue(SIDE, computeSide(level, pos));
     }
 
-    /**
-     * 接缝侧别只看下方那格：
-     * 门 → 门的 SIDE（一扇门 2 格，左右各一条外缘）；
-     * 玻璃 / 端头玻璃 / 端门 → 玻璃的 SIDE_EXTENDED（一组用刷子合并的玻璃，左右/中间）；
-     * 普通门楣 / 延伸板 → 它们自己的 side（延伸板叠在门楣上时可继承同一组接缝）；
-     * 其它（空气、站台地面）→ middle，整格无缝。
-     */
+    /** 接缝侧别只看下方一格：门 → 其 SIDE（一扇门 2 格，左右各有外缘）；玻璃 / 端头玻璃 / 端门 → 其 SIDE_EXTENDED（刷子合并的整组玻璃）；普通门楣 / 延伸板 → 其自身 side（可继承同组接缝）；其它（空气、站台地面）→ MIDDLE 整格无缝。 */
     private static IBlock.EnumSide computeSide(BlockGetter level, BlockPos pos) {
         final BlockState below = level.getBlockState(pos.below());
         final Block block = below.getBlock();
@@ -156,17 +126,12 @@ public class BlockTrdmPSDExtension extends Block implements EntityBlockMapper {
         return IBlock.EnumSide.MIDDLE;
     }
 
-    /**
-     * 只根据四邻的「朝向 + 位置」推形状，不依赖邻格自己的 shape 是否已经刷新
-     * （放置顺序反过来时也能在同一 tick 内收敛）。
-     */
+    /** 只按四邻的朝向 + 位置推形状，不依赖邻格 shape 是否已刷新，放置顺序反过来也能在同一 tick 内收敛。 */
     private static EnumShape computeShape(BlockGetter level, BlockPos pos, Direction facing) {
         final Direction inward = facing.getOpposite();
         final BlockState inwardState = level.getBlockState(pos.relative(inward));
         if (isPerpendicularExtension(inwardState, facing)) {
-            // 内侧那块板朝向另一条边：如果左右还有同朝向的直线段，这一格就是转角。
-            // L 形回折边往哪边，跟内侧那块板的朝向一致：
-            // facing=west 时，内侧朝南 → psd_top_end_square_left（回折边在南）；朝北 → right。
+            // 内侧板朝另一条边且左右有同朝向直线段 → 转角；L 回折边随内侧板朝向：如 facing=west，内侧朝南 → psd_top_end_square_left（回折边在南），朝北 → right。
             final boolean hasRun = isSameFacing(level, pos.relative(facing.getClockWise()), facing)
                     || isSameFacing(level, pos.relative(facing.getCounterClockWise()), facing);
             if (hasRun) {
@@ -182,12 +147,12 @@ public class BlockTrdmPSDExtension extends Block implements EntityBlockMapper {
             if (!isExtension(neighbor)) {
                 continue;
             }
-            // 过弯第一格：旁边是转角板（朝向和自己垂直，且转角板另一侧有同朝向的直线段）。
+            // 过弯第一格：邻格是转角板（朝向与自己垂直，且其另一侧有同朝向直线段）。
             if (neighbor.getValue(FACING).getAxis() != facing.getAxis()
                     && hasSameFacingRun(level, neighborPos, neighbor.getValue(FACING))) {
                 return EnumShape.END_WALL;
             }
-            // 过弯后的后续格：同朝向的邻格已经是端门门楣，顺着传下去。
+            // 过弯后续格：同朝向邻格已是端门门楣，顺着传下去。
             if (neighbor.getValue(FACING) == facing && neighbor.getValue(SHAPE) == EnumShape.END_WALL) {
                 return EnumShape.END_WALL;
             }
@@ -208,19 +173,19 @@ public class BlockTrdmPSDExtension extends Block implements EntityBlockMapper {
         return isExtension(state) && state.getValue(FACING) == facing;
     }
 
-    /** 这一格左右（沿门楣方向）有没有和自己同朝向的延伸板。 */
+    /** 沿门楣方向左右是否有同朝向的延伸板。 */
     private static boolean hasSameFacingRun(BlockGetter level, BlockPos pos, Direction facing) {
         return isSameFacing(level, pos.relative(facing.getClockWise()), facing)
                 || isSameFacing(level, pos.relative(facing.getCounterClockWise()), facing);
     }
 
-    /** 延伸板和门楣一样要挂灯：灯的数据存在方块实体里，方块状态只多一个 {@link #LIT} 发光位。 */
+    /** 延伸板同门楣要挂灯：灯光数据存方块实体，方块状态只多一个 {@link #LIT} 发光位。 */
     @Override
     public BlockEntityMapper createBlockEntity(BlockPos pos, BlockState state) {
         return new TileEntityTrdmPSDExtension(pos, state);
     }
 
-    /** 潜行 + 空手右键：拆掉这一格延伸板上已经装好的灯。 */
+    /** 潜行 + 空手右键：拆掉这一格已装的灯。 */
     @Override
     public InteractionResult use(BlockState state, Level world, BlockPos pos, Player player, InteractionHand hand,
                                  BlockHitResult hitResult) {
@@ -234,7 +199,7 @@ public class BlockTrdmPSDExtension extends Block implements EntityBlockMapper {
         return super.use(state, world, pos, player, hand, hitResult);
     }
 
-    /** 延伸板的灯光数据。字段和读写与门楣的 {@code TileEntityTrdmPSDTop} 完全一致。 */
+    /** 延伸板灯光数据，字段与读写同门楣的 TileEntityTrdmPSDTop。 */
     public static class TileEntityTrdmPSDExtension extends BlockEntityMapper implements PsdLightHolder {
 
         private boolean tubeLight;

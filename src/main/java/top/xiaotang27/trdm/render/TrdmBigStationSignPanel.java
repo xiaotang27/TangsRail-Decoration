@@ -7,16 +7,13 @@ import java.awt.Graphics2D;
 import java.awt.RenderingHints;
 import java.awt.image.BufferedImage;
 
-/**
- * 大站名牌的版面（照参考图那种横向大牌）：
- * <pre>
- */
+/** 大站名牌横向版面（墙挂 / 悬挂共用）。 */
 public final class TrdmBigStationSignPanel {
 
-    /** 底色：纯黑（墙挂 / 悬挂两款大站名牌共用这张版面）。 */
+    /** 纯黑底色。 */
     private static final int BACKGROUND_COLOR = 0xFF000000;
 
-    // ===== 版面比例（单位：牌子高度 H）=====
+    // 版面比例（单位：牌子高度 H）
     private static final float PADDING = 0.13F;
     private static final float LOGO_SIZE = 0.72F;
     private static final float BADGE_SIZE = 0.66F;
@@ -25,16 +22,12 @@ public final class TrdmBigStationSignPanel {
     private static final float LETTER_SIZE = 0.62F;
     private static final float NAME_CJK_SIZE = 0.38F;
     private static final float NAME_EN_SIZE = 0.175F;
-    /** 中文字距最多加到每字这么多倍字号。 */
+    /** 中文字距上限（字号倍数）。 */
     private static final float MAX_TRACKING = 0.45F;
 
     private TrdmBigStationSignPanel() {
     }
 
-    /**
-     * @param width     贴图宽（像素）
-     * @param height    贴图高（像素）
-     */
     public static BufferedImage render(int width, int height, String cjk, String latin,
                                         java.util.List<TrdmHeaderTextures.Badge> badges, String letter,
                                         TrdmSignAssets.Sprite logo, TrdmSignAssets.Sprite elevator) {
@@ -55,7 +48,7 @@ public final class TrdmBigStationSignPanel {
         final String safeLatin = latin == null ? "" : latin;
         final String safeLetter = letter == null ? "" : letter;
 
-        // ===== 先按标称字号量一遍，算总宽 =====
+        // 先按标称字号量总宽
         float cjkSize = NAME_CJK_SIZE * h;
         float enSize = NAME_EN_SIZE * h;
         final Font cjkFont = TrdmHeaderTextures.font(cjkSize);
@@ -65,7 +58,7 @@ public final class TrdmBigStationSignPanel {
         final int cjkCount = Math.max(0, safeCjk.length());
         float tracking = 0F;
         if (enWidth > cjkBaseWidth && cjkCount > 1) {
-            // 英文比中文长 → 给中文加字距去凑，最多 MAX_TRACKING 倍字号
+            // 英文比中文长时加中文字距补宽，上限 MAX_TRACKING × 字号
             tracking = Math.min((enWidth - cjkBaseWidth) / (cjkCount - 1), MAX_TRACKING * cjkSize);
         }
         final float cjkWidth = cjkBaseWidth + tracking * Math.max(0, cjkCount - 1);
@@ -74,14 +67,14 @@ public final class TrdmBigStationSignPanel {
         final float logoNominal = LOGO_SIZE * h;
         final float badgeHeight = BADGE_SIZE * h;
         final int badgeCount = badges == null ? 0 : badges.size();
-        // 每块编号的宽度可能不同：纯文字线路（如「津静线」）是长条
+        // 编号块宽高各异：纯文字线路是长条
         final float[] badgeWidths = new float[badgeCount];
         float badgeBlock = 0F;
         for (int index = 0; index < badgeCount; index++) {
             badgeWidths[index] = TrdmHeaderTextures.badgeWidth(graphics, badgeHeight, badges.get(index));
             badgeBlock += badgeWidths[index] + (index < badgeCount - 1 ? GAP * h : 0F);
         }
-        // 无障碍电梯图标和编号块同样大，排在公交线路标签后面
+        // 电梯图标与编号块等高，排在其后
         final float elevatorSize = elevator == null ? 0F : badgeHeight;
         final float letterSize = LETTER_SIZE * h;
         final float letterWidth = textWidth(graphics, safeLetter, TrdmHeaderTextures.latinFont(letterSize));
@@ -93,7 +86,7 @@ public final class TrdmBigStationSignPanel {
                 + (badgeCount == 0 ? 0F : gap + badgeBlock)
                 + (elevator == null ? 0F : gap + elevatorSize)
                 + sectionGap + nameWidth + sectionGap + letterWidth;
-        // 空间不够：所有元素（含间距、字距）等比缩小
+        // 宽度不够时所有元素含间距、字距等比缩小
         final float scale = total > w && total > 0 ? w / total : 1F;
 
         final float logoSize = logoNominal * scale;
@@ -108,7 +101,7 @@ public final class TrdmBigStationSignPanel {
         final float drawPadding = padding * scale;
         final float drawNameWidth = nameWidth * scale;
 
-        // ===== 左侧：地铁标志 + 本站所有线路的编号块 =====
+        // 左侧：地铁标志 + 本站线路编号块
         float cursor = drawPadding;
         if (logo != null) {
             TrdmSignAssets.drawSpriteInk(graphics, logo, cursor, h / 2F - logoSize / 2F, logoSize, logoSize);
@@ -128,7 +121,6 @@ public final class TrdmBigStationSignPanel {
             }
         }
 
-        // 线路标签后面：无障碍电梯图标
         if (elevator != null) {
             cursor += drawGap;
             TrdmSignAssets.drawSpriteInk(graphics, elevator, cursor, h / 2F - elevatorDrawSize / 2F,
@@ -136,7 +128,7 @@ public final class TrdmBigStationSignPanel {
             cursor += elevatorDrawSize;
         }
 
-        // ===== 中间：站名（在「编号块右边 ~ 站台字母左边」这段里水平居中）=====
+        // 中间：站名在编号块与站台字母之间水平居中
         final float letterRight = w - drawPadding;
         final float middleLeft = cursor + drawSectionGap;
         final float middleRight = letterRight - textWidth(graphics, safeLetter,
@@ -163,7 +155,7 @@ public final class TrdmBigStationSignPanel {
             graphics.drawString(safeLatin, nameCenterX - textWidth(graphics, safeLatin, drawEnFont) / 2F, baseline);
         }
 
-        // ===== 右侧：站台字母 =====
+        // 右侧：站台字母
         if (!safeLetter.isEmpty()) {
             final Font letterFont = TrdmHeaderTextures.latinFont(letterDrawSize);
             final FontMetrics letterMetrics = graphics.getFontMetrics(letterFont);
@@ -177,7 +169,6 @@ public final class TrdmBigStationSignPanel {
         return image;
     }
 
-    /** 带字距的居中绘制（中文字距拉宽用）。 */
     private static void drawTracked(Graphics2D graphics, String text, Font font, float extraTracking,
                                     float centerX, float baseline) {
         graphics.setFont(font);

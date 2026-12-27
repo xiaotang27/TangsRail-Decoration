@@ -7,10 +7,7 @@ import java.util.List;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
 
-/**
- * 一次性小工具：列出/导出 jar 里的资源条目，模型只打印精简摘要（每个 element 的 from/to），
- * 用来确认 MTR 原版模型到底长什么样（是不是半块、端头怎么弯）。
- */
+/** 列出或导出 jar 内资源；模型默认只打印 element 的 from/to 摘要，raw 模式输出原文。 */
 public final class JarDump {
 
     private JarDump() {
@@ -24,7 +21,7 @@ public final class JarDump {
         final File jarFile = new File(args[0]);
         final String prefix = args[1];
         final boolean listOnly = args.length > 2 && args[2].equalsIgnoreCase("list");
-        // 第三个参数传 "raw"：模型也原样打印（摘要看不出面/uv 细节）
+        // 第三参数为 "raw" 时原样打印模型（摘要不含面/UV 细节）。
         final boolean raw = args.length > 2 && args[2].equalsIgnoreCase("raw");
 
         try (final ZipFile zip = new ZipFile(jarFile)) {
@@ -58,9 +55,7 @@ public final class JarDump {
         return text.replaceAll("\\s+", " ");
     }
 
-    /**
-     * 模型摘要：每个 element 的 from/to + 用到的贴图键。
-     */
+    /** 模型摘要：每个 element 的 from/to 与面贴图键。 */
     private static String summariseModel(String text) {
         final StringBuilder builder = new StringBuilder();
         final java.util.regex.Matcher elements = java.util.regex.Pattern
@@ -71,7 +66,7 @@ public final class JarDump {
             builder.append("\n   element#").append(index)
                     .append(" from[").append(elements.group(1).replace(" ", ""))
                     .append("] to[").append(elements.group(2).replace(" ", "")).append(']');
-            // 该 element 后面出现的面贴图
+            // 取该 element 之后 600 字符内的面贴图。
             final int end = Math.min(text.length(), elements.end() + 600);
             final java.util.regex.Matcher faces = java.util.regex.Pattern
                     .compile("\"(north|south|east|west|up|down)\"\\s*:\\s*\\{\\s*\"texture\"\\s*:\\s*\"([^\"]+)\"")

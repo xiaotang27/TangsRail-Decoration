@@ -8,29 +8,23 @@ import top.xiaotang27.trdm.board.SignFormat;
 import top.xiaotang27.trdm.board.SignLayout;
 
 /**
- * 类型驱动的属性面板：按选中元素的 {@code type} 生成一份行描述表，
- * 渲染与命中都只遍历这张表（UI 方案 §5.3）。
- *
- * <p>新增元素类型只需在 {@link #build} 加一个分支，不动渲染与命中代码。
- * 未知类型走兜底：只给类型行 + 位置 + 大小 + 不透明度。
+ * 类型驱动的属性面板：按选中元素的类型生成行描述表，渲染与命中都只遍历此表；
+ * 新增元素类型只需在 {@link #build} 增加分支，未知类型走兜底（位置、大小、不透明度）。
  */
 public final class SignPropPanel {
 
-    // ===== 面板几何（UI 方案 §5.1，设计坐标）=====
+    // 面板几何（设计坐标）
     public static final float PANEL_X = 780F;
     public static final float PANEL_Y = 81F;
     public static final float PANEL_W = 143F;
     public static final float PANEL_H = 397F;
     public static final float HEAD_H = 13F;
-    /** 内容区左界。 */
     public static final float PROP_X = 786F;
-    /** 内容区右界（字段右对齐到这里）。 */
+    /** 内容区右界，字段右对齐到此。 */
     public static final float PROP_RIGHT = 922F;
-    /** 行距。 */
     public static final float PROP_ROW = 14F;
-    /** 首行 y。 */
     public static final float PROP_TOP = 102F;
-    /** 内容区可用高度（超出启用滚动）。 */
+    /** 内容区下界（超出时启用滚动）。 */
     public static final float PROP_BOTTOM = 438F;
     /** 底部图层操作按钮行 y。 */
     public static final float ACTION_Y = 440F;
@@ -46,15 +40,12 @@ public final class SignPropPanel {
     public static final float PAIR_X2 = 890F;
     /** 单值字段右对齐的 x。 */
     public static final float NUM_X = 890F;
-    /** 颜色字段的 x。 */
     public static final float COLOR_X = 880F;
-    /** 文本内容框高度。 */
     public static final float TEXT_BOX_H = 56F;
 
     private SignPropPanel() {
     }
 
-    /** 行控件种类（UI 方案 §5.1）。 */
     public enum Kind {
         /** 类型行：图标 + 名称。 */
         TYPE,
@@ -62,42 +53,27 @@ public final class SignPropPanel {
         COLOR,
         /** 双字段：x/y、w/h、u/v、sw/sh。 */
         PAIR,
-        /** 单值字段。 */
         NUMBER,
-        /** −/+ 夹一个值字段。 */
+        /** 带 −/+ 的数值字段。 */
         STEPPER,
-        /** 三选一枚举按钮组。 */
+        /** 枚举按钮组，选项数见 extra。 */
         SEGMENT,
-        /** 二选一按钮组。 */
         TWO,
-        /** 勾选框。 */
         CHECK,
-        /** 整宽按钮。 */
         BUTTON,
-        /** 只读文字行。 */
         TEXT,
-        /** 多行文本框。 */
         BOX,
-        /** 单行文本输入（线路徽章文字）。 */
         INPUT,
         /** 只读双字段（多选时的大小行）。 */
         DIM_PAIR,
         /** 多选对齐 / 分布按钮组。 */
         MULTI_ALIGN,
-        /** 灰显不可点（v1 未启用）。 */
         DIM
     }
 
     /**
-     * 一行字段描述。
-     *
-     * @param kind   控件种类
-     * @param y      行顶（设计坐标）
-     * @param h      行高
-     * @param label  标签 i18n 键；TYPE / BOX / BUTTON 可为 null
-     * @param prop   绑定的属性键；只读行为 null
-     * @param prop2  PAIR 的第二个属性键；其余为 null
-     * @param extra  附加参数（SEGMENT 的选项数、DIM 的 tooltip 键等）
+     * 一行字段描述：{@code y}/{@code h} 为设计坐标，{@code label} 为 i18n 键（TYPE / BOX / BUTTON 可为 null）；
+     * {@code prop} 为属性键（只读行为 null），{@code prop2} 仅 PAIR 使用，{@code extra} 为附加参数（如 SEGMENT 选项数）。
      */
     public record Row(Kind kind, float y, float h, String label, String prop, String prop2, String extra) {
 
@@ -114,11 +90,7 @@ public final class SignPropPanel {
         }
     }
 
-    /**
-     * 按元素类型生成行表。
-     *
-     * @param overflowText 文本溢出提示（仅 text 且溢出时非 null）
-     */
+    /** 按元素类型生成行表；{@code overflowText} 仅文本溢出时非 null。 */
     public static java.util.List<Row> build(final SignElement element, final String overflowText) {
         final java.util.List<Row> rows = new java.util.ArrayList<>();
         float y = PROP_TOP;
@@ -132,7 +104,6 @@ public final class SignPropPanel {
             case SignElement.Badge badge -> y = buildBadge(rows, y, badge);
             default -> y = buildFallback(rows, y);
         }
-        // 所有类型都有的通用字段
         rows.add(Row.of(Kind.NUMBER, y, FIELD_H, "gui.trdm.signeditor.prop.rotation", "rotation"));
         y += PROP_ROW;
         rows.add(Row.of(Kind.CHECK, y, FIELD_H, "gui.trdm.signeditor.prop.locked", "locked"));
@@ -140,12 +111,7 @@ public final class SignPropPanel {
         return rows;
     }
 
-    /**
-     * 多选属性表（UI 方案 §5.2「多选」，v1.5）：
-     * 类型行显示数量 / 位置可整体平移 / 大小只读 / 不透明度一致才可改 / 对齐分布。
-     *
-     * @param opacityMixed 各元素不透明度不一致时显示「混合」且不可编辑
-     */
+    /** 多选属性表：位置可平移，大小只读，不透明度一致时才可改；{@code opacityMixed} 时显示「混合」且不可编辑。 */
     public static java.util.List<Row> buildMulti(final boolean opacityMixed) {
         final java.util.List<Row> rows = new java.util.ArrayList<>();
         float y = PROP_TOP;
@@ -168,9 +134,8 @@ public final class SignPropPanel {
         return rows;
     }
 
-    /** 矩形：填充色 / 描边色 / 描边宽 / 圆角 / 位置 / 大小 / 不透明度（UI 方案 §5.2）。 */
     private static float buildRect(final java.util.List<Row> rows, float y, final SignElement.Rect rect) {
-        // 线＝宽或高 ≤1 的退化矩形：隐藏描边与圆角（UI 方案 §5.2 line）
+        // 线＝宽或高 ≤1 的退化矩形：隐藏描边与圆角
         final boolean line = rect.isLine();
         rows.add(Row.of(Kind.COLOR, y, FIELD_H, "gui.trdm.signeditor.prop.fill", "fill"));
         y += PROP_ROW;
@@ -191,7 +156,6 @@ public final class SignPropPanel {
         return y;
     }
 
-    /** 文本：内容框 / 字号 / 颜色 / 水平垂直对齐 / 阴影 / 描边 / 适配 / 行距 / 位置 / 大小 / 状态 / 不透明度。 */
     private static float buildText(final java.util.List<Row> rows, float y, final SignElement.Text text,
                                    final String overflowText) {
         rows.add(new Row(Kind.BOX, y, TEXT_BOX_H, null, "text", null, null));
@@ -225,7 +189,6 @@ public final class SignPropPanel {
         return y;
     }
 
-    /** 贴图：换图 / 源路径 / 源区域裁剪 / 染色 / 位置 / 大小 / 不透明度 / 状态。 */
     private static float buildImage(final java.util.List<Row> rows, float y, final SignElement.Image image) {
         rows.add(new Row(Kind.BUTTON, y, FIELD_H, "gui.trdm.signeditor.prop.replace_image", null, null, null));
         y += PROP_ROW;
@@ -234,7 +197,7 @@ public final class SignPropPanel {
         final ResourceLocation location = SignCanvas.resolveTexture(image.src);
         final boolean available = location != null && !SignCanvas.isMissing(location);
         if (available) {
-            // v1.5：可视化框选源区域（裁 GUI 精灵图 / 图标集）
+            // 可视化框选源区域（裁 GUI 精灵图 / 图标集）
             rows.add(new Row(Kind.BUTTON, y, FIELD_H, "gui.trdm.signeditor.prop.crop", "crop", null, null));
             y += PROP_ROW;
         }
@@ -250,7 +213,7 @@ public final class SignPropPanel {
         y += PROP_ROW;
         rows.add(Row.of(Kind.NUMBER, y, FIELD_H, "gui.trdm.signeditor.prop.opacity", "opacity"));
         y += PROP_ROW;
-        // 状态行：缺图红字 / 动图灰字（UI 方案 §5.2 image 表最后一行）
+        // 状态行：缺图红字 / 动图灰字
         if (!available) {
             rows.add(new Row(Kind.TEXT, y, FIELD_H, "gui.trdm.signeditor.prop.missing", "src", null, "missing"));
             y += PROP_ROW;
@@ -262,7 +225,6 @@ public final class SignPropPanel {
         return y;
     }
 
-    /** 形状：填充 / 描边 / 线宽 / 圆环宽 / 三角朝向 / 等比 / 位置 / 大小 / 不透明度。 */
     private static float buildShape(final java.util.List<Row> rows, float y, final SignElement.Shape shape) {
         rows.add(Row.of(Kind.COLOR, y, FIELD_H, "gui.trdm.signeditor.prop.fill", "fill"));
         y += PROP_ROW;
@@ -293,14 +255,13 @@ public final class SignPropPanel {
         return y;
     }
 
-    /** 线路徽章：线路选择 / 底色 / 描边 / 圆角 / 自定义文字 / 文字色 / 字号 / 位置 / 大小 / 不透明度。 */
     private static float buildBadge(final java.util.List<Row> rows, float y, final SignElement.Badge badge) {
         rows.add(new Row(Kind.BUTTON, y, FIELD_H, "gui.trdm.signeditor.prop.pick_route", "route", null, null));
         y += PROP_ROW;
         rows.add(new Row(Kind.TEXT, y, FIELD_H, "gui.trdm.signeditor.prop.route", "routeName", null, "value"));
         y += PROP_ROW;
         if (badge.routeName == null || badge.routeName.isEmpty()) {
-            // 没有选线路时保留自定义文字徽章
+            // 未选线路时保留自定义文字徽章
             rows.add(Row.of(Kind.COLOR, y, FIELD_H, "gui.trdm.signeditor.prop.fill", "fill"));
             y += PROP_ROW;
             rows.add(Row.of(Kind.INPUT, y, FIELD_H, "gui.trdm.signeditor.prop.badge_text", "text"));
@@ -325,7 +286,6 @@ public final class SignPropPanel {
         return y;
     }
 
-    /** 未知类型兜底（UI 方案 §5.2）：只给类型行 + 位置 + 大小 + 不透明度。 */
     private static float buildFallback(final java.util.List<Row> rows, float y) {
         rows.add(Row.pair(y, "gui.trdm.signeditor.prop.position", "x", "y"));
         y += PROP_ROW;
@@ -336,9 +296,9 @@ public final class SignPropPanel {
         return y;
     }
 
-    // ===== 属性读写（集中一处，避免每个 kind 重复解析）=====
+    // 属性读写（集中一处，避免每个 kind 重复解析）
 
-    /** 读属性为字符串（显示用）。 */
+    /** 读取属性的显示字符串。 */
     public static String read(final SignElement element, final String prop) {
         return switch (prop) {
             case "x" -> SignFormat.trim(element.x);
@@ -382,14 +342,14 @@ public final class SignPropPanel {
             case "sw" -> element instanceof SignElement.Image image ? String.valueOf(image.sw) : "16";
             case "sh" -> element instanceof SignElement.Image image ? String.valueOf(image.sh) : "16";
             case "src" -> element instanceof SignElement.Image image ? image.src : "";
-            // 颜色类：返回 6 位 hex（UI 方案 §5.4，alpha 只由 opacity 管）
+            // 颜色类返回 6 位 hex；alpha 只由 opacity 管理
             case "fill", "color", "tint", "stroke" -> SignFormat.rgbHex(mainColor(element, prop));
             case "opacity" -> SignFormat.opacityText(mainColor(element, primaryColorProp(element)));
             default -> "";
         };
     }
 
-    /** 该元素的主色属性名（用于 opacity 归属，UI 方案 §5.4：alpha 归主色）。 */
+    /** 元素的主色属性名；opacity 只改主色的 alpha。 */
     public static String primaryColorProp(final SignElement element) {
         if (element instanceof SignElement.Text) {
             return "color";
@@ -400,7 +360,7 @@ public final class SignPropPanel {
         return "fill";
     }
 
-    /** 读某个颜色属性的 ARGB 值。 */
+    /** 读取指定颜色属性的 ARGB 值。 */
     public static int mainColor(final SignElement element, final String prop) {
         if (element instanceof SignElement.Text text) {
             return "color".equals(prop) ? text.color : 0;
@@ -433,10 +393,7 @@ public final class SignPropPanel {
         return 0;
     }
 
-    /**
-     * 写属性。返回 true 表示值发生变化（调用方据此决定是否入撤销栈）。
-     * 解析失败或超范围返回 false，调用方回退旧值并闪红（UI 方案 §5.3）。
-     */
+    /** 写属性：值变化返回 true（据此入撤销栈），解析失败或超范围返回 false（调用方回退旧值并闪红）。 */
     public static boolean write(final SignElement element, final String prop, final String raw) {
         final String value = raw == null ? "" : raw.trim();
         switch (prop) {
@@ -447,7 +404,7 @@ public final class SignPropPanel {
                 }
                 if (element instanceof SignElement.Badge badge && badge.w > 0F && badge.h > 0F
                         && ("w".equals(prop) || "h".equals(prop))) {
-                    // 徽章只能等比缩放：改宽自动带高，改高自动带宽
+                    // 徽章等比缩放：改宽自动带高，改高自动带宽
                     final float ratio = badge.w / badge.h;
                     final float oldHeight = badge.h;
                     final int oldRadius = badge.radius;
@@ -587,7 +544,7 @@ public final class SignPropPanel {
                 if (!(element instanceof SignElement.Image image)) {
                     return false;
                 }
-                // 源起点允许 0；源尺寸至少 1 像素（超上限由 clamp 与服务端再兜）
+                // 源起点允许 0，源尺寸至少 1 像素；上限由 clamp 与服务端兜底
                 final Integer number = SignFormat.parseInt(value, "u".equals(prop) || "v".equals(prop) ? 0 : 1,
                         "u".equals(prop) || "v".equals(prop) ? SignElement.MAX_SRC_EXTENT - 1
                                 : SignElement.MAX_SRC_SIZE);
@@ -672,7 +629,7 @@ public final class SignPropPanel {
         }
     }
 
-    /** 枚举类属性的下一档（SEGMENT / TWO / STEPPER 按钮用）。 */
+    /** 按方向切换属性到下一档，供 SEGMENT / TWO / STEPPER 使用。 */
     public static boolean cycle(final SignElement element, final String prop, final boolean forward) {
         if (element instanceof SignElement.Badge badge && "textSize".equals(prop)) {
             final int next = badge.textSize + (forward ? 1 : -1);
@@ -723,7 +680,7 @@ public final class SignPropPanel {
         return false;
     }
 
-    /** SEGMENT 的当前档位序号（用于高亮选中钮）。 */
+    /** SEGMENT 当前档位序号（高亮用），不适用返回 -1。 */
     public static int segmentIndex(final SignElement element, final String prop) {
         if (element instanceof SignElement.Shape shape && "direction".equals(prop)) {
             return shape.direction;
@@ -739,7 +696,7 @@ public final class SignPropPanel {
         return -1;
     }
 
-    /** 文本是否溢出（驱动红框与状态行，主规划 §5.3）。 */
+    /** 文本是否溢出（驱动红框与状态行）。 */
     public static boolean isOverflow(final Font font, final SignElement element) {
         return element instanceof SignElement.Text text && SignLayout.layout(font, text).overflow();
     }

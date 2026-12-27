@@ -17,20 +17,13 @@ import java.util.Locale;
 import java.util.Map;
 
 /**
- * PIS 屏幕设置界面（刷子右键屏幕打开）。分三段：
- * <ul>
- *     <li><b>站台</b>：右上角「选择站台」进入现有的站台选择界面，副标题行显示当前跟随的站台和它的线路；</li>
- *     <li><b>屏幕跑马信息显示</b>：本屏 / 全局两段跑马灯文字；</li>
- *     <li><b>广告显示设置</b>：逐条广告的启用、时长和顺序。</li>
- * </ul>
+ * PIS 屏幕设置界面（刷子右键打开）：站台选择与线路摘要、本屏 / 全局跑马信息、逐条广告的启用、时长和顺序。
  */
 public class PisSettingsScreen extends TrdmScreenBase {
 
-    // ===== 站台摘要（副标题第二行）=====
     private static final float PLATFORM_Y = SUB_Y + SUB_LINE;
     private static final float PLATFORM_BADGE = 18F;
 
-    // ===== 跑马信息区 =====
     private static final float LABEL_W = 56F;
     private static final float FIELD_X = CONTENT_X + LABEL_W;
     private static final float FIELD_W = CONTENT_RIGHT - FIELD_X;
@@ -40,7 +33,6 @@ public class PisSettingsScreen extends TrdmScreenBase {
     private static final float FIELD_GLOBAL_Y = 172F;
     private static final float HINT_GLOBAL_Y = 200F;
 
-    // ===== 广告列表 =====
     private static final float ADS_SECTION_Y = 228F;
     private static final float LIST_TOP = 254F;
     private static final float LIST_BOTTOM = 496F;
@@ -56,13 +48,11 @@ public class PisSettingsScreen extends TrdmScreenBase {
     private static final float BTN_MINUS_X = BTN_PLUS_X - BTN_W - 4F;
     private static final float TIME_X = BTN_MINUS_X - 8F - TIME_W;
 
-    // ===== 按钮 =====
     private static final float BUTTON_H = 24F;
     private static final float DONE_W = 84F;
     private static final float DONE_X = CONTENT_RIGHT - DONE_W;
     private static final float RESCAN_W = 96F;
     private static final float RESCAN_X = DONE_X - 8F - RESCAN_W;
-    /** 选站台：放在「重新扫描」左边，和另外两个按钮同一行。 */
     private static final float PICK_W = 104F;
     private static final float PICK_X = RESCAN_X - 8F - PICK_W;
 
@@ -77,11 +67,11 @@ public class PisSettingsScreen extends TrdmScreenBase {
     private final Map<String, Boolean> enabled = new HashMap<>();
     private final Map<String, Integer> times = new HashMap<>();
 
-    /** 方块里存的站台（0 = 自动取最近站台）。 */
+    /** 方块中保存的站台（0 = 自动取最近站台）。 */
     private long platformId;
-    /** 实际生效的站台（自动时是最近站台；0 = 没有可用站台）。 */
+    /** 实际生效的站台（自动时为最近站台；0 = 无可用站台）。 */
     private long shownPlatformId;
-    /** 生效站台的显示名；站台已经被删掉就是 null。 */
+    /** 生效站台显示名；站台已删除时为 null。 */
     private String platformName;
     private final List<PlatformSummary.Line> platformLines = new ArrayList<>();
 
@@ -99,7 +89,7 @@ public class PisSettingsScreen extends TrdmScreenBase {
         readFromBlock();
     }
 
-    /** 从方块实体读当前设置；广告顺序没存过就按 json 的顺序。 */
+    /** 读取方块实体设置；广告顺序缺失时按 json 顺序补齐。 */
     private void readFromBlock() {
         order.clear();
         enabled.clear();
@@ -119,7 +109,7 @@ public class PisSettingsScreen extends TrdmScreenBase {
         syncCatalogue();
     }
 
-    /** 重新算「实际显示哪个站台」：自动时取最近站台，手动选的直接用。 */
+    /** 重算实际生效站台：自动取最近站台。 */
     private void refreshPlatform() {
         shownPlatformId = TrdmPisData.resolvePlatformId(targetPos, platformId);
         platformName = shownPlatformId == 0 ? null : PlatformSummary.name(shownPlatformId);
@@ -129,7 +119,7 @@ public class PisSettingsScreen extends TrdmScreenBase {
         }
     }
 
-    /** 把 json 里新出现的广告补进列表尾巴，删掉已经不存在的。 */
+    /** 将 json 新增广告追加到末尾，并移除已不存在的广告。 */
     private void syncCatalogue() {
         final List<TrdmPisAds.Ad> catalogue = TrdmPisAds.list();
         final List<String> known = new ArrayList<>();
@@ -153,12 +143,10 @@ public class PisSettingsScreen extends TrdmScreenBase {
         clampScroll();
     }
 
-    // ===== 绘制 =====
-
     @Override
     protected void renderPage(GuiGraphics guiGraphics, float mx, float my) {
         title(guiGraphics, Component.translatable("block.trdm.pis"));
-        // 屏放在站区外面时 resolveStation 会是 null；但手动选了站台的话，标题里仍然写那个站台的车站
+        // 屏在站区外时 station 为 null；手动选了站台时标题仍显示其所属车站
         final Station shownStation = station != null ? station
                 : shownPlatformId == 0 ? null : mtr.client.ClientData.DATA_CACHE.platformIdToStation.get(shownPlatformId);
         hint(guiGraphics, shownStation == null
@@ -176,7 +164,6 @@ public class PisSettingsScreen extends TrdmScreenBase {
                 Component.translatable("gui.trdm.pis.done"), false,
                 hit(mx, my, DONE_X, TITLE_Y, DONE_W, BUTTON_H), FONT_ROW);
 
-        // 屏幕跑马信息显示
         section(guiGraphics, "gui.trdm.pis.ticker_section", SECTION_Y);
         text(guiGraphics, Component.translatable("gui.trdm.pis.ticker_local"), CONTENT_X, FIELD_LOCAL_Y + 5F,
                 FONT_ROW, COLOR_SUB);
@@ -189,7 +176,6 @@ public class PisSettingsScreen extends TrdmScreenBase {
                 TrdmPisGlobal.ticker());
         hint(guiGraphics, "gui.trdm.pis.global_ticker_hint", CONTENT_X, HINT_GLOBAL_Y);
 
-        // 广告显示设置（资源包数量挪到这一行的右端，不再占副标题）
         section(guiGraphics, "gui.trdm.pis.ads_section", ADS_SECTION_Y);
         textRight(guiGraphics, Component.translatable("gui.trdm.pis.pack_count", TrdmPisAds.packCount()),
                 CONTENT_RIGHT, ADS_SECTION_Y + 6F, FONT_SUB, COLOR_SUB);
@@ -207,10 +193,7 @@ public class PisSettingsScreen extends TrdmScreenBase {
         }
     }
 
-    /**
-     * 副标题第二行：当前跟哪个站台（自动时写出最近站台），后面跟它的线路色块。
-     * 站台在 MTR 里只有编号，光写「站台 1」认不出是哪条线，所以把线路也带出来。
-     */
+    /** 副标题第二行：当前跟随的站台及线路色块；MTR 站台名只有编号，需附线路便于辨认。 */
     private void renderPlatformSummary(GuiGraphics guiGraphics) {
         text(guiGraphics, Component.translatable("gui.trdm.pis.platform_label"), CONTENT_X, PLATFORM_Y + 2F,
                 FONT_SUB, COLOR_SUB);
@@ -234,7 +217,7 @@ public class PisSettingsScreen extends TrdmScreenBase {
         }
         text(guiGraphics, value, x, PLATFORM_Y, FONT_ROW, color);
         x += textWidth(value, FONT_ROW) + 12F;
-        // 线路依次往右排；排不下的就不画，末尾用省略号表示还有（站台线路多的时候不会切半截）
+        // 线路依次右排，放不下的不画，末尾以省略号提示
         int shown = 0;
         for (final PlatformSummary.Line line : platformLines) {
             final Component routeName = Component.literal(line.routeName());
@@ -282,7 +265,6 @@ public class PisSettingsScreen extends TrdmScreenBase {
 
         final Component name = Component.literal(id);
         final float textLeft = CONTENT_X + 28F;
-        // 名字 + 视频提示都夹在时长框左边，太长就裁掉，不许压到时长框
         scissorOn(guiGraphics, textLeft, top + 2F, TIME_X - 8F - textLeft, AD_ROW_H - 4F);
         text(guiGraphics, name, textLeft, top + 7F, FONT_ROW, on ? COLOR_TEXT : COLOR_SUB);
         if (video) {
@@ -308,12 +290,10 @@ public class PisSettingsScreen extends TrdmScreenBase {
         return LIST_TOP - scroll + index * AD_ROW_H;
     }
 
-    // ===== 点击 =====
-
     @Override
     protected boolean clickPage(float mx, float my) {
         if (hit(mx, my, PICK_X, TITLE_Y, PICK_W, BUTTON_H)) {
-            // 进现有那套站台选择界面，选完 / 关掉都会回到这一页，onInit 会把新站台重新读出来
+            // 进入现有站台选择界面；返回后 onInit 会重新读取站台
             TrdmControlClient.openPisPlatformSelect(targetPos, platformId, this);
             return true;
         }
@@ -392,19 +372,17 @@ public class PisSettingsScreen extends TrdmScreenBase {
         scroll = Math.max(0F, Math.min(scroll, order.size() * AD_ROW_H - visible));
     }
 
-    // ===== 时长 / 顺序 =====
-
     private static Object timeFieldId(String id) {
         return "pis:time:" + id;
     }
 
-    /** 这条广告的「1 倍」时长：json 里的 time（视频没写就是视频长度）。 */
+    /** 广告「1 倍」时长：取 json 的 time，视频未填时为视频长度。 */
     private int baseTimeMs(String id) {
         final TrdmPisAds.Ad ad = TrdmPisAds.byId(id);
         return ad == null ? 5000 : Math.max(100, ad.timeMs());
     }
 
-    /** 这条广告当前生效的时长（毫秒）。 */
+    /** 当前生效时长（毫秒）。 */
     private int timeMs(String id) {
         final int stored = times.getOrDefault(id, 0);
         return stored > 0 ? stored : baseTimeMs(id);
@@ -414,12 +392,12 @@ public class PisSettingsScreen extends TrdmScreenBase {
         return String.format(Locale.ROOT, "%.1fs", timeMs(id) / 1000F);
     }
 
-    /** 输入框里显示不带单位，方便键入选。 */
+    /** 输入框显示的秒数，不带单位。 */
     private String secondsLabel(String id) {
         return String.format(Locale.ROOT, "%.1f", timeMs(id) / 1000F);
     }
 
-    /** 倍增 / 倍减，最少 1 倍（1 倍 = 这条广告的基准时长）。 */
+    /** 倍增 / 倍减时长，下限 1 倍（即基准时长）。 */
     private void adjustTime(String id, int delta) {
         final int base = baseTimeMs(id);
         final int current = Math.max(base, timeMs(id));
@@ -427,7 +405,7 @@ public class PisSettingsScreen extends TrdmScreenBase {
         times.put(id, Math.min(next, 600_000));
     }
 
-    /** 键入的秒数换算成毫秒存下来（低于 1 倍就按 1 倍算）。 */
+    /** 键入的秒数换算成毫秒保存，低于 1 倍按 1 倍计。 */
     private void applyTimeText(String id, String text) {
         try {
             final double seconds = Double.parseDouble(text.trim().replace("s", "").replace("S", ""));
@@ -436,7 +414,6 @@ public class PisSettingsScreen extends TrdmScreenBase {
                 times.put(id, Math.max(baseTimeMs(id), Math.min(ms, 600_000)));
             }
         } catch (Exception ignored) {
-            // 输错就保持原值
         }
         commit();
     }

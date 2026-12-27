@@ -30,14 +30,11 @@ import net.minecraft.world.phys.shapes.VoxelShape;
 import top.xiaotang27.trdm.Trdm;
 import top.xiaotang27.trdm.client.TrdmControlClient;
 
-/**
- * 站名牌：白底挂牌，显示本站站名（中文 + 拼音）+ 线路色带 + 下一站，排版照 MTR 的车站站名牌。
- * <ul>
- */
+/** 站名牌：白底挂牌，显示本站站名（中文 + 拼音）、线路色带与下一站，排版照 MTR 车站站名牌。 */
 public class BlockTrdmStationSign extends BaseEntityBlock {
 
     public static final DirectionProperty FACING = BlockStateProperties.HORIZONTAL_FACING;
-    /** 选中的站台 id（0 = 跟随标牌附近的站台）。 */
+    /** 选中的站台 id；0 = 跟随标牌附近站台。 */
     public static final String KEY_PLATFORM_ID = "platform_id";
 
     public BlockTrdmStationSign() {
@@ -50,7 +47,7 @@ public class BlockTrdmStationSign extends BaseEntityBlock {
         builder.add(FACING);
     }
 
-    /** FACING = 牌面朝向（字朝哪边）。放置时朝向玩家。 */
+    /** 牌面朝向（字朝哪边），放置时朝向玩家。 */
     @Override
     public BlockState getStateForPlacement(BlockPlaceContext context) {
         return defaultBlockState().setValue(FACING, context.getHorizontalDirection().getOpposite());
@@ -61,7 +58,7 @@ public class BlockTrdmStationSign extends BaseEntityBlock {
         return RenderShape.INVISIBLE;
     }
 
-    /** 碰撞箱就是贴墙那块底板：1 格宽 × 3/4 格高 × 1/16 厚（底板和牌面都由渲染器画）。 */
+    /** 碰撞箱为贴墙底板：宽 1 格 × 高 3/4 格 × 厚 1/16 格；底板与牌面均由渲染器绘制。 */
     @Override
     public VoxelShape getShape(BlockState state, BlockGetter world, BlockPos pos, CollisionContext context) {
         return IBlock.getVoxelShapeByDirection(0, 2, 15, 16, 14, 16, IBlock.getStatePropertySafe(state, FACING));
@@ -85,7 +82,7 @@ public class BlockTrdmStationSign extends BaseEntityBlock {
         return BlockTrdmPSDControl.isHoldingBrush(player) ? InteractionResult.SUCCESS : InteractionResult.PASS;
     }
 
-    /** 站名牌的方块实体：只存一个「手动指定的站台 id」，0 = 跟随附近站台。 */
+    /** 方块实体：只存手动指定的站台 id，0 = 跟随附近站台。 */
     public static class TileEntityTrdmStationSign extends BlockEntity {
 
         private long platformId;
@@ -131,7 +128,6 @@ public class BlockTrdmStationSign extends BaseEntityBlock {
         }
     }
 
-    /** 牌面朝向。 */
     public static Direction facing(BlockState state) {
         return IBlock.getStatePropertySafe(state, FACING);
     }

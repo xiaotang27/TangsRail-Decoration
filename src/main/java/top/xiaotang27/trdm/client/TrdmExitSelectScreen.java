@@ -9,10 +9,7 @@ import top.xiaotang27.trdm.control.ExitNames;
 import java.util.ArrayList;
 import java.util.List;
 
-/**
- * 大站名牌的设置界面（刷子右键大站名牌打开）。分两段：
- * <ul>
- */
+/** 大站名牌设置界面（刷子右键打开）：样式、无障碍电梯与出口选择。 */
 public class TrdmExitSelectScreen extends TrdmScreenBase {
 
     private static final float TOGGLE_1_Y = 126F;
@@ -52,8 +49,7 @@ public class TrdmExitSelectScreen extends TrdmScreenBase {
         rows.clear();
         station = TrdmControlClient.resolveStation(targetPos);
         if (station != null) {
-            // 出口常常是 A1 / A2 / B1 这种带数字后缀的：除了真实出口，还要给出
-            // 「A」「B」这种整个出入口的选项（牌子上只有一个字母的位置）
+            // 出口常带数字后缀（如 A1）：除真实出口外，还提供「A」这类整个出入口选项
             for (final String option : ExitNames.options(station)) {
                 final List<String> destinations = station.exits.get(option);
                 if (destinations != null) {

@@ -7,13 +7,10 @@ import java.awt.image.BufferedImage;
 import java.nio.file.Files;
 import java.nio.file.Path;
 
-/**
- * 一次性小工具：离线烘焙「开往 / 下一站」站点信息吊板，用来核对长玻璃段下有没有被横向拉伸。
- * <p>
- */
+/** 离线烘焙「开往 / 下一站」站点信息吊板，核对长玻璃段是否被横向拉伸。 */
 public final class StationInfoPreview {
 
-    /** 和渲染端一致：SIDE_PADDING 两边各让 0.125/16，高度是 1 − TOP_PADDING − BOTTOM_PADDING。 */
+    /** 与渲染端一致：SIDE_PADDING 每边 0.125/16，带宽 7/16 格（1 − 上下留白）。 */
     private static final float SIDE_PADDING = 0.125F / 16F;
     private static final float BAND_HEIGHT = 7F / 16F;
 

@@ -34,56 +34,33 @@ import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-/**
- * 门楣吊板的动态贴图缓存 + AWT 排版。
- * <p>
- */
+/** 门楣吊板的动态贴图缓存 + AWT 排版。 */
 public final class TrdmHeaderTextures {
 
-    /**
-     * 贴图高度（像素）。贴图宽度按门楣段的宽高比换算，所以横向越长分辨率越高。
-     * 512 是「贴进 7/16 格高的吊板后，近距离看也不糊」的档位（原来 256 会明显看出像素块）。
-     */
+    /** 普通吊板贴图高度 512 px：贴进 7/16 格高吊板近看不糊；宽度按门楣段宽高比换算。 */
     private static final int TEXTURE_HEIGHT = 512;
 
-    /**
-     * 线路图吊板的贴图高度要比别的吊板高：这张图元素细（换乘文字只有 3.8% 高度，
-     * 256 高的图上才 10 像素），翻倍画才不至于糊。
-     */
+    /** 线路图贴图高度 1024 px：换乘文字仅占高度 3.8%，256 px 高时只有 10 px，故需更高分辨率。 */
     private static final int ROUTE_MAP_TEXTURE_HEIGHT = 1024;
 
-    /** 线路图贴图的像素总宽上限（超过就压高度，见 {@link #routeMapTextureSize(float)}）。 */
+    /** 线路图贴图总宽上限（px）；超过则压高度。 */
     private static final int ROUTE_MAP_MAX_TEXTURE_WIDTH = 4096;
 
-    /** 普通吊板（站名 / 站点信息 / 终点站）贴图的像素宽上限。 */
     private static final int PANEL_MAX_TEXTURE_WIDTH = 4096;
 
-    /**
-     * 装饰带的贴图高度（像素）。带子本身只有 4/16 格高，160 像素 = 640 像素/格，
-     * 近距离看人字纹和中央图文都不糊，同时一条 12 格长的带子也只有 3 千多像素宽。
-     */
+    /** 装饰带贴图高度 160 px：带宽 4/16 格，即 640 px/格，人字纹与中央图文近看不糊。 */
     private static final int BAND_TEXTURE_HEIGHT = 160;
     private static final int BAND_MAX_TEXTURE_WIDTH = 4096;
 
-    /**
-     * 站名牌贴图的像素尺寸。牌面是 1 格宽 × 3/4 格高（4:3），
-     * 384 高 ≈ 512 像素/格，近距离看字不糊。
-     */
+    /** 站名牌贴图 512×384：对应牌面 1 格宽 × 3/4 格高（4:3），约 512 px/格。 */
     private static final int SIGN_TEXTURE_HEIGHT = 384;
     private static final int SIGN_TEXTURE_WIDTH = 512;
 
-    /**
-     * 贴图缓存条目上限。太小会「抽搐」：一帧里同时在用的贴图（多块吊板 + 线路图 + 装饰带 + 站名牌）
-     * 一旦超过上限，每帧都在淘汰-重烘焙之间来回，画面就会闪。
-     */
+    /** 贴图缓存条目上限。太小会使同帧在用的贴图超限，在淘汰与重烘间抖动、画面闪烁。 */
     private static final int MAX_CACHE_SIZE = 128;
     private static final int TEXT_COLOR = 0xFF000000;
 
-    /**
-     * 站名牌 / 门楣 / 吊板这些一律用系统普通黑体（SimHei），装不上再按顺序退。
-     * <p>
-     * <b>只有 PIS 屏用打进 jar 的思源黑体</b>（见 {@link #pisFont(float)}），其余牌子都用这套。
-     */
+    /** 站名牌 / 门楣 / 吊板用系统黑体（SimHei），按候选顺序回退；仅 PIS 屏用 jar 内置思源黑体（{@link #pisFont(float)}）。 */
     private static final String[] FONT_CANDIDATES = {
             "SimHei", "黑体", "Microsoft YaHei",
             "Source Han Sans SC", "思源黑体", "Source Han Sans CN", "Source Han Sans",
@@ -91,9 +68,6 @@ public final class TrdmHeaderTextures {
             "PingFang SC", "Heiti SC", "WenQuanYi Zen Hei", "Arial Unicode MS"
     };
 
-    /**
-     * 英文用 Arial，装不上再退到同类无衬线字体。
-     */
     private static final String[] LATIN_FONT_CANDIDATES = {
             "Arial", "Liberation Sans", "Helvetica", "DejaVu Sans", "Nimbus Sans", "Segoe UI"
     };
@@ -102,12 +76,12 @@ public final class TrdmHeaderTextures {
 
     private static final Map<String, ResourceLocation> CACHE = new LinkedHashMap<>(16, 0.75F, true);
     private static final Set<String> PENDING = new HashSet<>();
-    /** 烘焙抛过异常的 key：同一种内容不反复重试（否则每帧都烘一次，卡成幻灯片）。 */
+    /** 烘焙失败的 key：同内容不重试，避免每帧重烘。 */
     private static final Set<String> FAILED = new HashSet<>();
     private static final Queue<Runnable> TASKS = new ConcurrentLinkedQueue<>();
-    /** 被淘汰、但还没真正释放的贴图（避免释放掉当帧还在用的那张，那会闪白/闪黑）。 */
+    /** 待延迟释放的已淘汰贴图，避免当帧仍在使用时闪白 / 闪黑。 */
     private static final java.util.Deque<ResourceLocation> PENDING_RELEASE = new java.util.ArrayDeque<>();
-    /** 淘汰多少张之后才真正释放最老的那张。 */
+    /** 再淘汰这么多张后才真正释放最老一张。 */
     private static final int RELEASE_GRACE = 32;
 
     private static Font baseFont;
@@ -119,37 +93,26 @@ public final class TrdmHeaderTextures {
     private TrdmHeaderTextures() {
     }
 
-    /**
-     * 取（必要时异步生成）一块门楣贴图。返回 null 表示还在烘焙，这一帧先不画。
-     */
+    /** 取门楣贴图（必要时异步生成）；返回 null 表示仍在烘焙，本帧不画。 */
     public static ResourceLocation get(long platformId, String stationName, List<Badge> badges, float aspect) {
         final String key = "name|" + platformId + "|" + stationName + "|" + badgeKey(badges) + "|" + formatAspect(aspect);
         final List<Badge> badgeSnapshot = new ArrayList<>(badges);
         return resolve(key, () -> generate(stationName, badgeSnapshot, aspect));
     }
 
-    /**
-     * 站点信息吊板：箭头 +「开往 X」+「下一站 Y」。
-     * @param destination 开往的终点站（MTR 的「中文|English」原样字符串）
-     */
+    /** 站点信息吊板：箭头 + 开往 X + 下一站 Y；{@code destination} 为终点站（MTR 的「中文|English」原串）。 */
     public static ResourceLocation getStationInfo(long platformId, String destination, String nextStation, boolean arrowLeft, int blocks, float aspect) {
         final String key = "info|" + platformId + "|" + destination + "|" + nextStation + "|" + arrowLeft + "|" + blocks + "|" + formatAspect(aspect);
         return resolve(key, () -> generateStationInfo(destination, nextStation, arrowLeft, blocks, aspect));
     }
 
-    /**
-     * 终点站吊板：整块居中「终点站 / Terminal Station」，字体沿用滑动门站名吊板那一套。
-     * 内容与平台无关（不含站台编号、不含方向），所以终点站整排吊板长得完全一样。
-     */
+    /** 终点站吊板：居中「终点站 / Terminal Station」；内容与平台、方向无关，各牌一致。 */
     public static ResourceLocation getTerminal(long platformId, float aspect) {
         final String key = "terminal|" + platformId + "|" + formatAspect(aspect);
         return resolve(key, () -> generateTerminal(aspect));
     }
 
-    /**
-     * 津滨轻轨风格站名板（门扇上方那几块）：站名 + 线路牌 + 开往 / 下一站 / 上一站。
-     * 样式 1/2 的排版在 {@link TrdmJinbinHeaderPanel}。
-     */
+    /** 津滨轻轨站名板（门扇上方）：站名 + 线路牌 + 开往 / 下一站 / 上一站；排版见 {@link TrdmJinbinHeaderPanel}。 */
     public static ResourceLocation getJinbinStation(long platformId, int style, String stationName,
                                                     Badge routeBadge, boolean interchange, String destination,
                                                     String nextStation, String previousStation, boolean terminal,
@@ -158,7 +121,7 @@ public final class TrdmHeaderTextures {
                 routeBadge == null ? List.of() : List.of(routeBadge))
                 + "|" + interchange + "|" + destination + "|" + nextStation + "|" + previousStation + "|" + terminal
                 + "|" + arrowLeft + "|" + formatAspect(aspect);
-        // 箭头素材在渲染线程先读一次，后台烘焙线程只读缓存
+        // 素材先在渲染线程读入缓存，后台只读
         TrdmSignAssets.primeAll();
         return resolve(key, () -> {
             final TextureSize size = panelTextureSize(aspect);
@@ -167,10 +130,7 @@ public final class TrdmHeaderTextures {
         });
     }
 
-    /**
-     * 线路图吊板：一条粗横线（后方灰、前方线路色）+ 方向箭头 + 站点图标 + 斜排站名
-     * + 换乘尖旗与文字 + 右下角图例。版面实现在 {@link TrdmRouteMap}。
-     */
+    /** 线路图吊板：线路色横线 + 方向箭头 + 站点图标 + 斜排站名 + 换乘信息 + 图例；版式见 {@link TrdmRouteMap}。 */
     public static ResourceLocation getRouteMapPanel(long platformId, float aspect, boolean arrowLeft,
                                                    float runLeftFraction, float runRightFraction, String signature) {
         final String key = "rmap|" + platformId + "|" + arrowLeft + "|" + formatAspect(aspect)
@@ -178,10 +138,7 @@ public final class TrdmHeaderTextures {
         return resolve(key, () -> generateRouteMapPanel(platformId, aspect, arrowLeft, runLeftFraction, runRightFraction));
     }
 
-    /**
-     * 津滨轻轨风格线路图（bmt / 改造）：竖排站名 + 线路色横线 + 站点图标 / 换乘信息 / 图例。
-     * 版面实现在 {@link TrdmJinbinRouteMap}。
-     */
+    /** 津滨轻轨线路图（bmt / 改造），版式见 {@link TrdmJinbinRouteMap}。 */
     public static ResourceLocation getJinbinRouteMap(long platformId, int style, float aspect, boolean arrowLeft,
                                                     float runLeftFraction, float runRightFraction, String signature) {
         final String key = "jinbin-rmap|" + style + "|" + platformId + "|" + arrowLeft + "|" + formatAspect(aspect)
@@ -198,70 +155,56 @@ public final class TrdmHeaderTextures {
         });
     }
 
-    /**
-     * 线路图贴图的像素尺寸。宽高比很大时（很长的玻璃段）固定总像素宽、把高度压下来，
-     * 这样贴图比例始终等于画的四边形比例（不会横向拉伸），代价只是分辨率低一点。
-     */
-    /**
-     * 站名牌贴图（1 格宽 × 3/4 格高 = 4:3）。
-     * @param stationName 本站（MTR 的「中文|English」字符串）
-     */
+    /** 站名牌贴图（1 × 3/4 格，4:3）；{@code stationName} 为 MTR 的「中文|English」本站名。 */
     public static ResourceLocation getStationSign(String stationName, String nextStation, int routeColor, boolean terminal) {
         final String key = "sign|" + stationName + "|" + nextStation + "|"
                 + Integer.toHexString(routeColor & 0xFFFFFF) + "|" + terminal;
-        // 文案在渲染线程取好再交给烘焙线程（语言表不是线程安全的）
+        // 文案先在渲染线程取好（语言表非线程安全）
         final String nextLabel = terminal
                 ? Component.translatable("gui.trdm.station_sign.terminal").getString()
                 : Component.translatable("gui.trdm.station_sign.next").getString();
         final String nextLabelEn = terminal
                 ? Component.translatable("gui.trdm.station_sign.terminal_en").getString()
                 : Component.translatable("gui.trdm.station_sign.next_en").getString();
-        // 同步烘焙：站台一改，牌面当帧就换
+        // 同步烘焙：站台一改，当帧就换牌面
         return resolveNow(key, () -> toNativeImage(TrdmStationSignPanel.render(
                 SIGN_TEXTURE_WIDTH, SIGN_TEXTURE_HEIGHT, stationName, nextStation, routeColor,
                 terminal, nextLabel, nextLabelEn)));
     }
 
-    /**
-     * 大站名牌贴图（牌高 3/4 格，宽度随合并段长度变，所以宽高比要传进来）。
-     * <p>
-     * 渲染端把这张贴图按格子横向切片：合并段里的每一格只取自己的 u 区段、各画一块 1 格宽的模型。
-     * 所以这里始终按<b>整段</b>宽高比烘焙，长牌只会压低分辨率，不会被缩窄或横向拉伸。
-     * @param stationName  本站（MTR 的「中文|English」）
-     */
+    /** 大站名牌贴图：按整段宽高比烘焙（牌高 3/4 格，宽随合并段长度变），长牌只降分辨率不拉伸；渲染端按格切片，各取自己的 u 段。{@code stationName} 为 MTR「中文|English」本站名。 */
     public static ResourceLocation getBigStationSign(String stationName, List<Badge> badges, String exitName,
                                                      boolean zhanSuffix, boolean elevator, float aspect) {
         final List<Badge> badgeSnapshot = new ArrayList<>(badges);
         final String key = "bigsign|" + stationName + "|" + badgeKey(badgeSnapshot) + "|"
                 + exitName + "|" + zhanSuffix + "|" + elevator + "|" + formatAspect(aspect);
-        // 素材和文案都在渲染线程准备好，烘焙线程只读
+        // 素材与文案在渲染线程备好，烘焙线程只读
         TrdmSignAssets.primeAll();
         final TrdmSignAssets.Sprite logo = TrdmSignAssets.sprite(TrdmSignAssets.STATION_LOGO);
-        // 无障碍电梯牌的图标：用户在 resources/assets/trdm/textures/block/sign/ 里放了图就有，
-        // 没放就自然为 null（版面里这一段直接不占位）
+        // 无障碍电梯图标：resources/assets/trdm/textures/block/sign/ 下有图才加载，缺失为 null（版面不占位）
         final TrdmSignAssets.Sprite elevatorIcon = elevator
                 ? TrdmSignAssets.sprite(TrdmSignAssets.ACCESSIBLE_ELEVATOR) : null;
         final String elevatorCjk = Component.translatable("gui.trdm.big_sign.elevator_cjk").getString();
         final String elevatorEn = Component.translatable("gui.trdm.big_sign.elevator_en").getString();
         final String[] nameParts = splitName(stationName);
         final String cjk = nameParts[0];
-        // ZHAN 牌子即使名字里已经带「站」也要再写一遍（西站 → 西站站）；STATION 牌子只在缺「站」时补
+        // ZHAN 牌名一律再加「站」（西站 → 西站站）；STATION 仅在缺「站」时补
         final String chineseBase = cjk.isEmpty()
                 ? cjk
                 : zhanSuffix || !cjk.endsWith("站") ? cjk + "站" : cjk;
-        // 无障碍电梯牌：站名（含「站」）后面再接「无障碍电梯」
+        // 电梯牌在站名后接「无障碍电梯」
         final String chineseName = elevator ? chineseBase + elevatorCjk : chineseBase;
         final String suffix = zhanSuffix
                 ? Component.translatable("gui.trdm.big_sign.suffix_zhan").getString()
                 : Component.translatable("gui.trdm.big_sign.suffix_station").getString();
         final String base = nameParts[1].isEmpty() ? cjk : nameParts[1];
         final String upperBase = base.toUpperCase(Locale.ROOT);
-        // 和中文同一套规则：ZHAN 一律再拼一次（XI ZHAN → XI ZHAN ZHAN），STATION 只在没有时才拼
+        // 英文同规则：ZHAN 再加后缀（XI ZHAN → XI ZHAN ZHAN）
         final String latinBase = zhanSuffix || !upperBase.endsWith(suffix)
                 ? upperBase + " " + suffix
                 : upperBase;
         final String latin = elevator ? latinBase + " " + elevatorEn : latinBase;
-        // 同步烘焙：牌子上的内容（出口、站名）改完必须当帧就变，不能先画上一张
+        // 同步烘焙：出口、站名改完当帧生效，不能先画旧图
         return resolveNow(key, () -> {
             final TextureSize size = bigSignTextureSize(aspect);
             return toNativeImage(TrdmBigStationSignPanel.render(size.width(), size.height(),
@@ -270,42 +213,32 @@ public final class TrdmHeaderTextures {
     }
 
     /**
-     * 站外线路导向牌的灯箱版面（<b>一张贴图装正反两面</b>）：上半 = 正面版面，下半 = 背面版面。
-     * <p>
-     * 两面必须各有一份「布局左右镜像、元素本身不镜像」的版面：这样正面 / 背面观众看到的箭头
-     * 在世界里指向同一个方向，线路标签也落在牌子的同一侧，而字本身仍然是正的。
-     * 以前两面各注册一张动态贴图，背面一旦取图失败就会退回正面那张，背面箭头会指反；
-     * 现在合成一张，两面只是 v 坐标不同，不可能再拿到对方的版面 —— 从结构上杜绝这个 bug。
-     * <p>
-     * 贴图尺寸 = 宽 W、高 2H（H 由牌面宽高比换算）；渲染器把 v 0~0.5 给正面、0.5~1 给背面。
-     *
-     * @param mode       0 = 线路导向、1 = 地铁 Metro
-     * @param arrowRight 存储的箭头设置：false = 正面观众看到的箭头在右、true = 在左；
-     *                   背面版自动取镜像（箭头换边、编号块顺序倒过来，字不翻转）
-     * @param aspect     单个牌面的宽高比（贴图宽度 / 半个贴图高度）
+     * 站外线路导向牌灯箱版面：一张 W×2H 贴图装两面，上（v 0~0.5）正面、下（v 0.5~1）背面。
+     * <p>两面各烘一份「布局左右镜像、元素不镜像」的版面，使两面的箭头世界同向、线路标签同侧，字仍为正；拼成一张后两面只差 v，避免误用对方版面。
+     * @param mode 0 = 线路导向，1 = 地铁 Metro
+     * @param arrowRight 存储的箭头设置：false = 正面箭头在右，true = 在左；背面自动镜像（箭头换边、编号块倒序、字不翻）
+     * @param aspect 单个牌面的宽高比（贴图宽 / 半贴图高）
      */
     public static ResourceLocation getLineGuideSign(int mode, List<Badge> badges, boolean arrowRight, float aspect) {
         final List<Badge> badgeSnapshot = new ArrayList<>(badges);
         final String key = "linesign|" + mode + "|" + badgeKey(badgeSnapshot) + "|" + arrowRight
                 + "|" + formatAspect(aspect);
-        // 素材、文案都在渲染线程准备好，烘焙线程只读（语言表不是线程安全的）
+        // 素材与文案在渲染线程备好（语言表非线程安全）
         TrdmSignAssets.primeAll();
         final TrdmSignAssets.Sprite logo = TrdmSignAssets.sprite(TrdmSignAssets.STATION_LOGO);
-        // MTR 原版 arrow.png 是朝左的白色箭头：版面上箭头朝右时镜像一次。
-        // 正面的箭头侧 = arrowRight；背面版面整体镜像，所以箭头素材和箭头侧都要反过来。
+        // MTR arrow.png 原为朝左白箭头，朝右时镜像；正面箭头侧 = arrowRight，背面整体镜像，素材与箭头侧均取反
         final TrdmSignAssets.Sprite frontArrow = TrdmSignAssets.tintedSprite(TrdmSignAssets.MTR_ARROW, 0xFFFFFF,
                 arrowRight);
         final TrdmSignAssets.Sprite backArrow = TrdmSignAssets.tintedSprite(TrdmSignAssets.MTR_ARROW, 0xFFFFFF,
                 !arrowRight);
         final String metroCjk = Component.translatable("gui.trdm.line_sign.metro_cjk").getString();
         final String metroEn = Component.translatable("gui.trdm.line_sign.metro_en").getString();
-        // 同步烘焙：勾选 / 取消一条线路，牌子当帧就换
+        // 同步烘焙：增减线路当帧换图
         return resolveNow(key, () -> {
             final TextureSize size = bigSignTextureSize(aspect);
             final int width = size.width();
             final int height = size.height();
-            // 上半 = 正面观众看到的版面：布局和「背面版」同构（箭头换到另一侧、编号块顺序倒过来），
-            // 这样正面观众看到的箭头仍然在他选的那一侧；下半 = 把上半左右镜像，贴到背面后两面同向。
+            // 上半 = 正面所见（同背面版布局：箭头换边、编号块倒序，使箭头仍朝观众所选侧）；下半为镜像版，贴背面后两面同向
             final BufferedImage front = TrdmLineGuideSignPanel.render(width, height, mode, badgeSnapshot,
                     !arrowRight, true, logo, backArrow, metroCjk, metroEn);
             final BufferedImage back = TrdmLineGuideSignPanel.render(width, height, mode, badgeSnapshot,
@@ -314,11 +247,7 @@ public final class TrdmHeaderTextures {
         });
     }
 
-    /**
-     * 把正面 / 背面两张同尺寸版面上下拼成一张贴图：上半正面、下半背面。
-     * <p>
-     * 抽出来单独放，是为了离线预览和单元测试能直接核对拼接结果（不需要 Minecraft 客户端）。
-     */
+    /** 正反两张同尺寸版面上下拼成一张贴图（上正下背）；单独公开供离线预览 / 单元测试核对。 */
     public static BufferedImage composeLineGuideSignAtlas(BufferedImage front, BufferedImage back) {
         final int width = Math.max(front.getWidth(), back.getWidth());
         final int height = front.getHeight() + back.getHeight();
@@ -333,13 +262,7 @@ public final class TrdmHeaderTextures {
         return atlas;
     }
 
-    /**
-     * 大站名牌贴图的像素尺寸：高度固定 384（≈512 像素/格），宽度按牌宽换算，
-     * 太宽就反过来压高度，保证贴图比例和牌子比例一致。
-     * <p>
-     * 牌现在按格切片、可以放很长，所以宽高比上限放到 64（≈48 格）；再长就继续压高度，
-     * 只降分辨率，不把牌子缩窄。
-     */
+    /** 大站名牌贴图尺寸：高 384 px（牌高 3/4 格，≈512 px/格），宽按牌宽换算；宽高比上限 64（≈48 格），超宽则压高度保比例，只降分辨率不缩窄。 */
     public static TextureSize bigSignTextureSize(float aspect) {
         final float safe = Math.min(Math.max(aspect, 1F), 64F);
         float widthPx = 384F * safe;
@@ -357,6 +280,7 @@ public final class TrdmHeaderTextures {
         }
     }
 
+    /** 线路图贴图尺寸：宽高比过大时固定总宽上限并压低高度，保持与四边形同比例（不拉伸），代价是分辨率略低。 */
     public static TextureSize routeMapTextureSize(float aspect) {
         final float safe = Math.min(Math.max(aspect, 0.5F), 48F);
         float widthPx = ROUTE_MAP_TEXTURE_HEIGHT * safe;
@@ -368,10 +292,6 @@ public final class TrdmHeaderTextures {
         return new TextureSize(Math.max(48, Math.round(widthPx)), Math.max(48, Math.round(heightPx)));
     }
 
-    /**
-     * 普通吊板（站名 / 站点信息 / 终点站）的贴图尺寸。
-     * <p>
-     */
     public static TextureSize panelTextureSize(float aspect) {
         final float safe = Math.min(Math.max(aspect, 0.5F), 96F);
         float widthPx = TEXTURE_HEIGHT * safe;
@@ -383,30 +303,24 @@ public final class TrdmHeaderTextures {
         return new TextureSize(Math.max(24, Math.round(widthPx)), Math.max(24, Math.round(heightPx)));
     }
 
-    /**
-     * 装饰带贴图（玻璃上那条「人字纹 + 中央图文」）：底是线路色，两端人字纹，正中一张图。
-     * @param style      装饰线样式（见 {@link top.xiaotang27.trdm.control.PsdStyles}）：
-     */
+    /** 装饰带贴图（线路色底 + 两端人字纹 + 中央图文）；{@code style} 见 {@link top.xiaotang27.trdm.control.PsdStyles}。 */
     public static ResourceLocation getDecalBand(int style, int routeColor, float aspect, boolean arrowLeft,
                                                 boolean mirrorCentre) {
         return getDecalBand(style, routeColor, aspect, arrowLeft, mirrorCentre, false);
     }
 
-    /**
-     * 同上，但可以关掉两端人字纹（{@code noChevron}）：
-     * 端门的装饰条只画线路色底 + 中央 slogan，spec 第 5 条明确不画人字。
-     */
+    /** 同上，可关闭人字纹（{@code noChevron}）：端门只画线路色底 + 中央 slogan。 */
     public static ResourceLocation getDecalBand(int style, int routeColor, float aspect, boolean arrowLeft,
                                                 boolean mirrorCentre, boolean noChevron) {
         final boolean chevronOnly = style == top.xiaotang27.trdm.control.PsdStyles.BAND_CHEVRON_ONLY;
         final String key = "band|" + style + "|" + Integer.toHexString(routeColor & 0xFFFFFF) + "|"
                 + formatAspect(aspect) + "|" + arrowLeft + "|" + mirrorCentre + "|" + noChevron;
-        // 中央图必须在渲染线程先读一次，烘焙线程只读快照（只有人字的样式用不到它）
+        // 中央图须在渲染线程先读（仅人字纹样式用不到），烘焙线程只读快照
         if (!chevronOnly) {
             TrdmDecalBand.primeCentre();
         }
         final TrdmSignAssets.Sprite centre = chevronOnly ? null : TrdmDecalBand.centreSprite(mirrorCentre);
-        // 同步烘焙：线路色一换，整条带子当帧就该跟着换色
+        // 同步烘焙：线路色一换当帧重烘
         return resolveNow(key, () -> {
             final TextureSize size = bandTextureSize(aspect);
             return toNativeImage(TrdmDecalBand.render(size.width(), size.height(), routeColor, arrowLeft, centre,
@@ -414,9 +328,7 @@ public final class TrdmHeaderTextures {
         });
     }
 
-    /**
-     * 装饰带贴图像素尺寸：高度固定，宽度按宽高比换算，太宽就反过来压高度（不会横向拉伸）。
-     */
+    /** 装饰带贴图尺寸：过宽时压高度保比例。 */
     public static TextureSize bandTextureSize(float aspect) {
         final float safe = Math.min(Math.max(aspect, 0.5F), 96F);
         float widthPx = BAND_TEXTURE_HEIGHT * safe;
@@ -438,9 +350,7 @@ public final class TrdmHeaderTextures {
         return toNativeImage(TrdmRouteMap.render(size.width(), size.height(), model, runLeftFraction, runRightFraction));
     }
 
-    /**
-     * 把 MTR 的线路数据翻成线路图要用的结构（站名、本站序号、换乘线路、线路色/名）。
-     */
+    /** 把 MTR 线路数据转为线路图模型。 */
     static TrdmRouteMap.Model buildRouteMapModel(long platformId, boolean arrowLeft) {
         final List<ClientCache.PlatformRouteDetails> routes = ClientData.DATA_CACHE.requestPlatformIdToRoutes(platformId);
         if (routes.isEmpty()) {
@@ -454,7 +364,7 @@ public final class TrdmHeaderTextures {
             return null;
         }
 
-        // 素材在渲染线程读进缓存（后台烘焙线程只读缓存）
+        // 素材须在渲染线程预读入缓存
         TrdmSignAssets.primeAll();
 
         final String[] routeName = splitRouteNameRaw(route.routeName);
@@ -464,7 +374,7 @@ public final class TrdmHeaderTextures {
             final List<TrdmRouteMap.Line> interchange = new ArrayList<>();
             for (final ClientCache.ColorNameTuple tuple : details.interchangeRoutes) {
                 final String[] lineName = splitRouteNameRaw(tuple.name);
-                // 数据里偶尔会把本站台的线路也算进换乘列表，剔掉自己
+                // MTR 数据偶尔把本站线路也列入换乘，剔掉自己
                 if (lineName[0].equals(routeName[0]) && lineName[1].equals(routeName[1])) {
                     continue;
                 }
@@ -479,9 +389,7 @@ public final class TrdmHeaderTextures {
                 routeName[0], routeName[1], arrowLeft);
     }
 
-    /**
-     * 线路名拆成「中文 / 英文」，英文保持原样大小写（MTR 里填的是「Line 2」就画「Line 2」）。
-     */
+    /** 线路名拆成「中文 / 英文」，英文保持原大小写。 */
     private static String[] splitRouteNameRaw(String routeName) {
         final String name = routeName == null ? "" : routeName.trim();
         final String[] parts = name.split("\\|");
@@ -501,9 +409,6 @@ public final class TrdmHeaderTextures {
         return new String[]{parts[0].trim(), english.toString()};
     }
 
-    /**
-     * 吊板统一给一块白底（整张贴图铺满），叠在吊板模型上就成了一块白色吊板。
-     */
     private static void fillBackground(Graphics2D graphics, int width, int height) {
         graphics.setColor(new Color(0xFFFFFFFF, true));
         graphics.fillRect(0, 0, width, height);
@@ -538,8 +443,7 @@ public final class TrdmHeaderTextures {
             CompletableFuture.supplyAsync(() -> {
                 try {
                     return supplier.get();
-                } catch (Exception e) {
-                    e.printStackTrace();
+                } catch (Exception ignored) {
                     return null;
                 }
             }).thenAccept(image -> TASKS.add(() -> register(key, image)));
@@ -548,10 +452,7 @@ public final class TrdmHeaderTextures {
         return null;
     }
 
-    /**
-     * 当场烘焙并在这一帧注册（阻塞渲染线程）。
-     * <p>
-     */
+    /** 当场烘焙并在这一帧注册（阻塞渲染线程）。 */
     private static ResourceLocation resolveNow(String key, java.util.function.Supplier<NativeImage> supplier) {
         flush();
         if (FAILED.size() > 64) {
@@ -569,8 +470,7 @@ public final class TrdmHeaderTextures {
         final NativeImage image;
         try {
             image = supplier.get();
-        } catch (Exception e) {
-            e.printStackTrace();
+        } catch (Exception ignored) {
             FAILED.add(key);
             return null;
         }
@@ -590,9 +490,7 @@ public final class TrdmHeaderTextures {
         return builder.toString();
     }
 
-    /**
-     * 在渲染线程把后台生成的 NativeImage 注册成动态贴图。
-     */
+    /** 在渲染线程执行排队的贴图注册任务。 */
     private static void flush() {
         Runnable task;
         while ((task = TASKS.poll()) != null) {
@@ -600,7 +498,7 @@ public final class TrdmHeaderTextures {
         }
     }
 
-    /** 客户端关闭中：不再碰 TextureManager，避免 close() 遍历时被并发修改。 */
+    /** 客户端关闭中：此时不碰 TextureManager，避免 close() 遍历时并发修改。 */
     private static volatile boolean SHUTTING_DOWN;
 
     public static void shutdown() {
@@ -620,7 +518,7 @@ public final class TrdmHeaderTextures {
         }
 
         final DynamicTexture texture = new DynamicTexture(image);
-        // 线性过滤：吊板贴的是矢量文字，双线性比 NEAREST 少很多锯齿
+        // 线性过滤：矢量文字双线性采样锯齿更少
         texture.setFilter(true, false);
         final ResourceLocation location = new ResourceLocation(Trdm.MOD_ID, "dynamic/header_" + (counter++));
         Minecraft.getInstance().getTextureManager().register(location, texture);
@@ -630,8 +528,7 @@ public final class TrdmHeaderTextures {
             final Iterator<Map.Entry<String, ResourceLocation>> iterator = CACHE.entrySet().iterator();
             final ResourceLocation eldest = iterator.next().getValue();
             iterator.remove();
-            // 不立刻 release：那一帧可能还有渲染器在用这张贴图（用着已被释放的贴图会闪白/闪黑）。
-            // 先挂进「待释放」队列，等又被淘汰掉一批之后再真正释放。
+            // 不立刻 release：当帧可能仍有渲染器在用，提前释放会闪白 / 闪黑；挂入待释放队列，再淘汰一批后释放
             PENDING_RELEASE.addLast(eldest);
             while (PENDING_RELEASE.size() > RELEASE_GRACE) {
                 Minecraft.getInstance().getTextureManager().release(PENDING_RELEASE.pollFirst());
@@ -639,9 +536,7 @@ public final class TrdmHeaderTextures {
         }
     }
 
-    /**
-     * 离线预览用：直接画一张门楣「站名吊板」（不注册贴图、不碰渲染线程）。
-     */
+    /** 离线预览：直接画门楣「站名吊板」，不注册贴图、不碰渲染线程。 */
     public static BufferedImage previewStationNamePanel(String stationName, List<Badge> badges, float aspect) {
         final TextureSize size = panelTextureSize(aspect);
         final int width = size.width();
@@ -661,7 +556,7 @@ public final class TrdmHeaderTextures {
         return image;
     }
 
-    private static NativeImage generate(String stationName, List<Badge> badges, float aspect) {        // 等比尺寸：只截宽度会把贴图横向拉伸
+    private static NativeImage generate(String stationName, List<Badge> badges, float aspect) {        // 等比尺寸，避免横向拉伸
         final TextureSize size = panelTextureSize(aspect);
         final int width = size.width();
         final int height = size.height();
@@ -688,10 +583,6 @@ public final class TrdmHeaderTextures {
         return nativeImage;
     }
 
-    /**
-     * 终点站吊板：整块吊板居中写「终点站 / TERMINAL STATION」，字体沿用滑动门站名吊板那一套
-     * （中文黑体、英文 Arial 全大写，英文按字号缩放去贴合中文宽度）。
-     */
     private static NativeImage generateTerminal(float aspect) {
         final TextureSize size = panelTextureSize(aspect);
         final int width = size.width();
@@ -720,18 +611,12 @@ public final class TrdmHeaderTextures {
         return nativeImage;
     }
 
-    /**
-     * 站点信息吊板：{@code [←] 开往 X / TO X  |  下一站 / Next Station  |  Y / Y EN}，
-     * 箭头朝右时整块版面水平镜像。
-     */
+    /** 站点信息吊板：箭头 + 开往 X / TO X + 下一站 / Next Station + Y / Y EN；箭头朝右时整版水平镜像。 */
     private static NativeImage generateStationInfo(String destination, String nextStation, boolean arrowLeft, int blocks, float aspect) {
         return toNativeImage(stationInfoImage(destination, nextStation, arrowLeft, blocks, aspect));
     }
 
-    /**
-     * 站点信息吊板的图像本体（离线预览也走这里，保证预览和游戏里一模一样）。
-     * <p>
-     */
+    /** 站点信息吊板图像本体；离线预览共用此入口。 */
     public static BufferedImage stationInfoImage(String destination, String nextStation, boolean arrowLeft, int blocks, float aspect) {
         final TextureSize size = panelTextureSize(aspect);
         final int width = size.width();
@@ -751,10 +636,6 @@ public final class TrdmHeaderTextures {
         return image;
     }
 
-    /**
-     * 站点信息吊板排版（照参考图）：
-     * <pre>
-     */
     private static void layoutStationInfo(Graphics2D graphics, int width, int height, String destination, String nextStation, boolean arrowLeft, int blocks) {
         final String[] destinationParts = splitName(destination);
         final String[] nextParts = splitName(nextStation);
@@ -782,10 +663,10 @@ public final class TrdmHeaderTextures {
         final float nextLineGap = height * 0.015F;
         final boolean wide = blocks >= 3;
 
-        // 箭头素材要在渲染线程读一次（资源管理器不是线程安全的），后台烘焙线程只拿缓存好的蒙版
+        // 箭头素材须在渲染线程预读（资源管理器非线程安全）
         TrdmArrowAsset.getArrow();
 
-        // 整组放不下就等比缩小（尺寸一缩，整组也跟着收窄）
+        // 整组放不下时等比缩小全部字号与箭头
         for (int iteration = 0; iteration < 4; iteration++) {
             final float destinationCell = Math.max(
                     textWidth(graphics, destinationChinese, font(destinationChineseSize)),
@@ -822,7 +703,7 @@ public final class TrdmHeaderTextures {
         final float nextChineseWidth = textWidth(graphics, nextChinese, nextChineseFont);
         final float nextEnglishWidth = textWidth(graphics, nextEnglish, nextEnglishFont);
 
-        // 下一站这一列分成两个子列：「下一站 / Next Station」和「站名 / 英文站名」，按列上下对应
+        // 下一站列分两子列：标签列与站名列，上下对应
         final float nextLabelColumn = Math.max(nextLabelChineseWidth, nextLabelEnglishWidth);
         final float nextNameColumn = Math.max(nextChineseWidth, nextEnglishWidth);
         final float destinationCell = Math.max(destinationBigWidth, destinationEnglishWidth);
@@ -837,7 +718,7 @@ public final class TrdmHeaderTextures {
         final int top = (height - totalHeight) / 2;
         final int destinationChineseBaseline = top + destinationChineseMetrics.getAscent();
         final int englishBaseline = destinationChineseBaseline + Math.round(destinationLineGap) + destinationEnglishMetrics.getAscent();
-        // 下一站这一列行距更小，但英文基线和左边的英文对齐（底部齐平）
+        // 下一站列行距更小，但英文基线仍与左侧英文齐平
         final int nextChineseBaseline = englishBaseline - Math.round(nextLineGap) - nextChineseMetrics.getAscent();
 
         final float startX;
@@ -896,16 +777,11 @@ public final class TrdmHeaderTextures {
         return labelColumn + labelGap + nameColumn;
     }
 
-    /**
-     * 单元格内对齐：朝左时左对齐，镜像时右对齐。
-     */
     private static float align(float cellX, float cellWidth, float itemWidth, boolean arrowLeft) {
         return arrowLeft ? cellX : cellX + cellWidth - itemWidth;
     }
 
-    /**
-     * AWT 对没有粗体字重的字体（比如 SimHei）不会合成加粗，这里用 1~2 像素的横向重描模拟加粗。
-     */
+    /** AWT 不会给无粗体字重的字体（如 SimHei）合成粗体，这里横向重描约 1~2 px 模拟。 */
     private static void drawMaybeBold(Graphics2D graphics, String text, float x, float baseline, Font font, boolean bold) {
         graphics.setFont(font);
         graphics.drawString(text, x, baseline);
@@ -914,10 +790,7 @@ public final class TrdmHeaderTextures {
         }
     }
 
-    /**
-     * 实心箭头：优先贴 {@code trdm:textures/block/sign/arrow.png} 素材（素材朝右，朝左时左右翻转），
-     * 素材缺失时退回按同一比例矢量绘制的多边形。
-     */
+    /** 实心箭头：优先用 {@code trdm:textures/block/sign/arrow.png}（朝右素材，朝左时翻转），缺失时退回同比例矢量多边形。 */
     private static void drawArrow(Graphics2D graphics, float x, float y, float width, float height, boolean left) {
         final BufferedImage asset = TrdmArrowAsset.getArrow();
         final int x1 = Math.round(x);
@@ -927,7 +800,7 @@ public final class TrdmHeaderTextures {
 
         if (asset != null) {
             if (left) {
-                // 素材指向右，朝左时把目标矩形左右对调即为水平翻转
+                // 朝左时对调目标矩形左右端即水平翻转
                 graphics.drawImage(asset, x2, y1, x1, y2, 0, 0, asset.getWidth(), asset.getHeight(), null);
             } else {
                 graphics.drawImage(asset, x1, y1, x2, y2, 0, 0, asset.getWidth(), asset.getHeight(), null);
@@ -955,9 +828,7 @@ public final class TrdmHeaderTextures {
         }
     }
 
-    /**
-     * BufferedImage 是 ARGB，NativeImage.setPixelRGBA 吃的是 R/B 互换后的值（见 MTR RouteMapGenerator.invertColor）。
-     */
+    /** BufferedImage 为 ARGB，setPixelRGBA 需要 R/B 互换（同 MTR 的 invertColor）。 */
     private static int toNativePixel(int argb) {
         return (argb & 0xFF00FF00) | ((argb & 0xFF) << 16) | ((argb >> 16) & 0xFF);
     }
@@ -968,8 +839,7 @@ public final class TrdmHeaderTextures {
         final String english = nameParts[1];
 
         final int count = badges.size();
-        // 换乘站的标志一定要左右两侧都有：单条线路时同一个标志左右各画一次（照参考图），
-        // 两条以上时按半数分到左右两边
+        // 换乘标志两侧都要：单线时同一标志左右各画一次，多线按半数分到两侧
         final int leftCount;
         final int rightCount;
         if (count == 1) {
@@ -985,7 +855,7 @@ public final class TrdmHeaderTextures {
         float margin = height * 0.05F;
         float labelGap = height * 0.10F;
 
-        // 两侧标志最多各占可用宽度的 30%，超了就整体缩小标志
+        // 两侧标志各最多占可用宽度的 30%，超出则等比缩小
         final float sideBudget = (width - margin * 2) * 0.30F;
         final int rightFrom = count == 1 ? 0 : leftCount;
         float widestGroup = Math.max(groupWidth(graphics, badges, 0, leftCount, badgeSize, badgeGap),
@@ -1000,7 +870,6 @@ public final class TrdmHeaderTextures {
                 groupWidth(graphics, badges, rightFrom, rightCount, badgeSize, badgeGap));
         final float available = width - margin * 2 - 2 * usedByBadges - 2 * labelGap;
 
-        // 中文大、英文小一号：英文按字号缩放去凑中文那一行的宽度（吊板原来的版式）
         float chineseSize = height * 0.44F;
         float englishSize = height * 0.22F;
         final float natural = Math.max(
@@ -1039,7 +908,6 @@ public final class TrdmHeaderTextures {
         drawStationName(graphics, centerX, centerY, chinese, english, chineseSize, englishSize, Math.max(1, Math.round(height * 0.085F)));
     }
 
-    /** 一组线路标识占多宽（纯文字线路按文字宽度算，逐块累加）。 */
     private static float groupWidth(Graphics2D graphics, java.util.List<Badge> badges, int from, int blocks,
                                     float height, float gap) {
         if (blocks <= 0 || badges.isEmpty()) {
@@ -1052,17 +920,12 @@ public final class TrdmHeaderTextures {
         return total + (blocks - 1) * gap;
     }
 
-    /**
-     * 中文（黑体）在上、英文（Arial，已全大写）在下，两行都水平居中，
-     * 英文<b>按字号缩放</b>去凑中文那一行的宽度（不改字距），所以两行左右两端自然对齐。
-     */
+    /** 中文在上、英文在下，两行水平居中；英文按字号缩放到与中文同宽（不改字距）。 */
     static void drawStationName(Graphics2D graphics, int centerX, int centerY, String chinese, String english, float chineseSize, float englishSize, int lineGap) {
         drawStationName(graphics, centerX, centerY, chinese, english, chineseSize, englishSize, lineGap, 0.25F, 0.85F);
     }
 
-    /**
-     * 同上，但英文的缩放范围可以指定（站名牌要更小一点的英文，吊板要铺满中文那行宽度）。
-     */
+    /** 同上，可指定英文缩放范围（站名牌英文更小，吊板要铺满中文行宽）。 */
     static void drawStationName(Graphics2D graphics, int centerX, int centerY, String chinese, String english,
                                 float chineseSize, float englishSize, int lineGap,
                                 float englishMinScale, float englishMaxScale) {
@@ -1097,10 +960,7 @@ public final class TrdmHeaderTextures {
         drawCenteredAtBaseline(graphics, english, englishFont, centerX, chineseBaseline + lineGap + englishMetrics.getAscent());
     }
 
-    /**
-     * 求「让这段文字刚好等于目标宽度」的字号，再夹到 [minScale, maxScale] × referenceSize 之间，
-     * 免得超长英文被缩成蚂蚁、超短英文被撑成巨字。
-     */
+    /** 求使文字宽等于目标宽度的字号，并夹到 [minScale, maxScale] × referenceSize。 */
     private static float fitFontSize(Graphics2D graphics, String text, float nominalSize, float targetWidth, float minScale, float maxScale, float referenceSize) {
         final float measured = textWidth(graphics, text, latinFont(nominalSize));
         if (measured <= 0 || targetWidth <= 0) {
@@ -1125,26 +985,18 @@ public final class TrdmHeaderTextures {
         drawBadge(graphics, x, y, size, size, badge, 0F);
     }
 
-    /**
-     * 线路编号标识。
-     *
-     * @param outlineWidth 白色描边粗细（像素，0 = 不描边）；大站名牌要粗描边，吊板上不描
-     */
+    /** 画线路编号标识；{@code outlineWidth} 为白色描边粗细（像素，0 = 不描边）。 */
     static void drawBadge(Graphics2D graphics, int x, int y, int size, Badge badge, float outlineWidth) {
         drawBadge(graphics, x, y, size, size, badge, outlineWidth);
     }
 
-    /** 纯文字线路名：中文相对牌高的字号。 */
+    /** 纯文字线路名：中文字号 / 牌高。 */
     private static final float TEXT_NAME_SIZE = 0.38F;
-    /** 纯文字线路名：英文相对牌高的字号。 */
+    /** 纯文字线路名：英文字号 / 牌高。 */
     private static final float TEXT_SUB_SIZE = 0.24F;
-    /** 纯文字线路名：文字到边框的留白（相对牌高，左右各一份）。 */
+    /** 纯文字线路名：文字到左右边框的留白（相对牌高）。 */
     private static final float TEXT_PADDING = 0.17F;
 
-    /**
-     * 这个线路标识要画多宽（给定高度）。
-     * <p>
-     */
     static float badgeWidth(Graphics2D graphics, float height, Badge badge) {
         if (!isTextOnly(badge)) {
             return height;
@@ -1158,21 +1010,18 @@ public final class TrdmHeaderTextures {
                 textWidth = Math.max(textWidth, textWidth(graphics, english, latinFont(height * TEXT_SUB_SIZE)));
             }
         } else {
-            // 没有画布时按「一个中文字约 0.6 倍牌高」估，只用来占位
+            // 无画布时按每汉字约 0.6 倍牌高估算，仅作占位
             textWidth = height * 0.6F * Math.max(1, chinese.length());
         }
         return Math.max(height, textWidth + height * TEXT_PADDING * 2F);
     }
 
-    /** 线路名里有没有数字（没有就是纯文字线路，用参考图「津静线」那种画法）。 */
+    /** 是否纯文字线路（线路名无数字，按「津静线」样式绘制）。 */
     static boolean isTextOnly(Badge badge) {
         return badge != null && splitRouteNumber(badge.chineseName())[0].isEmpty();
     }
 
-    /**
-     * 线路编号标识（可指定宽度）。
-     * <p>两种画法：
-     */
+    /** 画指定宽度的线路编号标识：纯文字线路走文字牌，其余走数字编号块。 */
     static void drawBadge(Graphics2D graphics, int x, int y, int width, int height, Badge badge, float outlineWidth) {
         if (isTextOnly(badge)) {
             drawTextBadge(graphics, x, y, width, height, badge);
@@ -1184,7 +1033,6 @@ public final class TrdmHeaderTextures {
         graphics.setColor(fill);
         graphics.fillRoundRect(x, y, size, size, arc, arc);
 
-        // 粗白描边（画在色块内侧，所以贴着圆角走）
         if (outlineWidth > 0F) {
             final float inset = outlineWidth / 2F;
             graphics.setStroke(new BasicStroke(outlineWidth, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
@@ -1201,14 +1049,14 @@ public final class TrdmHeaderTextures {
         final String suffix = numberParts[1];
         final String english = badge.englishName();
 
-        // 文字比例照参考图：大数字占左半，右侧「号线」在上、「Line N」在下，两行都不小
+        // 大数字占左半，右侧「号线」上、「Line N」下
         final float padding = size * 0.06F;
         final float gap = size * 0.04F;
 
         float numberSize = size * 0.72F;
         float suffixSize = size * 0.25F;
         float englishSize = size * 0.21F;
-        // 数字一律用 Arial（线路号是大字，黑体的数字和参考图不像）
+        // 数字用 Arial，不用黑体
         Font numberFont = latinFont(numberSize);
         Font suffixFont = font(suffixSize);
         Font englishFont = latinFont(englishSize);
@@ -1233,7 +1081,7 @@ public final class TrdmHeaderTextures {
             columnWidth = Math.max(suffixWidth, englishWidth);
         }
 
-        // 「Line N」用字号缩放到与「号线」同宽（不改字距）
+        // 「Line N」缩放到与「号线」同宽（不改字距）
         if (!suffix.isEmpty() && !english.isEmpty()) {
             englishSize = fitFontSize(graphics, english, englishSize, suffixWidth, 0.5F, 1.5F, suffixSize);
             englishFont = latinFont(englishSize);
@@ -1277,22 +1125,16 @@ public final class TrdmHeaderTextures {
         }
     }
 
-    /**
-     * 纯文字线路名的标识（如「津静线 / JINJING Line」「都营红线 / Toei Red Line」）：
-     * <b>直接用线路原色铺底</b>（和带数字的编号块一致，不再兑白），白色圆角边框，
-     * 线路名本身用黑色或白色（按底色亮度取对比色）。
-     */
+    /** 纯文字线路名标识：线路原色铺底、白色圆角边框，文字按底色亮度取黑白。 */
     private static void drawTextBadge(Graphics2D graphics, int x, int y, int width, int height, Badge badge) {
         final String chinese = badge.chineseName() == null ? "" : badge.chineseName();
         final String english = badge.englishName() == null ? "" : badge.englishName();
         final int arc = Math.max(2, Math.round(height * 0.18F));
 
-        // 底：线路原色
         final int fill = badge.color() | 0xFF000000;
         graphics.setColor(new Color(fill, true));
         graphics.fillRoundRect(x, y, width, height, arc, arc);
 
-        // 白色圆角边框（和数字线路的粗白描边同一套观感）
         final float border = Math.max(2F, height * 0.05F);
         graphics.setStroke(new BasicStroke(border, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
         graphics.setColor(new Color(0xFFFFFFFF, true));
@@ -1326,7 +1168,6 @@ public final class TrdmHeaderTextures {
         final float blockHeight = nameMetrics.getAscent() + (subMetrics == null ? 0F : lineGap + subMetrics.getAscent());
         final float top = y + (height - blockHeight) / 2F;
 
-        // 线路名用黑或白：底色偏亮写黑、偏暗写白（和带数字的线路同一套对比色规则）
         final int textColor = isLightColor(fill) ? 0xFF000000 : 0xFFFFFFFF;
         graphics.setColor(new Color(textColor, true));
         graphics.setFont(nameFont);
@@ -1338,9 +1179,7 @@ public final class TrdmHeaderTextures {
         }
     }
 
-    /**
-     * 站名拆成中文 / 英文两段：MTR 的约定是「中文|English」。
-     */
+    /** 站名按 MTR 约定「中文|English」拆成两段。 */
     static String[] splitName(String stationName) {
         final String name = stationName == null ? "" : stationName;
         final String[] parts = name.split("\\|");
@@ -1361,9 +1200,7 @@ public final class TrdmHeaderTextures {
         return new String[]{parts[0].trim(), english.toString().toUpperCase(Locale.ROOT)};
     }
 
-    /**
-     * 线路名拆成「数字 + 后缀」：「1号线」→「1」「号线」。
-     */
+    /** 「1号线」→「1」「号线」：拆出数字前缀与后缀。 */
     private static String[] splitRouteNumber(String routeName) {
         final String name = routeName == null ? "" : routeName.trim();
         final Matcher matcher = ROUTE_NUMBER_PATTERN.matcher(name);
@@ -1393,10 +1230,7 @@ public final class TrdmHeaderTextures {
         return 0.299F * red + 0.587F * green + 0.114F * blue > 140;
     }
 
-    /**
-     * 当前中文字体的「字形墨水高度 / 字号」比例（量一次，缓存）。
-     * <p>
-     */
+    /** 中文字体「字形墨水高度 / 字号」比例，首次测量后缓存。 */
     public static synchronized float inkRatio() {
         if (inkRatio > 0F) {
             return inkRatio;
@@ -1409,17 +1243,14 @@ public final class TrdmHeaderTextures {
         return baseFont().deriveFont(Font.PLAIN, Math.max(1F, size));
     }
 
-    /**
-     * <b>PIS 屏专用</b>：jar 里打进的那份思源黑体（读不到才退回系统黑体）。
-     * <p>
-     */
+    /** PIS 屏专用：jar 内置思源黑体，读不到退回系统黑体。 */
     public static Font pisFont(float size) {
         final Font bundled = bundledFont();
         final Font chosen = bundled != null && bundled.canDisplayUpTo("号线站") < 0 ? bundled : baseFont();
         return chosen.deriveFont(Font.PLAIN, Math.max(1F, size));
     }
 
-    /** PIS 版面的「墨水高度 / 字号」比例（思源黑体自己的比例，和站名牌用的那套分开量）。 */
+    /** PIS 版面的「墨水高度 / 字号」比例（思源黑体单独测量）。 */
     public static synchronized float pisInkRatio() {
         if (pisInkRatio > 0F) {
             return pisInkRatio;
@@ -1455,9 +1286,7 @@ public final class TrdmHeaderTextures {
         }
     }
 
-    /**
-     * 英文用的 Arial。Arial 里没有汉字的字形，所以中英混排必须分开取字体。
-     */
+    /** 英文用 Arial；它没有汉字字形，中英混排须分开取字体。 */
     static Font latinFont(float size) {
         return latinBaseFont().deriveFont(Font.PLAIN, Math.max(1F, size));
     }
@@ -1466,7 +1295,7 @@ public final class TrdmHeaderTextures {
         if (latinBaseFont != null) {
             return latinBaseFont;
         }
-        // 英文也一律用系统字体：「使用TRDM字体」那个开关只作用在 MTR 原版的牌面上
+        // 英文同样用系统字体，不受「使用TRDM字体」开关影响
         final Set<String> available = new HashSet<>(Arrays.asList(GraphicsEnvironment.getLocalGraphicsEnvironment().getAvailableFontFamilyNames(Locale.ROOT)));
         for (final String candidate : LATIN_FONT_CANDIDATES) {
             if (available.contains(candidate)) {
@@ -1482,8 +1311,7 @@ public final class TrdmHeaderTextures {
         if (baseFont != null) {
             return baseFont;
         }
-        // TRDM 自己的牌子（吊板 / 站名牌 / 门楣）一律用系统黑体；「使用TRDM字体」那个开关
-        // 只作用在 MTR 原版的牌面上（见 client/TrdmMtrFonts）。思源黑体只给 PIS 用，见 pisFont(float)
+        // TRDM 自己的牌子一律用系统黑体：「使用TRDM字体」开关只作用于 MTR 原版牌面（见 client/TrdmMtrFonts），思源黑体仅供 PIS
         final Set<String> available = new HashSet<>(Arrays.asList(GraphicsEnvironment.getLocalGraphicsEnvironment().getAvailableFontFamilyNames(Locale.ROOT)));
         for (final String candidate : FONT_CANDIDATES) {
             if (available.contains(candidate)) {
@@ -1505,13 +1333,9 @@ public final class TrdmHeaderTextures {
         return baseFont;
     }
 
-    // ===== 打进 jar 的思源黑体 =====
+    // 打进 jar 的思源黑体
 
-    /**
-     * TRDM 字体：随 mod 打包的 Noto（中文 Noto Serif CJK / 英文 Noto Sans）。
-     * 走 <b>trdm:</b> 自己的命名空间 —— 以前放在 {@code mtr:font/} 下想顺手覆盖 MTR 的字体，
-     * 但两个模组的资源包谁赢是不确定的，读出来可能变成 MTR 自己那份，字体开关就时灵时不灵。
-     */
+    /** TRDM 字体：随 mod 打包的 Noto（中文 Noto Serif CJK / 英文 Noto Sans）。放在 {@code trdm:} 而非 {@code mtr:font/}，避免两模组资源包覆盖顺序不定而读到 MTR 的字体。 */
     private static final ResourceLocation TRDM_CJK_FONT =
             new ResourceLocation(Trdm.MOD_ID, "font/noto-serif-cjk-tc-semibold.ttf");
     private static final ResourceLocation TRDM_LATIN_FONT =
@@ -1520,7 +1344,7 @@ public final class TrdmHeaderTextures {
     private static Font trdmLatin;
     private static boolean trdmFontChecked;
 
-    /** 中文用的 TRDM 字体；读不到返回 null（调用方退回系统字体）。 */
+    /** 中文 TRDM 字体；缺失返回 null，调用方回退系统字体。 */
     public static synchronized Font trdmCjkFont() {
         if (!trdmFontChecked) {
             trdmFontChecked = true;
@@ -1530,7 +1354,7 @@ public final class TrdmHeaderTextures {
         return trdmCjk;
     }
 
-    /** 英文用的 TRDM 字体；读不到返回 null。 */
+    /** 英文 TRDM 字体；读不到返回 null。 */
     public static synchronized Font trdmLatinFont() {
         if (!trdmFontChecked) {
             trdmCjkFont();
@@ -1546,28 +1370,23 @@ public final class TrdmHeaderTextures {
             }
             final var resource = minecraft.getResourceManager().getResource(location);
             if (resource.isEmpty()) {
-                Trdm.LOGGER.warn("[font] 找不到 {}", location);
                 return null;
             }
             try (final java.io.InputStream stream = resource.get().open()) {
                 return Font.createFont(Font.TRUETYPE_FONT, stream);
             }
-        } catch (Exception e) {
-            Trdm.LOGGER.warn("[font] 读不了 {} : {}", location, e.toString());
+        } catch (Exception ignored) {
             return null;
         }
     }
-    /** jar 里的字体路径（assets/trdm/font/...，资源路径只能小写）。 */
+    /** jar 内字体路径（资源路径只能小写）。 */
     public static final ResourceLocation BUNDLED_FONT =
             new ResourceLocation(Trdm.MOD_ID, "font/sourcehansanshwsc-vf.ttf");
 
     private static Font bundledBaseFont;
     private static boolean bundledFontChecked;
 
-    /**
-     * 取打进 jar 的思源黑体；读不到就返回 null（自动退回系统字体）。
-     * 第一次调用要在渲染线程（或者用 {@link #primeBundledFont(Path)} 由离线工具预先加载）。
-     */
+    /** 取 jar 内置思源黑体，缺失返回 null 并退回系统字体。首次调用须在渲染线程，或用 {@link #primeBundledFont(Path)} 预加载。 */
     public static synchronized Font bundledFont() {
         if (bundledFontChecked) {
             return bundledBaseFont;
@@ -1585,14 +1404,13 @@ public final class TrdmHeaderTextures {
             try (final java.io.InputStream stream = resource.get().open()) {
                 bundledBaseFont = Font.createFont(Font.TRUETYPE_FONT, stream);
             }
-        } catch (Exception e) {
-            e.printStackTrace();
+        } catch (Exception ignored) {
             bundledBaseFont = null;
         }
         return bundledBaseFont;
     }
 
-    /** 离线预览用：直接从磁盘的 ttf 读字体。 */
+    /** 离线预览用：直接从磁盘 ttf 读字体。 */
     public static synchronized void primeBundledFont(Path file) {
         if (bundledBaseFont != null) {
             return;
@@ -1601,13 +1419,12 @@ public final class TrdmHeaderTextures {
             if (file != null && Files.isRegularFile(file)) {
                 bundledBaseFont = Font.createFont(Font.TRUETYPE_FONT, file.toFile());
             }
-        } catch (Exception e) {
-            e.printStackTrace();
+        } catch (Exception ignored) {
         }
         bundledFontChecked = true;
     }
 
-    /** 换字体后用：丢字体与贴图缓存，下一次绘制重新选字体并重烘。 */
+    /** 换字体后调用：清空字体与贴图缓存，下次绘制重选并重烘。 */
     public static synchronized void resetFonts() {
         baseFont = null;
         latinBaseFont = null;
@@ -1628,9 +1445,6 @@ public final class TrdmHeaderTextures {
         return graphics.getFontMetrics(font).stringWidth(text);
     }
 
-    /**
-     * 一块线路标志：线路色 + 中文名 + 英文名。
-     */
     public record Badge(int color, String chineseName, String englishName) {
     }
 }

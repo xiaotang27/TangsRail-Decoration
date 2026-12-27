@@ -32,14 +32,11 @@ import net.minecraft.world.phys.shapes.VoxelShape;
 import org.jetbrains.annotations.Nullable;
 import top.xiaotang27.trdm.Trdm;
 
-/**
- * PIS 乘客信息屏：外壳用模型的 {@code pids_rv}（立杆 + 两块黑挡板），
- * 屏幕是贴在挡板外表面上的动态贴图（正面 + 背面各一块，见
- */
+/** PIS 乘客信息屏：外壳用模型 pids_rv（立杆 + 两块黑挡板），挡板外表面贴正、背面各一块动态贴图。 */
 public class BlockTrdmPis extends BaseEntityBlock {
 
     public static final DirectionProperty FACING = BlockStateProperties.HORIZONTAL_FACING;
-    /** 手动选的站台 id（0 = 自动取最近站台）。 */
+    /** 手动选的站台 id；0 = 自动取最近站台。 */
     public static final String KEY_PLATFORM_ID = "platform_id";
     /** 每块屏幕自己的跑马灯文字。 */
     public static final String KEY_TICKER = "ticker";
@@ -48,15 +45,14 @@ public class BlockTrdmPis extends BaseEntityBlock {
     /** 广告覆盖设置（顺序 + 启用 + 时长）。 */
     public static final String KEY_ADS = "ads";
 
-    /** 屏幕宽：模型的一半 12 像素，复制一份镜像拼起来 = 24 像素 = 1.5 格。 */
+    /** 屏幕宽：模型半边 12 像素，镜像拼成 24 像素 = 1.5 格。 */
     public static final float PANEL_WIDTH = 24F / 16F;
-    /** 屏幕高：模型挡板 {@code y = -3..11}，14 像素 = 14/16 格（24:14 ≈ 16:9）。 */
+    /** 屏幕高：模型挡板 y = -3..11，14 像素 = 14/16 格（24:14 ≈ 16:9）。 */
     public static final float PANEL_HEIGHT = 14F / 16F;
-    /** 面板平面离方块中心的距离（模型挡板外表面 {@code x = 6} / {@code x = 10}）＝ 2/16 格。 */
+    /** 面板平面离方块中心的距离：模型挡板外表面 x = 6 / 10，即 2/16 格。 */
     public static final float PANEL_PLANE = 2F / 16F;
-    /** 面板中心离方块底面的高度（模型 {@code y = 4}）。 */
+    /** 面板中心离方块底面的高度：模型 y = 4。 */
     public static final float PANEL_CENTRE_Y = 4F / 16F;
-    /** 默认跑马灯文字。 */
     public static final String DEFAULT_TICKER = "欢迎使用TangsRail Decoration 塘铁装饰模组。      (C)TRTIMC 2026";
 
     public BlockTrdmPis() {
@@ -74,19 +70,13 @@ public class BlockTrdmPis extends BaseEntityBlock {
         return defaultBlockState().setValue(FACING, context.getHorizontalDirection().getOpposite());
     }
 
-    /**
-     * 外壳也由方块实体渲染器画（模型只做了一半，渲染器要把它复制一份拼成完整屏幕），
-     * 所以原版模型渲染器这里不再出图。
-     */
+    /** 外壳也由方块实体渲染器绘制（模型只做了一半，渲染器复制一份拼成完整屏幕），这里不再走原版模型渲染。 */
     @Override
     public RenderShape getRenderShape(BlockState state) {
         return RenderShape.INVISIBLE;
     }
 
-    /**
-     * 碰撞箱：整块屏占<b>两格</b>，所以每格把沿横轴（挡板宽度方向）的整格都占满，
-     * 厚度取挡板本身（模型 x 6..10），高到挡板顶 y = 11。两格拼起来就是一条两格宽的碰撞箱。
-     */
+    /** 碰撞箱：屏幕占两格，每格沿横轴（挡板宽度方向）占满整格，厚度同挡板（模型 x 6..10），高到挡板顶 y = 11；两格拼成两格宽。 */
     @Override
     public VoxelShape getShape(BlockState state, BlockGetter world, BlockPos pos, CollisionContext context) {
         return boxFor(IBlock.getStatePropertySafe(state, FACING), 6, 0, 0, 10, 11, 16);
@@ -96,7 +86,7 @@ public class BlockTrdmPis extends BaseEntityBlock {
         return world.getBlockState(pos).getBlock() == this;
     }
 
-    /** 屏幕（观众面向屏幕时）的右手方向，也就是两格拼接的方向。 */
+    /** 观众面向屏幕时的右手方向，即两格拼接方向。 */
     public static Direction rightOf(Direction facing) {
         return switch (facing) {
             case NORTH -> Direction.WEST;
@@ -106,7 +96,7 @@ public class BlockTrdmPis extends BaseEntityBlock {
         };
     }
 
-    /** 放下一格就顺手把拼成两格宽的另一格放上去（屏幕要占两格）。 */
+    /** 放下一格时自动补上右侧另一格（屏幕占两格）。 */
     @Override
     public void setPlacedBy(Level world, BlockPos pos, BlockState state, @Nullable LivingEntity placer, ItemStack stack) {
         super.setPlacedBy(world, pos, state, placer, stack);
@@ -119,7 +109,7 @@ public class BlockTrdmPis extends BaseEntityBlock {
         }
     }
 
-    /** 拆一格就把配对的另一格一起拆掉（只掉一份）。 */
+    /** 拆一格时连配对的另一格一起拆掉（只掉一份）。 */
     @Override
     public void playerWillDestroy(Level world, BlockPos pos, BlockState state, Player player) {
         if (!world.isClientSide) {
@@ -134,7 +124,7 @@ public class BlockTrdmPis extends BaseEntityBlock {
         super.playerWillDestroy(world, pos, state, player);
     }
 
-    /** 模型坐标（像素）里的盒子，按 facing 的模型旋转角度转成世界坐标的碰撞箱。 */
+    /** 把模型像素坐标下的盒子按 facing 对应的模型旋转角转为世界碰撞箱。 */
     private static VoxelShape boxFor(Direction facing, double x1, double y1, double z1,
                                      double x2, double y2, double z2) {
         final double radians = Math.toRadians(modelRotation(facing));
@@ -159,10 +149,7 @@ public class BlockTrdmPis extends BaseEntityBlock {
         return Block.box(minX, y1, minZ, maxX, y2, maxZ);
     }
 
-    /**
-     * 方块朝向 → 模型在 blockstates 里的 {@code y} 角度。
-     * <p>
-     */
+    /** 方块朝向 → 模型在 blockstates 里的 y 旋转角度。 */
     public static int modelRotation(Direction facing) {
         return switch (facing) {
             case NORTH -> 270;
@@ -184,9 +171,9 @@ public class BlockTrdmPis extends BaseEntityBlock {
 
     @Override
     public InteractionResult use(BlockState state, Level world, BlockPos pos, Player player, InteractionHand hand, BlockHitResult hitResult) {
-        // 刷子右键 → PIS 设置界面（资源包设置 / 跑马文字 / 广告图设置）
+        // 刷子右键：打开 PIS 设置（资源包 / 跑马文字 / 广告图）
         if (BlockTrdmPSDControl.isHoldingBrush(player)) {
-            // 整块屏由两格里的左边那格负责渲染，设置也要写到那一格去，不然改了没反应
+            // 整屏由左边那格负责渲染，设置也写到该格，否则改了没反应
             final BlockPos target = renderedPos(world, pos, IBlock.getStatePropertySafe(state, FACING));
             if (world.isClientSide && world.getBlockEntity(target) instanceof TileEntityTrdmPis) {
                 top.xiaotang27.trdm.client.TrdmControlClient.openPisSettings(target);
@@ -196,7 +183,7 @@ public class BlockTrdmPis extends BaseEntityBlock {
         return InteractionResult.PASS;
     }
 
-    /** 两格拼成的屏由哪一格负责画：有左邻居就交给左邻居，否则自己画。 */
+    /** 两格屏由哪格负责绘制：有左邻居就交左邻居，否则自己画。 */
     public static BlockPos renderedPos(BlockGetter world, BlockPos pos, Direction facing) {
         final Direction right = rightOf(facing);
         final BlockPos left = pos.relative(right.getOpposite());
@@ -206,13 +193,13 @@ public class BlockTrdmPis extends BaseEntityBlock {
         return pos;
     }
 
-    /** 方块实体：站台、跑马灯文字、广告开关（后续还有广告覆盖项）。 */
+    /** 方块实体：站台、跑马灯文字、广告开关与广告覆盖设置。 */
     public static class TileEntityTrdmPis extends BlockEntity {
 
         private long platformId;
         private String ticker = DEFAULT_TICKER;
         private boolean adsEnabled = true;
-        /** 广告播放顺序（空 = 按 pis_ads.json 的顺序）。 */
+        /** 广告播放顺序；空 = 按 pis_ads.json 的顺序。 */
         private final java.util.List<String> adOrder = new java.util.ArrayList<>();
         private final java.util.Map<String, Boolean> adEnabled = new java.util.HashMap<>();
         private final java.util.Map<String, Integer> adTimes = new java.util.HashMap<>();
@@ -271,7 +258,7 @@ public class BlockTrdmPis extends BaseEntityBlock {
             }
         }
 
-        /** 整份广告覆盖设置（顺序 + 启用 + 每张的时长）。 */
+        /** 整份写入广告覆盖设置：顺序、启用、每张时长。 */
         public void setAds(java.util.List<String> order, java.util.Map<String, Boolean> enabled,
                            java.util.Map<String, Integer> times) {
             adOrder.clear();

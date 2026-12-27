@@ -12,34 +12,19 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
 
-/**
- * 一条计费规则。
- * <p>
- * 金额单位统一为“分”（{@code long}），显示时再换算成元，避免浮点误差。
- * 规则不持有玩家/世界状态，报价时只读。
- */
+/** 计费规则：金额统一用分（long）；不持有玩家或世界状态，报价时只读。 */
 public final class FareRule {
 
-    /** 规则类型。 */
     public enum Kind {
         /** MTR 原版：2 元 + 每跨一个收费区 1 元。 */
         MTR_VANILLA,
-        /** 统一票价。 */
         FLAT,
-        /** 按区间数查阶梯表。 */
         INTERVAL_TABLE,
-        /** 按里程（米）查阶梯表。 */
         DISTANCE_TABLE,
-        /** 图形化积木脚本。 */
         SCRIPT
     }
 
-    /**
-     * 阶梯表的一行。
-     *
-     * @param upTo    上限（含）；{@code null} 表示“其它/不设上限”，应放在最后一行
-     * @param fareCents 该档票价（分）
-     */
+    /** 阶梯行：upTo 为含上限（null 表示开放式末行）；fareCents 单位为分。 */
     public record Tier(Long upTo, long fareCents) {
     }
 
@@ -49,14 +34,13 @@ public final class FareRule {
     public String id;
     public String name;
     public boolean enabled = true;
-    /** 该规则的最高票价（分）。0 = 不封顶，同时不参与全局最高票价。 */
+    /** 本规则封顶价（分）；0 不封顶且不计入全局最高票价。 */
     public long maxFareCents;
     public Kind kind;
-    /** {@link Kind#FLAT} 使用的统一票价（分）。 */
     public long flatFareCents;
-    /** 阶梯表，按 {@code upTo} 升序，最后一行可以是开放式。 */
+    /** 阶梯表按 upTo 升序，末行可为开放式。 */
     public final List<Tier> tiers = new ArrayList<>();
-    /** {@link Kind#SCRIPT} 使用的积木脚本；其它类型为 {@code null}。 */
+    /** SCRIPT 规则使用的脚本；其他类型为 null。 */
     public FareScript script;
 
     public FareRule(String id, String name, Kind kind) {
@@ -69,7 +53,7 @@ public final class FareRule {
         return new FareRule(VANILLA_ID, VANILLA_NAME, Kind.MTR_VANILLA);
     }
 
-    /** 深拷贝，供规则编辑器“取消/保存”使用（{@link Tier} 不可变，直接共享）。 */
+    /** 深拷贝供编辑器用；Tier 不可变可共享。 */
     public FareRule copy() {
         final FareRule copy = new FareRule(id, name, kind);
         copy.enabled = enabled;
@@ -84,7 +68,7 @@ public final class FareRule {
         return kind == Kind.MTR_VANILLA;
     }
 
-    /** 脚本里是否使用了“当前线路”条件；这种规则不能跨线路合并分段。 */
+    /** 脚本含“当前线路”条件时不能跨线路合并分段。 */
     public boolean hasLineCondition() {
         if (script == null) {
             return false;
@@ -97,7 +81,6 @@ public final class FareRule {
         return false;
     }
 
-    /** 脚本里“使用规则”积木直接引用的规则 ID，按出现顺序去重。 */
     public Set<String> referencedRuleIds() {
         final Set<String> ids = new LinkedHashSet<>();
         if (script == null) {
@@ -115,7 +98,6 @@ public final class FareRule {
         return ids;
     }
 
-    /** 未应用 {@code maxFare} 封顶的票价（分）。 */
     public long baseFareCents(long intervals, long meters, int fromZone, int toZone) {
         return baseFareCents(intervals, meters, fromZone, toZone, 0L, "", null);
     }
@@ -160,7 +142,7 @@ public final class FareRule {
                 + FareEngine.VANILLA_ZONE_CENTS * Math.abs(toZone - fromZone);
     }
 
-    /** 执行积木脚本；脚本缺失/编译失败/运行失败时回退 MTR 原版公式。 */
+    /** 执行脚本；缺失或编译、运行失败时回退 MTR 原版。 */
     private long scriptFareCents(long intervals, long meters, int fromZone, int toZone,
                                  long routeId, String routeName, CardRuleStats cardStats,
                                  QuoteEnvironment environment,
@@ -186,7 +168,7 @@ public final class FareRule {
         }
     }
 
-    /** 在阶梯表里按数值取票价；超出所有行时退回最后一行的票价。 */
+    /** 按数值查阶梯票价，超出时取末行。 */
     public long tierFareCents(long value) {
         if (tiers.isEmpty()) {
             return 0L;
@@ -199,10 +181,7 @@ public final class FareRule {
         return Math.max(0L, tiers.get(tiers.size() - 1).fareCents());
     }
 
-    /**
-     * 把旧的“统一/区间/里程”预设转成等价的积木脚本。
-     * <p>MTR 原版和已经是积木的规则返回 {@code null}。
-     */
+    /** 将旧预设转为等价积木脚本；MTR 原版或已是积木返回 null。 */
     public FareScript toScript() {
         if (kind == Kind.MTR_VANILLA) {
             return null;
@@ -243,7 +222,7 @@ public final class FareRule {
         return result;
     }
 
-    /** 把旧预设原地升级成积木规则；已经是积木/原版返回 false。 */
+    /** 将旧预设原地升级为积木规则；已是积木或 MTR 原版返回 false。 */
     public boolean migrateToScript() {
         if (kind == Kind.MTR_VANILLA || kind == Kind.SCRIPT) {
             return false;

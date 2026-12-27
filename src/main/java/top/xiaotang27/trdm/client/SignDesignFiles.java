@@ -16,10 +16,7 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.stream.Stream;
 
-/**
- * 信息牌设计文件的本地目录：{@code <gameDir>/trdm_signs/*.json}。
- * 首次访问会把内置模板写成三个示例文件，之后导入界面按修改时间列出最近编辑的文件。
- */
+/** 信息牌设计文件目录：{@code <gameDir>/trdm_signs/*.json}；目录中无 JSON 时写入三个内置模板示例，导入列表按修改时间排序。 */
 public final class SignDesignFiles {
 
     public static final String EXTENSION = ".json";
@@ -52,7 +49,7 @@ public final class SignDesignFiles {
             writeIfMissing(SAMPLES[1], SignTemplates.build(SignTemplates.Preset.EXIT).toJsonString());
             writeIfMissing(SAMPLES[2], SignTemplates.build(SignTemplates.Preset.NOTICE).toJsonString());
         } catch (final IOException ignored) {
-            // 目录不可写时导入界面显示空列表，不崩
+            // 目录不可写时按空列表处理
         }
     }
 
@@ -63,7 +60,6 @@ public final class SignDesignFiles {
         }
     }
 
-    /** 最近修改的设计文件，最多 80 个。 */
     public static List<Entry> recent() {
         ensureSamples();
         final List<Entry> result = new ArrayList<>();

@@ -7,16 +7,13 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
 
-/**
- * 车站出口名的选项集。
- * <p>
- */
+/** 车站出口名的选项集。 */
 public final class ExitNames {
 
     private ExitNames() {
     }
 
-    /** 出口名去掉数字后缀：{@code A1 → A}；本身没有数字后缀（{@code A}、{@code C}）返回自己。 */
+    /** 去除数字后缀（A1 → A）；无后缀原样返回。 */
     public static String groupKey(String exitName) {
         final String name = exitName == null ? "" : exitName.trim();
         int end = name.length();
@@ -29,7 +26,7 @@ public final class ExitNames {
         return name.substring(0, end).trim();
     }
 
-    /** 「整个出入口」那个名字：{@code A1 → A}；没有数字后缀或全是数字时返回空串（没有这种选项）。 */
+    /** 对应整个出入口名（A1 → A）；无后缀或全数字返回空串。 */
     public static String baseOf(String exitName) {
         final String name = exitName == null ? "" : exitName.trim();
         int end = name.length();
@@ -42,7 +39,7 @@ public final class ExitNames {
         return name.substring(0, end).trim();
     }
 
-    /** 数字后缀：{@code A1 → 1}；没有数字后缀返回 null（排序时排在 {@code A1} 前面）。 */
+    /** 数字后缀（A1 → 1）；无后缀返回 null，排在 A1 前。 */
     private static Integer numberPart(String exitName) {
         final String name = exitName == null ? "" : exitName.trim();
         int start = name.length();
@@ -59,7 +56,7 @@ public final class ExitNames {
         }
     }
 
-    /** 本车站所有可选的出口名：先按「字母 → 数字」排，{@code A} 在 {@code A1} 前面。 */
+    /** 本站全部可选出口名，按字母、数字排序，A 在 A1 前。 */
     public static List<String> options(Station station) {
         final List<String> result = new ArrayList<>();
         if (station == null || station.exits == null) {
@@ -78,7 +75,7 @@ public final class ExitNames {
         return result;
     }
 
-    /** 归到 {@code option} 这个出入口下面的真实出口名（{@code A → [A1, A2]}）。 */
+    /** option 对应的真实出口名（A → [A1, A2]）。 */
     public static List<String> membersOf(Station station, String option) {
         final List<String> members = new ArrayList<>();
         if (station == null || station.exits == null || option == null) {
@@ -93,7 +90,7 @@ public final class ExitNames {
         return members;
     }
 
-    /** 这个出口名还算不算本站的有效选项（真实出口，或者 A1/A2 归并出来的「A」）。 */
+    /** 是否本站有效选项：真实出口名或归并出的出入口名。 */
     public static boolean isKnown(Station station, String exitName) {
         if (station == null || exitName == null || exitName.trim().isEmpty()) {
             return false;
@@ -101,7 +98,7 @@ public final class ExitNames {
         return options(station).contains(exitName.trim());
     }
 
-    /** 列表排序：按字母分组，组内「字母本身」在前，然后按数字大小。 */
+    /** 按字母分组，组内字母本身在前，再按数字大小。 */
     public static int compare(String a, String b) {
         final int byGroup = groupKey(a).compareToIgnoreCase(groupKey(b));
         if (byGroup != 0) {

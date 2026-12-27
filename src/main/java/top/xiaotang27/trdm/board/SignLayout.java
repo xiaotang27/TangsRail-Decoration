@@ -7,28 +7,19 @@ import net.minecraft.util.FormattedCharSequence;
 import java.util.ArrayList;
 import java.util.List;
 
-/**
- * 文本排版纯函数（主规划 §5.2 / §5.3）：量宽、换行、三档对齐、shrink 自适应。
- * 只依赖传入的 {@link Font}，不持有状态，编辑器预览与烘焙共用同一套结果。
- *
- * <p>坐标系：输入输出都是**画布单位**（1 单位 = 1 个 size=1 的字体像素）。
- * 先按单位定位、再由调用方按 size 放大字形，位置才不受 size 影响。
- */
+/** 文本排版纯函数：量宽、换行、对齐与 shrink，预览和烘焙共用；坐标为画布单位（size=1 字形像素），位置不随 size 变化。 */
 public final class SignLayout {
 
-    /** MC 字体默认行高。 */
     public static final int LINE_HEIGHT = 9;
-    /** 字身高（行高减去 1 像素行间距）。 */
     public static final int CHAR_HEIGHT = 8;
 
     private SignLayout() {
     }
 
-    /** 一行的排版结果：文本 + 左上角（画布单位，已对齐取整）。 */
+    /** 一行结果：文本及左上角坐标（画布单位，已取整）。 */
     public record Line(FormattedCharSequence text, float x, float y, float width) {
     }
 
-    /** 整个文本元素的排版结果。 */
     public record Result(int size, List<Line> lines, boolean overflow) {
 
         public boolean isEmpty() {
@@ -36,10 +27,7 @@ public final class SignLayout {
         }
     }
 
-    /**
-     * shrink 自适应：从元素声明的字号往下试，找到能装进框的最大档（主规划 §5.3）。
-     * {@code fit=none} 时直接返回声明字号，装不下就标 overflow。
-     */
+    /** shrink 从声明字号向下找可装入的最大档；fit=none 直接用声明字号，装不下标 overflow。 */
     public static int effectiveSize(final Font font, final SignElement.Text element) {
         final int declared = Math.max(SignElement.MIN_SIZE,
                 Math.min(SignElement.MAX_SIZE, element.size));
@@ -54,7 +42,6 @@ public final class SignLayout {
         return SignElement.MIN_SIZE;
     }
 
-    /** 指定字号下内容是否装得进框。 */
     private static boolean fits(final Font font, final SignElement.Text element, final int size) {
         final int maxWidth = maxFontWidth(element, size);
         if (maxWidth <= 0) {
@@ -76,7 +63,6 @@ public final class SignLayout {
         return true;
     }
 
-    /** 排版：返回实际字号、每行位置与是否溢出。 */
     public static Result layout(final Font font, final SignElement.Text element) {
         final int size = effectiveSize(font, element);
         final int maxWidth = maxFontWidth(element, size);
@@ -86,7 +72,6 @@ public final class SignLayout {
 
         final List<Line> lines = new ArrayList<>(sequences.size());
         final float blockHeight = contentHeight(sequences.size(), size, element.lineGap);
-        // 垂直起点：整块内容按 valign 放在框内
         final float startY = switch (element.valign) {
             case TOP -> element.y;
             case BOTTOM -> element.y + element.h - blockHeight;
@@ -105,7 +90,7 @@ public final class SignLayout {
                 case RIGHT -> element.x + element.w - lineWidth;
                 case CENTER -> element.x + (element.w - lineWidth) / 2F;
             };
-            // 像素字体不要亚像素：位置取整到单位（主规划 §5.2 第 4 条）
+            // 像素字体避免亚像素：坐标取整到画布单位。
             final float lineY = startY + index * (LINE_HEIGHT * SignElement.fontScale(size) + element.lineGap);
             lines.add(new Line(sequence, Math.round(startXOffset), Math.round(lineY), lineWidth));
         }
@@ -115,7 +100,6 @@ public final class SignLayout {
         return new Result(size, lines, overflow);
     }
 
-    /** 整块内容高度（画布单位）。 */
     public static float contentHeight(final int lineCount, final int size, final int lineGap) {
         if (lineCount <= 0) {
             return 0F;
@@ -123,18 +107,12 @@ public final class SignLayout {
         return lineCount * LINE_HEIGHT * SignElement.fontScale(size) + (lineCount - 1) * (float) lineGap;
     }
 
-    /**
-     * 可用字体像素宽：框宽换算到当前字号（主规划 §5.2 第 1 条）。
-     * size=2 时框宽只能装一半的字体像素。
-     */
+    /** 框宽折算为当前字号的像素宽；size=2 时只容下一半像素。 */
     public static int maxFontWidth(final SignElement.Text element, final int size) {
         return (int) Math.floor(element.w / Math.max(0.01F, SignElement.fontScale(size)));
     }
 
-    /**
-     * 换行：先按显式 {@code \n} 分段（空行保留），再对每段按宽度断行。
-     * CJK 按字断、英文按词断由 {@link Font#split} 负责。
-     */
+    /** 先按显式换行分段（保留空行），再按宽度折行；CJK 按字、英文按词交给 Font.split。 */
     public static List<FormattedCharSequence> splitLines(final Font font, final String text, final int maxWidth) {
         final List<FormattedCharSequence> lines = new ArrayList<>();
         if (text == null || text.isEmpty() || maxWidth <= 0) {

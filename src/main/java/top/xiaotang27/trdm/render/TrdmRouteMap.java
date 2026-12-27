@@ -14,55 +14,46 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
 
-/**
- * 线路图吊板的绘制。
- * <p>
- */
 public final class TrdmRouteMap {
 
-    /** 一条线路（换乘用）：颜色 + 中英文名。 */
     public record Line(int color, String chineseName, String englishName) {
     }
 
-    /** 一个站：中英文名 + 该站可换乘的线路（空表＝普通站）。 */
+    /** 站点：中英文名与换乘线路（空表为普通站）。 */
     public record Station(String chinese, String english, List<Line> interchange) {
     }
 
-    /**
-     * 整块吊板的数据。
-     * @param currentIndex 本站在线路里的序号
-     */
     public record Model(List<Station> stations, int currentIndex, int routeColor,
                         String routeChinese, String routeEnglish, boolean arrowLeft) {
     }
 
-    // ===== 版面比例（相对吊板高度 H）=====
+    // 版面比例，均相对吊板高度 H。
 
     private static final float LINE_Y = 0.4852F;
     private static final float LINE_THICKNESS = 0.0562F;
     private static final float MARKER = 0.0827F;
     private static final float ARROW_WIDTH = 0.148F;
     private static final float ARROW_HEIGHT = 0.099F;
-    /** 箭头不透明部分靠里的一边，距端头站圆心的距离（× 站点直径）。 */
+    /** 箭头内侧不透明边到端头站圆心的距离（× 站点直径）。 */
     private static final float ARROW_GAP = 0.858F;
-    /** 站名起点在圆心上方多少（× 站点直径）。 */
+    /** 站名起点在圆心上方的高度（× 站点直径）。 */
     private static final float NAME_ANCHOR = 0.62F;
     private static final float NAME_CN = 0.0562F;
     private static final float NAME_EN = 0.0378F;
     private static final double NAME_ANGLE = Math.toRadians(31.0);
     private static final float NAME_LINE_GAP = 0.0148F;
     private static final float NAME_TOP_MARGIN = 0.02F;
-    /** 站名斜着伸出去那一侧要留的横向空间。 */
+    /** 站名斜伸侧的横向留白。 */
     private static final float NAME_SIDE_RESERVE = 0.30F;
-    /** 另一侧只留字头。 */
+    /** 另一侧仅留字头空间。 */
     private static final float NAME_BLEED = 0.055F;
-    /** 固定站距 —— 吊板再宽也不变，这是「不拉伸」的关键。 */
+    /** 固定站距；吊板再宽也不变，以免拉伸。 */
     private static final float PITCH = 0.285F;
-    /** 站距允许放大到的上限：吊板比线路图需要的更宽时，最多摊到这么宽就不再撑（约 3 站/格）。 */
+    /** 站距放大上限（约 3 站/格），再宽则居中留白。 */
     private static final float MAX_PITCH = 0.5F;
     private static final float FLAG_WIDTH = 0.0429F;
     private static final float FLAG_LENGTH = 0.1256F;
-    /** 尖旗尾部伸进换乘圈里的长度（× 站点直径），这样旗子像是从圈后面挂出来的。 */
+    /** 旗尾伸入换乘圈的长度（× 站点直径）。 */
     private static final float FLAG_INTO_MARKER = 0.18F;
     private static final float TRANSFER_CN = 0.0378F;
     private static final float TRANSFER_EN = 0.030F;
@@ -76,7 +67,6 @@ public final class TrdmRouteMap {
     private static final float LEGEND_ICON_GAP = 0.012F;
     private static final float LEGEND_ITEM_GAP = 0.032F;
     private static final float LEGEND_CENTER_FROM_BOTTOM = 0.133F;
-    /** 图例自己至少要这么宽（再窄就只能缩图例了）。 */
     private static final float LEGEND_MIN_WIDTH = 2.05F;
     private static final float SIDE_MARGIN = 0.012F;
     private static final int TEXT_COLOR = 0xFF000000;
@@ -85,9 +75,6 @@ public final class TrdmRouteMap {
     private TrdmRouteMap() {
     }
 
-    /**
-     * 按给定站距算这块线路图需要多宽（宽高比）。
-     */
     public static float aspectAt(int stationCount, boolean arrowLeft, float pitch) {
         final boolean mirrored = !arrowLeft;
         final float overhang = MARKER * ARROW_GAP + ARROW_WIDTH;
@@ -97,20 +84,17 @@ public final class TrdmRouteMap {
         return Math.max(content, LEGEND_MIN_WIDTH);
     }
 
-    /** 信息完整所需的最小宽度（站距压到 {@link #PITCH} 时）。比这窄就得缩字号了。 */
+    /** 信息完整所需的最小宽高比（站距为 {@link #PITCH}）；再窄须缩字号。 */
     public static float minimumAspect(int stationCount, boolean arrowLeft) {
         return aspectAt(stationCount, arrowLeft, PITCH);
     }
 
-    /** 站距放到上限时的宽度；吊板比这还宽，线路图就居中、两边留空。 */
+    /** 站距上限时的宽高比；吊板更宽则线路图居中留白。 */
     public static float maximumAspect(int stationCount, boolean arrowLeft) {
         return aspectAt(stationCount, arrowLeft, MAX_PITCH);
     }
 
-    /**
-     * 画一整块线路图吊板。
-     * @param runLeftFraction  这块贴图左边有多少是「借用」来的滑动门吊板（0~1）
-     */
+    /** 绘制线路图；runLeftFraction/runRightFraction 为左右借用滑动门吊板的宽度占比（0~1）。 */
     public static BufferedImage render(int width, int height, Model model,
                                        float runLeftFraction, float runRightFraction) {
         final BufferedImage image = new BufferedImage(width, height, BufferedImage.TYPE_INT_ARGB);
@@ -139,7 +123,7 @@ public final class TrdmRouteMap {
         final boolean arrowLeft = model.arrowLeft();
         final boolean mirrored = !arrowLeft;
 
-        // 白底只铺「这块玻璃吊板」的范围：借用进来的滑动门那段留透明，免得把门的吊板盖成一片白
+        // 白底只铺本块玻璃吊板；借用滑动门的两端留透明，避免盖住门的吊板。
         final float runLeftEdge = width * clamp01(runLeftFraction);
         final float runRightEdge = width - width * clamp01(runRightFraction);
         graphics.setColor(new Color(0xFFFFFFFF, true));
@@ -156,13 +140,12 @@ public final class TrdmRouteMap {
         final float overhang = arrowInset + arrowInkWidth;
         final int currentIndex = Math.max(0, Math.min(count - 1, model.currentIndex()));
 
-        // ===== 站距：固定比例，吊板更宽时最多摊到 MAX_PITCH，整组水平居中 =====
         final float leftExtent = (arrowLeft ? overhang : 0F) + h * (mirrored ? NAME_SIDE_RESERVE : NAME_BLEED);
         final float rightExtent = (arrowLeft ? 0F : overhang) + h * (mirrored ? NAME_BLEED : NAME_SIDE_RESERVE);
         final float available = Math.max(1F, width - leftExtent - rightExtent);
         final float fitPitch = count > 1 ? available / (count - 1) : 0F;
         final float pitch = count > 1 ? Math.min(fitPitch, h * MAX_PITCH) : 0F;
-        // 比固定站距还挤的时候（吊板太窄又借不到门）字号跟着缩，别让字压在一起
+        // 比固定站距还挤时按比例缩字号，避免站名重叠。
         final float squeeze = fitPitch < h * PITCH && h * PITCH > 0 ? fitPitch / (h * PITCH) : 1F;
         final float groupWidth = pitch * (count - 1);
         final float offset = Math.max(0F, (width - (leftExtent + groupWidth + rightExtent)) / 2F);
@@ -170,20 +153,19 @@ public final class TrdmRouteMap {
 
         final float[] xs = new float[count];
         for (int i = 0; i < count; i++) {
-            // 前方永远是「箭头那一侧」，即序号大的那边
+            // 前方恒在箭头侧，即序号大的一端。
             xs[i] = arrowLeft ? groupLeft + groupWidth - pitch * i : groupLeft + pitch * i;
         }
 
         final float frontX = xs[count - 1];
         final float arrowBaseX = arrowLeft ? frontX - arrowInset : frontX + arrowInset;
 
-        // ===== 线路 =====
         graphics.setColor(new Color(TRAVELLED_COLOR, true));
         fillSpan(graphics, xs[currentIndex], xs[0], lineTop, lineThickness);
         graphics.setColor(new Color(model.routeColor() | 0xFF000000, true));
         fillSpan(graphics, xs[currentIndex], arrowBaseX, lineTop, lineThickness);
 
-        // ===== 方向箭头（底边与线路下沿对齐）=====
+        // 箭头底边与线路下沿对齐。
         final TrdmSignAssets.Sprite arrow = TrdmSignAssets.tintedSprite(
                 TrdmSignAssets.ROUTE_LINE_ARROW, model.routeColor(), !arrowLeft);
         if (arrow != null) {
@@ -191,11 +173,10 @@ public final class TrdmRouteMap {
             TrdmSignAssets.drawSpriteInk(graphics, arrow, inkLeft, lineBottom - arrowInkHeight, arrowInkWidth, arrowInkHeight);
         }
 
-        // ===== 站名（斜排，中文在上、英文在下；整张图镜像时跟着往另一侧斜）=====
         final float nameScale = fitNameScale(graphics, h, stations, lineY, marker) * Math.min(1F, squeeze);
         drawStationNames(graphics, h, stations, xs, lineY, marker, nameScale, mirrored);
 
-        // ===== 换乘尖旗 + 文字（旗子尾巴伸进圆圈里，所以先画旗、后画站点图标）=====
+        // 先画换乘旗再画站点图标，让旗尾被圆圈遮住。
         for (int i = 0; i < count; i++) {
             final List<Line> interchange = stations.get(i).interchange();
             if (interchange.isEmpty()) {
@@ -204,7 +185,6 @@ public final class TrdmRouteMap {
             drawInterchange(graphics, h, xs[i], lineY + marker / 2F, marker * FLAG_INTO_MARKER, pitch, interchange);
         }
 
-        // ===== 站点图标（换乘圈按线路色重上色）=====
         final List<BufferedImage> usedTransferIcons = new ArrayList<>();
         final Set<String> seenIcons = new LinkedHashSet<>();
         for (int i = 0; i < count; i++) {
@@ -221,7 +201,6 @@ public final class TrdmRouteMap {
             }
         }
 
-        // ===== 图例（钉在玻璃吊板右下角）=====
         drawLegend(graphics, h, model, usedTransferIcons, runLeftEdge, runRightEdge);
     }
 
@@ -237,11 +216,7 @@ public final class TrdmRouteMap {
         }
     }
 
-    // ===== 站名 =====
-
-    /**
-     * 定站名字号：既要塞进「线路到吊板上沿」，又要塞进横向的名字留白，取两者更小的那个。
-     */
+    /** 站名字号同时适配吊板上沿的竖向空间与横向留白。 */
     private static float fitNameScale(Graphics2D graphics, float h, List<Station> stations, float lineY, float marker) {
         final float roomVertical = lineY - marker * NAME_ANCHOR - h * NAME_TOP_MARGIN;
         final float roomHorizontal = h * NAME_SIDE_RESERVE;
@@ -291,7 +266,7 @@ public final class TrdmRouteMap {
             final float anchorY = lineY - anchorOffset;
             final java.awt.geom.AffineTransform old = graphics.getTransform();
             if (mirrored) {
-                // 镜像：站名贴着圆心往左上斜，文字仍然正着读（右对齐到圆心）
+                // 镜像：站名向左上斜排且仍正读，右对齐圆心。
                 graphics.rotate(NAME_ANGLE, anchorX, anchorY);
                 final float chineseWidth = stringWidth(graphics, station.chinese(), cnFont);
                 final float englishWidth = stringWidth(graphics, station.english(), enFont);
@@ -302,7 +277,7 @@ public final class TrdmRouteMap {
                     drawBold(graphics, station.english(), anchorX - englishWidth, anchorY, enFont);
                 }
             } else {
-                // 参考图的排法：站名从圆心往右上斜
+                // 正向：站名自圆心向右上斜排。
                 graphics.rotate(-NAME_ANGLE, anchorX, anchorY);
                 if (!station.chinese().isEmpty()) {
                     drawBold(graphics, station.chinese(), anchorX, anchorY - cnBaselineOffset, cnFont);
@@ -315,27 +290,20 @@ public final class TrdmRouteMap {
         }
     }
 
-    /**
-     * 参考图里的站名比 SimHei 常规体要粗，AWT 对没有粗体字重的字体不会合成加粗，
-     * 这里用一次轻微横向重描模拟。
-     */
+    /** SimHei 无粗体字重，AWT 不合成加粗；轻微横向重描模拟粗体。 */
     private static void drawBold(Graphics2D graphics, String text, float x, float baseline, Font font) {
         graphics.setFont(font);
         graphics.drawString(text, x, baseline);
         graphics.drawString(text, x + Math.max(0.6F, font.getSize2D() * 0.022F), baseline);
     }
 
-    // ===== 站点图标 =====
-
-    /**
-     * 站点图标的优先级：换乘站 &gt; 当前站 &gt; 始终站 &gt; 普通站。
-     */
+    /** 图标优先级：换乘站、当前站、始终站、普通站。 */
     private static BufferedImage markerImage(Station station, int index, int count, int currentIndex,
                                              boolean arrowLeft, int routeColor) {
         if (!station.interchange().isEmpty()) {
             final String spriteName = station.interchange().size() > 1
                     ? TrdmSignAssets.TRANSFER_3 : TrdmSignAssets.TRANSFER_2;
-            // 圆弧按「本站线路 + 各换乘线路」的线路色重新上色
+            // 圆弧用本站及各换乘线路色重上色。
             final BufferedImage recolored = TrdmSignAssets.recolored(spriteName, arcColors(routeColor, station.interchange()));
             if (recolored != null) {
                 return recolored;
@@ -343,7 +311,7 @@ public final class TrdmRouteMap {
             return imageOf(spriteName, false);
         }
         if (index == currentIndex) {
-            // 素材的箭头朝左：行车方向朝右时镜像
+            // 素材箭头朝左，行车向右时镜像。
             return imageOf(TrdmSignAssets.CURRENT_STATION, !arrowLeft);
         }
         if (index == 0 || index == count - 1) {
@@ -352,9 +320,6 @@ public final class TrdmRouteMap {
         return imageOf(TrdmSignAssets.STATION_CIRCLE, false);
     }
 
-    /**
-     * 换乘圈的每段圆弧对应哪个颜色：第一段给本站线路色，其余按换乘线路顺序给。
-     */
     private static int[] arcColors(int routeColor, List<Line> interchange) {
         final int[] colors = new int[interchange.size() + 1];
         colors[0] = routeColor;
@@ -364,17 +329,14 @@ public final class TrdmRouteMap {
         return colors;
     }
 
-    // ===== 换乘 =====
-
     private static void drawInterchange(Graphics2D graphics, float h, float centerX, float markerBottomY,
                                        float overlap, float pitch, List<Line> interchange) {
         final float flagWidth = h * FLAG_WIDTH;
-        // 尾巴往圆圈里伸进去一点（旗先画、圈后画，尾巴就被圆圈盖住了）
         final float flagTop = markerBottomY - overlap;
         final float flagBottom = markerBottomY + h * FLAG_LENGTH;
         final float band = flagWidth / interchange.size();
 
-        // 一个旗：几条换乘线就竖着平均劈几段（共用同一个旗尖，不是几条各自一个三角）
+        // 每站一面旗，按换乘线路数等分竖切，共用旗尖。
         final float flagLeft = centerX - flagWidth / 2F;
         final java.awt.Shape oldClip = graphics.getClip();
         for (int i = 0; i < interchange.size(); i++) {
@@ -383,7 +345,7 @@ public final class TrdmRouteMap {
                 continue;
             }
             final int bandX0 = Math.round(flagLeft + band * i);
-            // 最后一段不多让一格，中间段多让 1 像素免得相邻色块之间留缝
+            // 中间色段向右多让 1 像素防接缝，末段不让。
             final int bandX1 = Math.round(flagLeft + band * (i + 1)) + (i == interchange.size() - 1 ? 0 : 1);
             graphics.setClip(oldClip);
             graphics.clipRect(bandX0, Math.round(flagTop), Math.max(1, bandX1 - bandX0),
@@ -395,7 +357,7 @@ public final class TrdmRouteMap {
         }
         graphics.setClip(oldClip);
 
-        // 文字：「换乘X号线」+「Transfer to Line X」，多条线路时上下堆叠
+        // 换乘文字「换乘X号线」/「Transfer to Line X」，多条线路上下堆叠。
         final List<String> chineseLines = new ArrayList<>();
         final List<String> englishLines = new ArrayList<>();
         float cnSize = h * TRANSFER_CN;
@@ -473,8 +435,6 @@ public final class TrdmRouteMap {
         return builder.toString();
     }
 
-    // ===== 图例 =====
-
     private static void drawLegend(Graphics2D graphics, float h, Model model, List<BufferedImage> transferIcons,
                                    float runLeft, float runRight) {
         float scale = 1F;
@@ -489,7 +449,7 @@ public final class TrdmRouteMap {
 
         final float centerY = h - h * LEGEND_CENTER_FROM_BOTTOM;
         final float total = legendRow(graphics, 0, centerY, h, scale, model, transferIcons, false);
-        // 图例固定在吊板右下角（不跟着线路图镜像）
+        // 图例固定在右下角，不随线路图镜像。
         final float startX = Math.max(runLeft, runRight - h * 0.02F - total);
         legendRow(graphics, startX, centerY, h, scale, model, transferIcons, true);
     }
@@ -507,7 +467,6 @@ public final class TrdmRouteMap {
         final float labelBaseline = centerY + metrics.getAscent() * 0.36F;
 
         float x = startX;
-        // 「图例：」
         final String prefix = "图例：";
         if (draw) {
             graphics.setColor(new Color(TEXT_COLOR, true));
@@ -516,7 +475,7 @@ public final class TrdmRouteMap {
         }
         x += stringWidth(graphics, prefix, labelFont) + iconGap;
 
-        // 当前站 / 站点 / 换乘站（用线路图里真正用到的圆圈）/ 始终站
+        // 当前站、站点、换乘站（复用实际圆圈）、始终站。
         x = drawSpriteItem(graphics, x, centerY, icon, iconGap, itemGap, labelFont, metrics, labelBaseline,
                 imageOf(TrdmSignAssets.CURRENT_STATION, !model.arrowLeft()), "当前站", draw);
         x = drawSpriteItem(graphics, x, centerY, icon, iconGap, itemGap, labelFont, metrics, labelBaseline,
@@ -536,13 +495,12 @@ public final class TrdmRouteMap {
         x = drawSpriteItem(graphics, x, centerY, icon, iconGap, itemGap, labelFont, metrics, labelBaseline,
                 imageOf(TrdmSignAssets.HEAD_TAIL, false), "始终站", draw);
 
-        // 前方到站（线路色）/ 驶过车站（灰）
+        // 图例色块：前方到站用线路色，驶过车站灰色。
         x = drawSwatchItem(graphics, x, centerY, swatchWidth, swatchHeight, iconGap, itemGap, labelFont, metrics,
                 labelBaseline, model.routeColor(), "前方到站", draw);
         x = drawSwatchItem(graphics, x, centerY, swatchWidth, swatchHeight, iconGap, itemGap, labelFont, metrics,
                 labelBaseline, TRAVELLED_COLOR, "驶过车站", draw);
 
-        // 线路标志
         final float chip = icon * 0.8F;
         final Badge routeBadge = new Badge(model.routeColor(), model.routeChinese(), model.routeEnglish());
         final float chipWidth = TrdmHeaderTextures.badgeWidth(graphics, chip, routeBadge);

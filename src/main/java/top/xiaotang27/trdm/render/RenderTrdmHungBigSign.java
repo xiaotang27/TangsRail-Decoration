@@ -24,41 +24,36 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * 悬挂式站外站名牌渲染器：一块深灰灯箱牌吊在天花板下面。
- * <p>
- * 合并段里的<b>每一格各画一块 1 格宽的模型</b>，贴图只取整段版面的对应横条（u 按格子序号切分）：
- * 一段牌放多长就铺多长，不再有「超过 8 格只剩中间 8 格」的封顶。吊杆只画在整段的两端
- * （也就是最左 / 最右一格的中心），单格时两根重合，画中间一根。
+ * 悬挂式站外站名牌渲染器：深灰灯箱牌吊在天花板下。
+ * <p>合并段每格各画一块 1 格宽模型，贴图取整段版面的对应横条（u 按格序切分）；吊杆只画在整段两端（最左 / 最右一格中心），单格时画中间一根。
  */
 public class RenderTrdmHungBigSign<T extends BlockTrdmHungBigSign.TileEntityTrdmHungBigSign>
         implements BlockEntityRenderer<T>, IBlock, IGui {
 
-    /** 满亮（LightTexture.FULL_BRIGHT）：灯箱效果的关键。 */
+    /** 满亮：灯箱效果的关键。 */
     private static final int FULL_BRIGHT = 0xF000F0;
 
-    /** 牌子厚度（格）：灯箱款比墙挂款厚一点，2/16。 */
+    /** 牌子厚度（格）：2/16，比墙挂款稍厚。 */
     private static final float PLATE_THICKNESS = 2F / 16F;
-    /** 牌子厚度的一半（格）。 */
     private static final float PLATE_HALF_DEPTH = PLATE_THICKNESS / 2F;
-    /** 牌子中心离方块底面多高（格）：牌子贴着方块底，占下方 3/4。 */
+    /** 牌子中心距方块底面高度（格），占下方 3/4。 */
     private static final float PLATE_CENTRE_Y = BlockTrdmHungBigSign.PLATE_BOTTOM
             + BlockTrdmBigStationSign.PLATE_HEIGHT / 2F;
-    /** 贴图离牌子正面再让一丝，避免共面打架。 */
+    /** 贴图相对正面外移，避免共面闪烁。 */
     private static final float PLATE_TEX_OFFSET = 0.01F;
-    /** 吊杆截面的一半（格）：沿牌面方向 1/16、沿法线方向 1/16。 */
+    /** 吊杆半宽（格）：沿牌面、法线方向均为 0.5/16。 */
     private static final float ROD_HALF_RUN = 0.5F / 16F;
     private static final float ROD_HALF_DEPTH = 0.5F / 16F;
-    /** 吊杆中心离方块底面多高（格）：牌子顶面 12/16 到顶面 1，中心在 14/16。 */
+    /** 吊杆中心距方块底面高度（格）：12/16 到 1 的中点，即 14/16。 */
     private static final float ROD_CENTRE_Y = (BlockTrdmHungBigSign.PLATE_BOTTOM
             + BlockTrdmBigStationSign.PLATE_HEIGHT + 1F) / 2F;
-    /** 吊杆半长（格）。 */
     private static final float ROD_HALF_LENGTH = (1F - (BlockTrdmHungBigSign.PLATE_BOTTOM
             + BlockTrdmBigStationSign.PLATE_HEIGHT)) / 2F;
 
-    /** 底板贴图（黑色混凝土）：牌面底色已经改成纯黑，背面/侧面跟着一致。 */
+    /** 底板用黑色混凝土，与纯黑牌面一致。 */
     private static final ResourceLocation BOARD_TEXTURE = new ResourceLocation("minecraft", "textures/block/black_concrete.png");
 
-    /** 每个牌子上一次画出来的贴图：新贴图烘焙期间先用它顶着，不然会闪空白。 */
+    /** 每个牌子最近画出的贴图：新图烘焙期间先顶替，避免闪白。 */
     private static final Map<BlockPos, ResourceLocation> LAST_TEXTURES = new HashMap<>();
 
     public RenderTrdmHungBigSign() {
@@ -77,7 +72,6 @@ public class RenderTrdmHungBigSign<T extends BlockTrdmHungBigSign.TileEntityTrdm
         }
         final Direction facing = IBlock.getStatePropertySafe(state, BlockTrdmHungBigSign.FACING);
 
-        // 合并段：每格各画它自己那一格宽的模型，贴图只取整段版面的对应横条
         final List<BlockPos> run = SignRuns.collect(world, pos, state.getBlock(), BlockTrdmHungBigSign.FACING, facing);
         final int index = SignRuns.indexOf(run, pos);
         if (index < 0) {
@@ -90,7 +84,7 @@ public class RenderTrdmHungBigSign<T extends BlockTrdmHungBigSign.TileEntityTrdm
             return;
         }
 
-        // 整段共用一个宽高比：贴图横跨全部格子，每格只取自己的 u 区段
+        // 整段共用一个宽高比，每格只取贴图自己的 u 段
         final float aspect = blocks / BlockTrdmBigStationSign.PLATE_HEIGHT;
         final float u0 = index / (float) blocks;
         final float u1 = (index + 1) / (float) blocks;
@@ -110,18 +104,15 @@ public class RenderTrdmHungBigSign<T extends BlockTrdmHungBigSign.TileEntityTrdm
         final Vec3 normal = Vec3.atLowerCornerOf(facing.getNormal());
         final Vec3 right = new Vec3(0, 1, 0).cross(normal);
         final Vec3 up = new Vec3(0, 1, 0);
-        // 每格自己的中心：牌子不再按整段居中，而是在每一格里各占一格
         final Vec3 base = Vec3.atCenterOf(pos).add(0, PLATE_CENTRE_Y - 0.5, 0);
 
         final float halfWidth = 0.5F;
         final float halfHeight = BlockTrdmBigStationSign.PLATE_HEIGHT / 2F;
 
-        // 牌子本体 + 吊杆：都是深灰板，整块满亮
         RenderTrains.scheduleRender(BOARD_TEXTURE, false, RenderType::entityCutout, (matricesNew, vertexConsumer) -> {
             final Matrix4f pose = matricesNew.last().pose();
             emitBox(pose, vertexConsumer, base, right, normal, up, halfWidth, PLATE_HALF_DEPTH, halfHeight,
                     IGui.ARGB_WHITE, FULL_BRIGHT);
-            // 吊杆只在整段两端各一根：位置就是最左 / 最右一格的中心，单格时画中间一根。
             final boolean drawRod = blocks == 1 || index == 0 || index == blocks - 1;
             if (drawRod) {
                 final Vec3 rodBase = base.add(0, ROD_CENTRE_Y - PLATE_CENTRE_Y, 0);
@@ -130,7 +121,7 @@ public class RenderTrdmHungBigSign<T extends BlockTrdmHungBigSign.TileEntityTrdm
             }
         });
 
-        // 正面贴图：只在朝 facing 那一面画一次（背面留深灰）
+        // 贴图只画在 facing 正面，背面留深灰
         final Vec3 plateFront = base.add(normal.scale(PLATE_HALF_DEPTH + PLATE_TEX_OFFSET));
         RenderTrains.scheduleRender(texture, false, RenderType::entityCutout, (matricesNew, vertexConsumer) -> {
             final Matrix4f pose = matricesNew.last().pose();

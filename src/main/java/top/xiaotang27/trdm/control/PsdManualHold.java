@@ -17,24 +17,17 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-/**
- * 屏蔽门「接管」驱动，两种模式共用一个机制：
- * <ul>
- */
+/** 屏蔽门手动接管：保持开启或关闭（隔离）共用一套机制，门按 tick 逐步开合。 */
 public final class PsdManualHold {
 
-    /** 每隔这么多 tick 重新找一次门（补上新放的、去掉被拆的），顺便检查装置还在不在。 */
+    /** 每隔这么多 tick 重扫门与装置，补新门并移除已拆门。 */
     private static final int RESCAN_INTERVAL = 600;
 
-    /**
-     * 一个 tick 门开度推进多少（0~1）。
-     * <p>
-     */
     private static final float STEP_PER_TICK = 1F / BlockPSDAPGDoorBase.MAX_OPEN_VALUE;
 
-    /** 谁在保持：装置位置 → 保持信息（只在服务端内存里，不进存档）。 */
+    /** 装置位置 → 接管状态；仅服务端内存，不持久化。 */
     private static final Map<GlobalPos, Entry> HELD = new HashMap<>();
-    /** 被接管的所有门位置（维度 + 坐标），给 mixin 做 O(1) 判断。 */
+    /** 被接管门的位置（含维度），供 Mixin O(1) 查询。 */
     private static final Set<GlobalPos> HELD_DOORS = new HashSet<>();
 
     private PsdManualHold() {
@@ -44,11 +37,11 @@ public final class PsdManualHold {
 
         private final long platformId;
         private final List<BlockPos> doors = new ArrayList<>();
-        /** true = 保持开启；false = 保持关闭（隔离）。 */
+        /** true 开启，false 关闭（隔离）。 */
         private boolean open;
-        /** 门当前开度 0~1（每 tick 向 {@link #open} 靠一步）。 */
+        /** 当前开度（0~1），每 tick 向目标靠一步。 */
         private float progress = -1F;
-        /** 已经交还控制、正在等门关完就撤表（取消手动开门时用）。 */
+        /** 已交还控制，等门关完后移除记录。 */
         private boolean releaseWhenClosed;
         private int rescanTimer;
 
@@ -57,7 +50,6 @@ public final class PsdManualHold {
         }
     }
 
-    /** 在主入口里调一次：注册全局 tick。 */
     public static void registerServerTick() {
         ServerTickEvents.END_SERVER_TICK.register(server -> {
             if (HELD.isEmpty()) {
@@ -77,7 +69,7 @@ public final class PsdManualHold {
 
                 if (--entry.rescanTimer <= 0) {
                     entry.rescanTimer = RESCAN_INTERVAL;
-                    // 装置被删了（非正常破坏）就别再压门了
+                    // 装置被拆除：停止压门。
                     if (world.hasChunkAt(devicePos.pos()) && world.getBlockEntity(devicePos.pos()) == null) {
                         PsdDoorControl.apply(world, entry.doors, 0);
                         iterator.remove();
@@ -100,11 +92,11 @@ public final class PsdManualHold {
                     entry.progress = sampleProgress(world, entry.doors);
                 }
 
-                // 按 MTR 列车的行程速度爬，不瞬移
+                    // 按 MTR 列车速度逐步开合，不瞬移。
                 entry.progress = Mth.clamp(entry.progress + (entry.open ? STEP_PER_TICK : -STEP_PER_TICK), 0F, 1F);
                 PsdDoorControl.apply(world, entry.doors, Math.round(entry.progress * BlockPSDAPGDoorBase.MAX_OPEN_VALUE));
 
-                // 交还控制后等门关完再撤表，这样关门动画也是完整的一趟
+                        // 交还后等门关完再移除，保证动画完整。
                 if (entry.releaseWhenClosed && !entry.open && entry.progress <= 0F) {
                     iterator.remove();
                     refreshDoorIndex();
@@ -113,10 +105,7 @@ public final class PsdManualHold {
         });
     }
 
-    /**
-     * 开始 / 更新接管：记下门位置，目标状态由 {@code open} 决定，门会从当前开度按列车速度爬过去。
-     * @param open true = 保持开启，false = 保持关闭（隔离）
-     */
+    /** 开始或更新接管，门从当前开度逐步趋向 open 状态。 */
     public static int hold(ServerLevel world, BlockPos devicePos, long platformId, List<BlockPos> doors, boolean open) {
         final Entry entry = HELD.computeIfAbsent(GlobalPos.of(world.dimension(), devicePos), key -> new Entry(platformId));
         entry.open = open;
@@ -128,19 +117,14 @@ public final class PsdManualHold {
         return PsdDoorControl.apply(world, entry.doors, Math.round(entry.progress * BlockPSDAPGDoorBase.MAX_OPEN_VALUE));
     }
 
-    /**
-     * 只登记接管状态，门列表留到下一个 tick 自己扫（区块重新加载后用）。
-     */
+    /** 仅登记接管状态，门列表留待下 tick 扫描（区块重载后用）。 */
     public static void register(ServerLevel world, BlockPos devicePos, long platformId, boolean open) {
         final Entry entry = HELD.computeIfAbsent(GlobalPos.of(world.dimension(), devicePos), key -> new Entry(platformId));
         entry.open = open;
         entry.progress = -1F;
     }
 
-    /**
-     * 结束接管（交还 MTR 的列车逻辑）。
-     * @param closeDoors true = 先把门关回去（按列车速度关，关完才撤表）；
-     */
+    /** 结束接管并交还 MTR；closeDoors=true 时先逐步关门，关完再移除记录。 */
     public static int release(ServerLevel world, BlockPos devicePos, boolean closeDoors) {
         final GlobalPos key = GlobalPos.of(world.dimension(), devicePos);
         final Entry entry = HELD.get(key);
@@ -149,7 +133,7 @@ public final class PsdManualHold {
         }
 
         if (closeDoors && entry.progress > 0.001F) {
-            // 停在这里继续压「关」，关到 0 再撤表 —— 关门也是完整一趟动画
+            // 保持关闭指令直至开度归零。
             entry.open = false;
             entry.releaseWhenClosed = true;
             return entry.doors.size();
@@ -160,10 +144,7 @@ public final class PsdManualHold {
         return closeDoors ? PsdDoorControl.apply(world, entry.doors, 0) : 0;
     }
 
-    /**
-     * 这个位置的门是不是正被某个集控装置接管（mixin 用）。
-     * MTR 扫描到的门位置可能落在门的任意一半上，所以上下各看一格。
-     */
+    /** 该位置的门是否被接管（Mixin 用）；上下各查一格，门的任意半格都算。 */
     public static boolean isHeldDoor(Level world, BlockPos pos) {
         if (HELD_DOORS.isEmpty()) {
             return false;
@@ -174,7 +155,6 @@ public final class PsdManualHold {
                 || HELD_DOORS.contains(GlobalPos.of(dimension, pos.below()));
     }
 
-    /** 这个装置是否正在接管（调试用）。 */
     public static boolean isHolding(Level world, BlockPos devicePos) {
         return HELD.containsKey(GlobalPos.of(world.dimension(), devicePos));
     }
@@ -189,7 +169,6 @@ public final class PsdManualHold {
         }
     }
 
-    /** 门现在的实际开度（0~1），用来决定爬升的起点，不会瞬移。 */
     private static float sampleProgress(ServerLevel world, List<BlockPos> doors) {
         for (final BlockPos pos : doors) {
             if (world.getBlockEntity(pos) instanceof BlockPSDAPGDoorBase.TileEntityPSDAPGDoorBase door) {

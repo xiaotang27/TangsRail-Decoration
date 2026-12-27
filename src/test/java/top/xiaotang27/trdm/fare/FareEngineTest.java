@@ -16,7 +16,7 @@ class FareEngineTest {
 
     private static final String DIM = "minecraft:overworld";
 
-    /** A(区0) - B(区0) - C(区0) - D(区1) - E(区1)，相邻 500 米；G 是孤立站。 */
+    /** 站点图：A/B/C 在区 0，D/E 在区 1，相邻 500 米；G 孤立。 */
     private static final List<FareStation> STATIONS = List.of(
             new FareStation(1, "A", 0, 0, 0),
             new FareStation(2, "B", 0, 500, 0),
@@ -202,7 +202,7 @@ class FareEngineTest {
         bind(config, 10L, rule);
         bind(config, 20L, rule);
 
-        // 两段都绑同一规则 → 合并后 4 区间，按 9 区间档 3 元。
+        // 两段绑同一规则：合并为 4 区间，按 9 区间档计 3 元。
         final FareQuote merged = FareEngine.quote(config, graph(), 1, 5, DIM);
         assertEquals(300L, merged.totalCents());
         assertEquals(1, merged.legs().size());
@@ -244,7 +244,7 @@ class FareEngineTest {
         bind(config, 10L, distanceRule());
         bind(config, 20L, distanceRule());
 
-        // 1 → 5 的直线里程 2000 米，落 3000 米档。
+        // 1 → 5 直线里程 2000 米，落 3000 米档。
         final FareQuote quote = FareEngine.quote(config, graph(), 1, 5, DIM);
         assertEquals(300L, quote.totalCents());
         assertEquals(2000L, quote.legs().get(0).meters());

@@ -6,13 +6,10 @@ import java.io.File;
 import java.nio.file.Files;
 import java.nio.file.Path;
 
-/**
- * 一次性小工具：从参考图里抠出装饰带中央那张「文字 + logo」图，去掉洋红底色存成透明底 PNG。
- * <p>
- */
+/** 从参考图抠出装饰带中央的「文字 + logo」，去洋红底存为透明 PNG。 */
 public final class BandCenterExtractor {
 
-    /** 与底色的距离 ≥ 这个值就当作完全不透明。 */
+    /** 与底色的距离 ≥ 此值即视为完全不透明。 */
     private static final double ALPHA_EDGE = 70D;
     private static final int INK_THRESHOLD = 40;
 

@@ -13,20 +13,14 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
-/**
- * PIS 远端时刻表缓存（客户端）：MTR 没同步过来的站台，由 {@link PisScheduleNetwork}
- * 单独向服务端要一份。
- * <p>
- * 请求从渲染线程排队、由客户端 tick 统一发出（网络发送放在主线程）；
- * 服务端回包在客户端线程写入缓存，渲染线程只读。
- */
+/** 客户端 PIS 远端时刻表缓存：MTR 未同步的站台经 {@link PisScheduleNetwork} 单独请求；渲染线程只排队、客户端 tick 在主线程发送，回包写入后渲染线程只读。 */
 public final class PisScheduleClient {
 
-    /** 同一站台两次请求之间至少隔这么久（毫秒）。 */
+    /** 同站台请求最小间隔（毫秒）。 */
     private static final long REQUEST_INTERVAL_MS = 3_000L;
-    /** 收到的那份数据在这么久之内算「新鲜」，不再重复请求。 */
+    /** 数据新鲜时效（毫秒）。 */
     private static final long FRESH_MS = 10_000L;
-    /** 过期数据最多再顶这么久，避免服务端没回包时屏幕闪回「虚位以待」。 */
+    /** 过期数据最多保留时长（毫秒），避免服务端未回包时闪回「虚位以待」。 */
     private static final long KEEP_MS = 30_000L;
 
     private record Cached(List<ScheduleEntry> entries, long stamp) {
@@ -57,7 +51,6 @@ public final class PisScheduleClient {
         ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> clear());
     }
 
-    /** 渲染线程调用：这个站台的时刻表 MTR 没同步过，排队向服务端要一份（内部节流）。 */
     public static void request(long platformId) {
         if (platformId == 0) {
             return;
@@ -70,7 +63,6 @@ public final class PisScheduleClient {
         PENDING.add(platformId);
     }
 
-    /** 客户端 tick：把排队的请求发出去。 */
     public static void tick() {
         if (PENDING.isEmpty()) {
             return;
@@ -99,13 +91,12 @@ public final class PisScheduleClient {
         }
     }
 
-    /** 这个站台的数据是否还「新鲜」（不需要再发请求）。 */
     public static boolean hasFresh(long platformId) {
         final Cached cached = CACHE.get(platformId);
         return cached != null && System.currentTimeMillis() - cached.stamp() < FRESH_MS;
     }
 
-    /** 缓存里的到站列表（可能略微过期；超过 {@link #KEEP_MS} 才丢掉）。 */
+    /** 缓存的到站列表；超期即丢弃。 */
     public static List<ScheduleEntry> arrivals(long platformId) {
         final Cached cached = CACHE.get(platformId);
         if (cached == null) {
@@ -129,7 +120,6 @@ public final class PisScheduleClient {
         }
     }
 
-    /** 退出世界 / 换维度时清空。 */
     public static void clear() {
         CACHE.clear();
         REQUESTED_AT.clear();

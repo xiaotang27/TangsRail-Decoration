@@ -83,7 +83,7 @@ class FareJsonTest {
 
     @Test
     void ticketingIsDisabledByDefault() {
-        // 设计文档 8.8：总开关默认关闭，升级友好；旧文件缺这个键时也按关闭处理。
+        // 总开关默认关闭；旧文件缺此键也按关闭处理。
         assertFalse(FareDefaults.config().enabled);
         assertFalse(FareJson.parse("{}").enabled);
         final FareConfig enabled = FareDefaults.config();

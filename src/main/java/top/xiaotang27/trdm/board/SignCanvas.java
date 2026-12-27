@@ -21,47 +21,32 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.function.Predicate;
 
-/**
- * 画布绘制：把 {@link SignDocument} 的 90×64 单位按整数缩放画到 {@link GuiGraphics}。
- * **编辑器预览与 FBO 烘焙共用本类**，保证「所见即所烘」（主规划 §0）。
- *
- * <p>缩放 {@code scale} 是每单位占多少像素：编辑器取 5（界面显示）或 4/6/8，烘焙恒为 6。
- * 缩放只影响显示，文档坐标不变。
- *
- * <p>z 序：{@code fill} 是即时画、文字是攒批，所以每画完一段文字必须 {@code flush()}，
- * 顺序才和 {@code elements} 数组一致（主规划 §6.3）。
- */
+/** 画布绘制：90×64 单位按整数 scale（像素/单位）缩放，预览与 FBO 烘焙共用，不改文档坐标；fill 即时画、文本攒批，文本段后须 flush 以保持 elements 的 z 序。 */
 public final class SignCanvas {
 
-    /** 棋盘格两种颜色（透明底提示）。 */
     private static final int CHECKER_A = 0xFFB8B8B8;
     private static final int CHECKER_B = 0xFF8C8C8C;
-    /** 棋盘格每格边长（单位）。 */
     private static final int CHECKER_UNITS = 4;
     private static final int GRID_COLOR = 0x33000000;
     private static final int GRID_MAJOR_COLOR = 0x55000000;
-    /** 网格每多少单位画一条粗线。 */
     private static final int GRID_MAJOR_STEP = 10;
 
     private static final int SELECTION_COLOR = 0xFF0A7A1E;
     private static final int HANDLE_FILL = 0xFFFFFFFF;
     private static final int HANDLE_BORDER = 0xFF000000;
     private static final int OVERFLOW_COLOR = 0xFFFF3B30;
-    /** 缺图占位：品红/黑格。 */
     private static final int MISSING_A = 0xFFF800F8;
     private static final int MISSING_B = 0xFF101010;
 
-    /** 选择手柄尺寸（屏幕像素，不随画布缩放变，保证好点）。 */
+    /** 手柄边长（屏幕像素），不随画布缩放。 */
     private static final int HANDLE_SIZE = 5;
 
-    /** 手柄方位，顺序与 {@link #handleRect} 一致。 */
     public enum Handle {
         NW, N, NE, E, SE, S, SW, W
     }
 
-    /** 本机缺少的贴图缓存；资源重载时清空（主规划 §6.4：不要每帧查）。 */
+    /** 已确认缺失的贴图缓存，资源重载时清空。 */
     private static final Set<ResourceLocation> MISSING = new HashSet<>();
-    /** 已确认存在的贴图缓存；与 MISSING 配对，避免每帧查资源管理器。 */
     private static final Set<ResourceLocation> CHECKED = new HashSet<>();
 
     private SignCanvas() {
@@ -72,31 +57,19 @@ public final class SignCanvas {
         CHECKED.clear();
     }
 
-    // ===== 主绘制 =====
-
-    /**
-     * 画整份文档。左上角由 {@code gg} 当前 pose 决定（调用方先 translate 到画布原点）。
-     *
-     * @param drawDecorations 是否画网格与棋盘格（编辑器 true，烘焙 false）
-     */
+/** 画文档；左上角由 gg 当前 pose 决定（调用方先 translate 到画布原点）。drawDecorations 控制网格与棋盘格。 */
     public static void draw(final GuiGraphics gg, final SignDocument doc, final int scale,
                             final boolean drawDecorations) {
         draw(gg, doc, scale, drawDecorations, true, null);
     }
 
-    /**
-     * @param drawText 关掉时只跳过文本元素：编辑器确认框打开期间用，
-     *                 避免画布文字和弹层抢绘制顺序（弹层关掉马上恢复）
-     */
+    /** drawText=false 仅跳过文本，供编辑器弹层期间避免文字批次压住弹层。 */
     public static void draw(final GuiGraphics gg, final SignDocument doc, final int scale,
                             final boolean drawDecorations, final boolean drawText) {
         draw(gg, doc, scale, drawDecorations, drawText, null);
     }
 
-    /**
-     * @param textVisible 文本元素是否可见；null = 全画。编辑器用它跳过和下拉菜单/取色器
-     *                    重叠的文字，避免文字批次压到弹层上
-     */
+    /** textVisible 为 null 时全画；编辑器用其跳过与弹层重叠的文字。 */
     public static void draw(final GuiGraphics gg, final SignDocument doc, final int scale,
                             final boolean drawDecorations, final boolean drawText,
                             final Predicate<SignElement> textVisible) {
@@ -122,9 +95,7 @@ public final class SignCanvas {
         gg.flush();
     }
 
-    // ===== 矩形与线 =====
-
-    /** 矩形 / 圆角矩形 / 描边 / 退化线，全部用 fill 拼（主规划 §6.1，像素风格不做抗锯齿）。 */
+    /** 矩形、圆角、描边和退化线均以 fill 拼接，不做抗锯齿。 */
     public static void drawRect(final GuiGraphics gg, final SignElement.Rect rect, final int scale) {
         final int x = Math.round(rect.x * scale);
         final int y = Math.round(rect.y * scale);
@@ -139,12 +110,11 @@ public final class SignCanvas {
         if (r <= 0) {
             gg.fill(x, y, x + w, y + h, rect.fill);
         } else {
-            // 中间十字 + 左右两块，四个角单独扫描
             gg.fill(x + r, y, x + w - r, y + h, rect.fill);
             gg.fill(x, y + r, x + r, y + h - r, rect.fill);
             gg.fill(x + w - r, y + r, x + w, y + h - r, rect.fill);
             for (int row = 0; row < r; row++) {
-                // 像素圆角：每行按圆的方程算内缩量
+                // 每行按圆方程计算圆角内缩量。
                 final int inset = r - (int) Math.floor(Math.sqrt((double) r * r - (double) (r - row) * (r - row)));
                 final int top = y + row;
                 final int bottom = y + h - 1 - row;
@@ -156,7 +126,7 @@ public final class SignCanvas {
         }
         if (rect.strokeWidth > 0) {
             final int s = rect.strokeWidth * scale;
-            // 外框减内框 = 4 条 fill（主规划 §6.1）；圆角描边的内角 v1 接受直角观感
+            // 描边用外框减内框；圆角描边的内角为直角。
             gg.fill(x, y, x + w, y + s, rect.stroke);
             gg.fill(x, y + h - s, x + w, y + h, rect.stroke);
             gg.fill(x, y + s, x + s, y + h - s, rect.stroke);
@@ -165,12 +135,7 @@ public final class SignCanvas {
         gg.flush();
     }
 
-    /**
-     * 画布内文本选区高亮：按实际排版行铺半透明蓝条，画在文字之后，文字仍然看得清。
-     *
-     * @param start 选区起点（UTF-16，含）
-     * @param end   选区终点（UTF-16，不含）
-     */
+    /** 按实际排版行铺半透明选区条；start 含、end 不含，均为 UTF-16 下标。 */
     public static void drawTextSelection(final GuiGraphics gg, final Font font, final SignElement.Text text,
                                          final int start, final int end, final int scale) {
         if (start >= end) {
@@ -206,7 +171,7 @@ public final class SignCanvas {
         gg.flush();
     }
 
-    /** 画单个元素；有旋转时绕元素中心转 Pose，所有类型统一处理。 */
+    /** 画单个元素；旋转统一绕元素中心变换 Pose。 */
     private static void drawElement(final GuiGraphics gg, final Font font, final SignElement element,
                                     final int scale, final boolean drawText,
                                     final Predicate<SignElement> textVisible) {
@@ -236,9 +201,6 @@ public final class SignCanvas {
         }
     }
 
-    // ===== 形状（圆 / 圆环 / 三角形，v2）=====
-
-    /** 圆 / 圆环 / 三角形，全部用 fill 按扫描线拼，像素风格不做抗锯齿。 */
     public static void drawShape(final GuiGraphics gg, final SignElement.Shape shape, final int scale) {
         final int x = Math.round(shape.x * scale);
         final int y = Math.round(shape.y * scale);
@@ -283,10 +245,7 @@ public final class SignCanvas {
         gg.flush();
     }
 
-    /**
-     * 椭圆环带：外半径 (rx,ry)，向内厚 thickness；thickness ≤ 0 表示实心椭圆。
-     * 每行画左右两段，圆环/描边都靠它拼。
-     */
+    /** 椭圆环带：外半径 (rx, ry)，向内厚 thickness；thickness≤0 为实心。 */
     private static void ellipseBand(final GuiGraphics gg, final float cx, final float cy, final float rx,
                                     final float ry, final float thickness, final int color) {
         if (rx <= 0F || ry <= 0F) {
@@ -329,7 +288,6 @@ public final class SignCanvas {
         }
     }
 
-    /** 三角形填充：按行（上下朝向）或按列（左右朝向）扫。 */
     private static void triangleFill(final GuiGraphics gg, final int x, final int y, final int w, final int h,
                                      final int direction, final int color) {
         if (direction <= 1) {
@@ -357,7 +315,7 @@ public final class SignCanvas {
         }
     }
 
-    /** 箭头：矩形箭杆 + 三角箭头；direction 0 上 / 1 下 / 2 左 / 3 右。 */
+    /** 箭头＝矩形箭杆＋三角形箭头；direction：0 上、1 下、2 左、3 右。 */
     private static void arrowFill(final GuiGraphics gg, final int x, final int y, final int w, final int h,
                                   final int direction, final int color) {
         if (direction <= 1) {
@@ -402,7 +360,6 @@ public final class SignCanvas {
         }
     }
 
-    /** 像素直线：按较长轴采样，每步画一个小方块，粗线也不虚。 */
     private static void drawLine(final GuiGraphics gg, final int x0, final int y0, final int x1, final int y1,
                                  final int thickness, final int color) {
         final int steps = Math.max(1, Math.max(Math.abs(x1 - x0), Math.abs(y1 - y0)));
@@ -415,12 +372,7 @@ public final class SignCanvas {
         }
     }
 
-    // ===== 文本 =====
-
-    /**
-     * 画文本：先按单位定位、再按 size 放大字形（主规划 §5.2 第 6 条）。
-     * overflow 由编辑器另外画红框，这里不裁切。
-     */
+    /** 按单位定位再按 size 放大字形；溢出由编辑器另画红框，不裁切。 */
     public static void drawText(final GuiGraphics gg, final Font font, final SignElement.Text text,
                                 final int scale) {
         final SignLayout.Result result = SignLayout.layout(font, text);
@@ -435,16 +387,12 @@ public final class SignCanvas {
             pose.scale(glyph, glyph, 1F);
             gg.drawString(font, line.text(), 0, 0, text.color, text.shadow);
             pose.popPose();
-            // 文字攒批，必须 flush 才不压住后面的 fill
+        // 文本攒批，flush 后才不会压住后续 fill。
             gg.flush();
         }
     }
 
-    /**
-     * 画布内文本光标（v2）：位置按实际排版结果算，白边黑芯，浅色/深色背景都能看清。
-     *
-     * @param caret 文本下标（UTF-16），调用方保证在 [0, text.length()]
-     */
+    /** 按排版结果画光标；caret 为 UTF-16 下标，须在 [0, text.length()]。 */
     public static void drawCaret(final GuiGraphics gg, final Font font, final SignElement.Text text,
                                  final int caret, final int scale) {
         final SignLayout.Result result = SignLayout.layout(font, text);
@@ -463,13 +411,11 @@ public final class SignCanvas {
         final int py = Math.round(line.y() * scale);
         final int height = Math.max(2, Math.round(SignLayout.CHAR_HEIGHT * glyph * scale));
         final int width = Math.max(1, Math.round(scale / 6F));
-        // 白边黑芯：黑字白底、白字深底都看得见
         gg.fill(px - 1, py - 1, px + width + 1, py + height + 1, 0xFFFFFFFF);
         gg.fill(px, py, px + width, py + height, 0xFF000000);
         gg.flush();
     }
 
-    /** TRDM 线路徽章样式：线路色圆角方块 + 大数字 / 号线 / Line N，使用 MC 字体。 */
     private static void drawRouteBadge(final GuiGraphics gg, final SignElement.Badge badge, final int scale) {
         final float sideUnits = Math.min(badge.w, badge.h);
         final float x = (badge.x + (badge.w - sideUnits) / 2F) * scale;
@@ -505,7 +451,7 @@ public final class SignCanvas {
             float numberWidth = font.width(Component.literal(number)) * numberGlyph;
             float suffixWidth = suffix.isEmpty() ? 0F : font.width(Component.literal(suffix)) * suffixGlyph;
             float englishWidth = english.isEmpty() ? 0F : font.width(Component.literal(english)) * englishGlyph;
-            // 「号线」字号按「Line N」的宽度反推，让两行右端一样宽
+            // 按「Line N」宽度反推「号线」字号，使两行右端等宽。
             if (!suffix.isEmpty() && !english.isEmpty() && suffixWidth > 0F && englishWidth > 0F) {
                 suffixGlyph *= englishWidth / suffixWidth;
                 suffixWidth = font.width(Component.literal(suffix)) * suffixGlyph;
@@ -521,7 +467,6 @@ public final class SignCanvas {
                 suffixWidth = suffix.isEmpty() ? 0F : font.width(Component.literal(suffix)) * suffixGlyph;
                 englishWidth = english.isEmpty() ? 0F : font.width(Component.literal(english)) * englishGlyph;
             }
-            // 等宽后若两行纵向太高，再一起缩，宽度仍然保持相等
             final float columnHeight = 8F * suffixGlyph + (english.isEmpty() ? 0F : gap + 8F * englishGlyph);
             if (columnHeight > size * 0.9F && columnHeight > 0F) {
                 final float shrink = size * 0.9F / columnHeight;
@@ -554,7 +499,6 @@ public final class SignCanvas {
                 drawScaledText(gg, font, english, columnX, cursorY, englishGlyph, textColor);
             }
         } else {
-            // 纯文字线路：中文在上、英文在下，水平居中
             float nameGlyph = size * 0.38F / 8F;
             float subGlyph = size * 0.24F / 8F;
             final float maxWidth = size - pad * 2F;
@@ -613,7 +557,7 @@ public final class SignCanvas {
         return 0.299F * red + 0.587F * green + 0.114F * blue > 140F;
     }
 
-    /** 线路徽章：圆角底 + 居中线路文字；文字按框自动缩到放得下。 */
+    /** 线路徽章：圆角底加居中文字，按框自动缩放。 */
     public static void drawBadge(final GuiGraphics gg, final SignElement.Badge badge, final int scale) {
         if (badge.routeName != null && !badge.routeName.isEmpty()) {
             drawRouteBadge(gg, badge, scale);
@@ -631,7 +575,7 @@ public final class SignCanvas {
             return;
         }
         final Font font = Minecraft.getInstance().font;
-        // 文字随徽章高度一起缩放：默认 12 单位高时 size3 为基准，拉大/缩小整枚徽章时字同步变
+        // 字号随徽章高度缩放，以 12 单位的 size3 为基准。
         float glyph = SignElement.fontScale(badge.textSize) * (badge.h / 12F);
         final float maxW = badge.w * scale - 4F * scale;
         final float maxH = badge.h * scale - 2F * scale;
@@ -653,12 +597,7 @@ public final class SignCanvas {
         gg.flush();
     }
 
-    // ===== 贴图 =====
-
-    /**
-     * 画贴图元素：拉伸到元素框（主规划 §6.4）。
-     * 缺图画品红/黑格占位，不崩、不刷日志。
-     */
+    /** 将贴图拉伸到元素框；缺图用品红/黑格占位。 */
     public static void drawImage(final GuiGraphics gg, final SignElement.Image image, final int scale) {
         final int x = Math.round(image.x * scale);
         final int y = Math.round(image.y * scale);
@@ -682,20 +621,15 @@ public final class SignCanvas {
         final float b = (image.tint & 0xFF) / 255F;
         final float a = SignColor.alpha(image.tint) / 255F;
         gg.setColor(r, g, b, a);
-        // 11 参重载最后两个是**整张纹理尺寸**，不是源区域尺寸；传错会让 UV 采样错位
+        // 11 参 blit 最后两个参数是整张纹理尺寸，不是源区域尺寸，传错会让 UV 错位。
         gg.blit(location, x, y, w, h, image.u, image.v, image.sw, image.sh, size[0], size[1]);
         gg.setColor(1F, 1F, 1F, 1F);
         gg.flush();
     }
 
-    /** 贴图路径字符串缓存，避免每次绘制重复解析。 */
     private static final Map<String, ResourceLocation> RESOLVED = new HashMap<>();
 
-    /**
-     * 文档里的 src 字符串 → {@link ResourceLocation}（渲染层职责）。
-     * 格式校验在 {@link SignElement#isTexturePathValid}，数据层不碰 MC 类。
-     * 非法返回 null，调用方画缺图占位。
-     */
+    /** 文档贴图路径转 ResourceLocation；非法返回 null，由调用方占位。格式校验在数据层。 */
     public static ResourceLocation resolveTexture(final String src) {
         if (src == null || src.isEmpty()) {
             return null;
@@ -714,7 +648,6 @@ public final class SignCanvas {
         return location;
     }
 
-    /** 纹理源尺寸缓存（{宽, 高}）；量一次就存，资源重载时清空。 */
     private static final Map<ResourceLocation, int[]> TEXTURE_SIZES = new HashMap<>();
 
     public static void invalidateTextureCache() {
@@ -723,10 +656,7 @@ public final class SignCanvas {
         invalidateMissingCache();
     }
 
-    /**
-     * 量贴图源尺寸。{@link NativeImage#read} 会读整张 PNG；动图是竖排帧条，
-     * v1 只取首帧（主规划 §6.4），逐帧播放留 v1.5。量不到返回 null。
-     */
+    /** 读取源尺寸；NativeImage.read 读整张 PNG，动图竖条只取首帧；失败返回 null。 */
     public static int[] textureSize(final ResourceLocation location) {
         final int[] cached = TEXTURE_SIZES.get(location);
         if (cached != null) {
@@ -754,20 +684,18 @@ public final class SignCanvas {
         }
     }
 
-    /** 按源贴图宽高比给默认元素框（插入时用，主规划 §6.4）。 */
     public static float[] defaultBox(final ResourceLocation location) {
         final int[] size = textureSize(location);
         if (size == null || size[0] <= 0 || size[1] <= 0) {
             return new float[]{24F, 24F};
         }
-        // 16px 贴图 → 24 单位；其余按比例，宽高吸到源 texel 的整数倍减少插值糊边
+        // 16px 贴图默认 24 单位；其余按长边等比取整，最小 2 单位。
         final float units = 24F;
         final float w = Math.max(2F, Math.round(units * size[0] / Math.min(size[0], size[1])));
         final float h = Math.max(2F, Math.round(units * size[1] / Math.min(size[0], size[1])));
         return new float[]{w, h};
     }
 
-    /** 本机是否缺少该贴图；结果缓存到资源重载（主规划 §6.4：不要每帧查资源管理器）。 */
     public static boolean isMissing(final ResourceLocation location) {
         if (MISSING.contains(location)) {
             return true;
@@ -787,7 +715,6 @@ public final class SignCanvas {
         return false;
     }
 
-    /** 品红/黑格占位（同 MC 缺贴图观感）。 */
     public static void missingPlaceholder(final GuiGraphics gg, final int x, final int y, final int w, final int h) {
         final int cell = Math.max(2, Math.min(w, h) / 4);
         for (int row = 0; row < h; row += cell) {
@@ -800,9 +727,6 @@ public final class SignCanvas {
         gg.flush();
     }
 
-    // ===== 装饰（仅编辑器）=====
-
-    /** 棋盘格表示透明底。 */
     public static void checkerboard(final GuiGraphics gg, final int width, final int height, final int scale) {
         final int cell = Math.max(1, CHECKER_UNITS * scale);
         for (int y = 0; y < height; y += cell) {
@@ -815,7 +739,7 @@ public final class SignCanvas {
         gg.flush();
     }
 
-    /** 1 单位网格；每 GRID_MAJOR_STEP 单位画粗一点。scale 太小时自动只画粗线，免得糊成一团。 */
+    /** 1 单位细网格，每 GRID_MAJOR_STEP 单位一条粗线；scale<4 只画粗线。 */
     public static void grid(final GuiGraphics gg, final int width, final int height, final int scale) {
         final boolean fine = scale >= 4;
         if (fine) {
@@ -837,7 +761,7 @@ public final class SignCanvas {
         gg.flush();
     }
 
-    /** 选中元素的框（1px 描边），坐标已是屏幕像素。 */
+    /** 选中框 1px，坐标为屏幕像素。 */
     public static void selectionBox(final GuiGraphics gg, final int x, final int y, final int w, final int h) {
         gg.fill(x - 1, y - 1, x + w + 1, y, SELECTION_COLOR);
         gg.fill(x - 1, y + h, x + w + 1, y + h + 1, SELECTION_COLOR);
@@ -846,7 +770,7 @@ public final class SignCanvas {
         gg.flush();
     }
 
-    /** 溢出红框（主规划 §5.3：不裁切，只提示）。 */
+    /** 溢出红框提示，不裁切内容。 */
     public static void overflowBox(final GuiGraphics gg, final int x, final int y, final int w, final int h) {
         gg.fill(x - 1, y - 1, x + w + 1, y, OVERFLOW_COLOR);
         gg.fill(x - 1, y + h, x + w + 1, y + h + 1, OVERFLOW_COLOR);
@@ -855,7 +779,6 @@ public final class SignCanvas {
         gg.flush();
     }
 
-    /** 8 个缩放手柄的矩形（屏幕像素），供绘制与命中判定共用。 */
     public static int[] handleRect(final Handle handle, final int x, final int y, final int w, final int h) {
         final int half = HANDLE_SIZE / 2;
         final int left = x - half;
@@ -877,7 +800,6 @@ public final class SignCanvas {
         return new int[]{hx, hy, HANDLE_SIZE, HANDLE_SIZE};
     }
 
-    /** 画 8 个手柄：白底黑边。 */
     public static void handles(final GuiGraphics gg, final int x, final int y, final int w, final int h) {
         for (final Handle handle : Handle.values()) {
             final int[] rect = handleRect(handle, x, y, w, h);
@@ -887,7 +809,6 @@ public final class SignCanvas {
         gg.flush();
     }
 
-    /** 命中某个手柄；没命中返回 null。 */
     public static Handle hitHandle(final float mx, final float my, final int x, final int y, final int w,
                                    final int h) {
         for (final Handle handle : Handle.values()) {

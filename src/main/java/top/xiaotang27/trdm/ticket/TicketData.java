@@ -18,33 +18,23 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
-/**
- * 单程票 / 交通卡的 NBT 读写，客户端和服务端共用。
- * <p>
- * 金额统一用“分”（{@code long}）；车站 ID 用 MTR 的 {@code Station.id}。
- * 所有字段都在物品根标签下的 {@code trdm_ticket} 子标签里，避免和其它模组/版本冲突。
- */
+/** 单程票、交通卡与通票的 NBT 读写，双端共用。金额用分（long），车站 ID 用 MTR Station.id；字段都在根标签下的 trdm_ticket 子标签，避免与其他模组冲突。 */
 public final class TicketData {
 
     public static final String ROOT = "trdm_ticket";
 
     public static final String TYPE_SINGLE = "single";
     public static final String TYPE_CARD = "card";
-    /** 无票补票后发的“出站票”：只能在一个指定车站出站一次。 */
     public static final String TYPE_EXIT = "exit";
-    /** 通票（可变车票）：由 {@link PassCatalog} 的定义决定有效期和售价。 */
     public static final String TYPE_PASS = "pass";
 
     public enum State {
-        /** 未使用。 */
         EMPTY,
-        /** 已入闸，等待出闸。 */
         ENTERED,
-        /** 已出闸（交通卡可以再次入闸）。 */
         EXITED
     }
 
-    /** 一条交易记录。金额为分，支出为负数。 */
+    /** 交易记录；amountCents 单位为分，支出为负。 */
     public record Tx(long time, String type, long amountCents, long balanceAfter) {
     }
 
@@ -106,8 +96,6 @@ public final class TicketData {
     private TicketData() {
     }
 
-    // ===== 发行 =====
-
     public static void issueSingle(ItemStack stack, long faceCents, Station sold, String soldDimension) {
         final CompoundTag root = new CompoundTag();
         root.putString(KEY_SERIAL, UUID.randomUUID().toString());
@@ -133,7 +121,7 @@ public final class TicketData {
         commit(stack, root);
     }
 
-    /** 无票补票后的出站票：只允许在 {@code station} 出站一次。 */
+    /** 发行补票出站票，仅限在 station 出站一次。 */
     public static void issueExitTicket(ItemStack stack, Station station, String dimension, long expiresAt) {
         final CompoundTag root = new CompoundTag();
         root.putString(KEY_SERIAL, UUID.randomUUID().toString());
@@ -146,19 +134,18 @@ public final class TicketData {
         commit(stack, root);
     }
 
-    /** 发售一张未激活通票（旧签名，名字留空时按定义 ID 回退）。 */
     public static void issuePass(ItemStack stack, String definitionId, int days,
                                  Station sold, String soldDimension) {
         issuePass(stack, definitionId, days, "", sold, soldDimension);
     }
 
-    /** 发售一张未激活通票，名字写进 NBT，之后删模板也不影响已售出的票。 */
+    /** 发售未激活通票并快照名称，删除模板后已售票仍保留显示名。 */
     public static void issuePass(ItemStack stack, String definitionId, int days, String name,
                                  Station sold, String soldDimension) {
         issuePass(stack, definitionId, days, name, sold, soldDimension, 100, 0, true, List.of());
     }
 
-    /** 发售通票并快照折扣、每日次数和适用规则范围。 */
+    /** 发售未激活通票，同时快照折扣、每日次数与适用规则范围。 */
     public static void issuePass(ItemStack stack, String definitionId, int days, String name,
                                  Station sold, String soldDimension, int discountPercent,
                                  int dailyLimit, boolean allRules, Collection<String> ruleIds) {
@@ -187,16 +174,12 @@ public final class TicketData {
         commit(stack, root);
     }
 
-    // ===== 车站进出 =====
-
-    /** 写入入站记录并切到 {@link State#ENTERED}。 */
     public static void enter(ItemStack stack, Station station, String dimension) {
         final CompoundTag root = copyRoot(stack);
         applyEntry(root, station, dimension, TrdmClock.now());
         commit(stack, root);
     }
 
-    /** 交通卡出站：写 lastExit、扣费记录、切到 {@link State#EXITED}。 */
     public static void markExit(ItemStack stack, Station exit, String dimension, long fareCents,
                                 long chargedCents, long exitMillis) {
         final CompoundTag root = copyRoot(stack);
@@ -212,7 +195,7 @@ public final class TicketData {
         commit(stack, root);
     }
 
-    /** 开始一段普通行程：journey 指向本次入站，已付 0，非连续。 */
+    /** 开始普通行程：journey 指向本次入站，已付 0，非连续。 */
     public static void startJourney(ItemStack stack, Station station, String dimension) {
         final CompoundTag root = copyRoot(stack);
         root.putLong(KEY_JOURNEY_ENTRY_STATION, station.id);
@@ -224,7 +207,7 @@ public final class TicketData {
         commit(stack, root);
     }
 
-    /** 连续行程：保留原始入站和已付金额，只切回 ENTERED。 */
+    /** 连续行程：保留原入站与已付金额，仅切回 ENTERED。 */
     public static void continueJourney(ItemStack stack) {
         final CompoundTag root = copyRoot(stack);
         root.putBoolean(KEY_JOURNEY_CONTINUING, true);
@@ -232,7 +215,6 @@ public final class TicketData {
         commit(stack, root);
     }
 
-    /** 补写 / 覆盖入站记录（客服补记录用）。 */
     public static void setEntry(ItemStack stack, Station station, String dimension, long time) {
         final CompoundTag root = copyRoot(stack);
         applyEntry(root, station, dimension, time);
@@ -247,7 +229,7 @@ public final class TicketData {
         root.putLong(KEY_ENTRY_TIME, time);
     }
 
-    /** 确保手上的交通卡有数据；空白卡（例如创造模式直接拿到的）按 0 余额初始化。 */
+    /** 确保交通卡有数据；空白卡初始化为 0 余额。 */
     public static void ensureCard(ItemStack stack, Station sold, String dimension) {
         if (hasData(stack) && TYPE_CARD.equals(type(stack))) {
             return;
@@ -255,9 +237,7 @@ public final class TicketData {
         issueCard(stack, 0L, 0, sold, dimension);
     }
 
-    // ===== 读 =====
-
-    /** 没有 {@code trdm_ticket} 标签（例如创造模式直接拿到的物品）时返回 false。 */
+    /** 无 trdm_ticket 标签时返回 false。 */
     public static boolean hasData(ItemStack stack) {
         return root(stack) != null;
     }
@@ -289,7 +269,7 @@ public final class TicketData {
         return root == null ? 0L : Math.max(0L, root.getLong(KEY_BALANCE));
     }
 
-    /** 交通卡在某一自然日/月内的累计乘车次数和实际支付金额。 */
+    /** 交通卡单个自然日或自然月的乘车次数与实付金额。 */
     public record CardPeriodStats(long rides, long amountCents) {
         public static final CardPeriodStats ZERO = new CardPeriodStats(0L, 0L);
 
@@ -316,7 +296,6 @@ public final class TicketData {
                 Math.max(0L, root.getLong(KEY_CARD_MONTH_AMOUNT)));
     }
 
-    /** 每次成功出站调用一次；金额为本次实际支付金额。 */
     public static void addCardUsage(ItemStack stack, long paidCents) {
         final CompoundTag root = copyRoot(stack);
         final String dayKey = Long.toString(TrdmClock.dayKey());
@@ -338,7 +317,7 @@ public final class TicketData {
         commit(stack, root);
     }
 
-    /** 卡上的优惠政策 ID 集合；空集 = 不享受特殊优惠。 */
+    /** 卡上的优惠政策 ID 集合；空集为无优惠。 */
     public static Set<String> cardPolicies(ItemStack stack) {
         final Set<String> result = new LinkedHashSet<>();
         final CompoundTag root = root(stack);
@@ -369,7 +348,6 @@ public final class TicketData {
         commit(stack, root);
     }
 
-    /** 读取交通卡在各计费规则下的累计乘车统计。 */
     public static Map<String, CardRuleStats> cardRuleStats(ItemStack stack) {
         final Map<String, CardRuleStats> result = new LinkedHashMap<>();
         final CompoundTag root = root(stack);
@@ -396,7 +374,7 @@ public final class TicketData {
         return cardRuleStats(stack).getOrDefault(ruleId, CardRuleStats.ZERO);
     }
 
-    /** 出站扣费成功后累加：乘车次数 +1、金额 +实际本段票价、里程 +本段米数。 */
+    /** 扣费成功后累加次数、实付金额与本段米数。 */
     public static void addCardRuleTrip(ItemStack stack, String ruleId, long fareCents, long meters) {
         if (ruleId == null || ruleId.isBlank()) {
             return;
@@ -474,7 +452,7 @@ public final class TicketData {
         return root == null ? "" : root.getString(KEY_LAST_EXIT_DIM);
     }
 
-    /** 上次出站时的游戏时间（tick），用于 10 分钟连续计费窗口。 */
+    /** 上次出站的票务时间戳，用于 10 分钟连续计费窗口。 */
     public static long lastExitTime(ItemStack stack) {
         final CompoundTag root = root(stack);
         return root == null ? 0L : root.getLong(KEY_LAST_EXIT_TIME);
@@ -554,7 +532,7 @@ public final class TicketData {
         return root == null ? "" : root.getString(KEY_PASS_DEF);
     }
 
-    /** 售出时写入的通票显示名；旧票可能为空，由调用方回退。 */
+    /** 售出时快照的通票名；旧票可能为空，由调用方回退。 */
     public static String passName(ItemStack stack) {
         final CompoundTag root = root(stack);
         return root == null ? "" : root.getString(KEY_PASS_NAME);
@@ -628,7 +606,6 @@ public final class TicketData {
         return root == null ? 0 : root.getInt(KEY_PASS_DAY_COUNT);
     }
 
-    /** 跨日时重置每日次数；返回重置后的当日次数。 */
     public static int ensurePassDay(ItemStack stack, long dayKey) {
         final CompoundTag root = copyRoot(stack);
         if (root.getLong(KEY_PASS_DAY_KEY) != dayKey) {
@@ -650,7 +627,6 @@ public final class TicketData {
         commit(stack, root);
     }
 
-    /** 首次入闸：写入绑定玩家和有效期。 */
     public static void activatePass(ItemStack stack, UUID owner, String ownerName, long from, long until) {
         final CompoundTag root = copyRoot(stack);
         root.putBoolean(KEY_PASS_ACTIVE, true);
@@ -661,7 +637,7 @@ public final class TicketData {
         commit(stack, root);
     }
 
-    /** 已激活但缺绑定玩家的旧数据：补写绑定。 */
+    /** 为已激活但缺绑定玩家的旧数据补写绑定。 */
     public static void bindPassOwner(ItemStack stack, UUID owner, String ownerName) {
         final CompoundTag root = copyRoot(stack);
         root.putString(KEY_PASS_OWNER, owner == null ? "" : owner.toString());
@@ -674,8 +650,6 @@ public final class TicketData {
         root.putString(KEY_STATE, State.EXITED.name());
         commit(stack, root);
     }
-
-    // ===== 改 =====
 
     public static void setFaceValue(ItemStack stack, long cents) {
         final CompoundTag root = copyRoot(stack);
@@ -713,8 +687,6 @@ public final class TicketData {
         return new Tx(entry.getLong("t"), entry.getString("type"),
                 entry.getLong("amount"), entry.getLong("balance"));
     }
-
-    // ===== 内部 =====
 
     private static void addTx(CompoundTag root, long time, String type, long amountCents, long balanceAfter) {
         final ListTag previous = root.getList(KEY_TX, Tag.TAG_COMPOUND);

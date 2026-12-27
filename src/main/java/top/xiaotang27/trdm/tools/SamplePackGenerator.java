@@ -17,19 +17,15 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 
-/**
- * 生成 PIS 广告示例资源包：两张 png + 一个 mp4，外面套好 {@code pis_ads.json} 和 {@code pack.mcmeta}。
- * <p>
- */
+/** 生成 PIS 广告示例资源包：两张 PNG、一个 MP4，以及 {@code pis_ads.json} 与 {@code pack.mcmeta}。 */
 public final class SamplePackGenerator {
 
-    /** 广告区成品尺寸（5:3，和 PIS 版面里的广告框一致）。 */
+    /** 广告图尺寸（5:3，与 PIS 版面广告框一致）。 */
     private static final int AD_WIDTH = 720;
     private static final int AD_HEIGHT = 432;
-    /** 视频尺寸（同样是 5:3，小一点解码快）。 */
+    /** 视频尺寸（同为 5:3，缩小以加快解码）。 */
     private static final int VIDEO_WIDTH = 320;
     private static final int VIDEO_HEIGHT = 192;
-    /** 视频帧率 / 时长。 */
     private static final int VIDEO_FPS = 15;
     private static final int VIDEO_SECONDS = 4;
 
@@ -58,9 +54,6 @@ public final class SamplePackGenerator {
                 System.out.println("  " + root.relativize(path) + "  " + size(path) + " bytes"));
     }
 
-    // ===== 资源包元数据 =====
-
-    /** 1.20.1 的 pack_format 是 15。 */
     private static String mcmeta() {
         return """
                 {
@@ -118,9 +111,6 @@ public final class SamplePackGenerator {
                 """;
     }
 
-    // ===== 两张 png =====
-
-    /** 一张蓝底「天津地铁」风格广告。 */
     private static BufferedImage tianjin() {
         final BufferedImage image = new BufferedImage(AD_WIDTH, AD_HEIGHT, BufferedImage.TYPE_INT_RGB);
         final Graphics2D graphics = image.createGraphics();
@@ -129,7 +119,6 @@ public final class SamplePackGenerator {
         graphics.setPaint(new GradientPaint(0, 0, new Color(0x0B4FB3), AD_WIDTH, AD_HEIGHT, new Color(0x1F8CE0)));
         graphics.fillRect(0, 0, AD_WIDTH, AD_HEIGHT);
 
-        // 右下角浅色装饰圆
         graphics.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER, 0.16F));
         graphics.setColor(Color.WHITE);
         graphics.fillOval(AD_WIDTH - 210, AD_HEIGHT - 250, 420, 420);
@@ -140,7 +129,6 @@ public final class SamplePackGenerator {
         drawText(graphics, "TIANJIN METRO", 30F, 60, 200, Font.PLAIN);
         drawText(graphics, "欢迎乘坐  ·  请先下后上", 34F, 60, 292, Font.PLAIN);
 
-        // 底部细条
         graphics.setColor(new Color(0xFFFFFF));
         graphics.fillRect(56, AD_HEIGHT - 78, AD_WIDTH - 112, 3);
         graphics.setColor(new Color(0xDCE9FF));
@@ -150,7 +138,6 @@ public final class SamplePackGenerator {
         return image;
     }
 
-    /** 一张浅底「乘车提示」风格广告。 */
     private static BufferedImage notice() {
         final BufferedImage image = new BufferedImage(AD_WIDTH, AD_HEIGHT, BufferedImage.TYPE_INT_RGB);
         final Graphics2D graphics = image.createGraphics();
@@ -159,7 +146,6 @@ public final class SamplePackGenerator {
         graphics.setColor(new Color(0xF4F6FA));
         graphics.fillRect(0, 0, AD_WIDTH, AD_HEIGHT);
 
-        // 左侧色带
         graphics.setColor(new Color(0xE4002B));
         graphics.fillRect(0, 0, 18, AD_HEIGHT);
         graphics.setColor(new Color(0xFFC845));
@@ -171,7 +157,6 @@ public final class SamplePackGenerator {
         drawText(graphics, "请先下后上，注意站台间隙", 40F, 86, 200, Font.PLAIN);
         drawText(graphics, "严禁携带危险品进站乘车", 40F, 86, 254, Font.PLAIN);
 
-        // 右下角小圆标（里面两个字要真的居中在圆里）
         final int circleSize = 104;
         final int circleX = AD_WIDTH - circleSize - 40;
         final int circleY = AD_HEIGHT - circleSize - 34;
@@ -187,15 +172,9 @@ public final class SamplePackGenerator {
         return image;
     }
 
-    // ===== 一个 mp4 =====
-
-    /**
-     * 4 秒 / 15fps 的 H.264 mp4：底部一条来回跑的色带 + 滚动字幕，一眼能看出是在播视频。
-     * 用 JCodec 自己的编码器写，解出来就是 mod 里那套解码链路。
-     */
+    /** 写出 4 秒/15fps 的 H.264 MP4：动态色带与秒数便于辨认播放；用 JCodec 编码，对应 mod 的解码链路。 */
     private static void writeVideo(Path file) throws Exception {
-        // JCodec 的 writableFileChannel 是 CREATE+WRITE，不会截断已有文件（反复生成会一直往后追加，
-        // 之前就把示例 mp4 追加成了 190 多 MB 的坏文件），所以先删掉再写。
+        // JCodec 的 writableFileChannel 为 CREATE+WRITE，不截断已有文件，追加会损坏输出；先删除再写。
         Files.createDirectories(file.getParent());
         Files.deleteIfExists(file);
         final int frames = VIDEO_FPS * VIDEO_SECONDS;
@@ -210,7 +189,6 @@ public final class SamplePackGenerator {
                         new Color(0x1F6FA8)));
                 graphics.fillRect(0, 0, VIDEO_WIDTH, VIDEO_HEIGHT);
 
-                // 顶部进度条
                 final float progress = (index + 1) / (float) frames;
                 graphics.setColor(new Color(0xFFFFFF));
                 graphics.fillRect(0, 0, Math.round(VIDEO_WIDTH * progress), 4);
@@ -219,7 +197,6 @@ public final class SamplePackGenerator {
                 drawText(graphics, "视频广告示例", 42F, 24, 82, Font.BOLD);
                 drawText(graphics, "ad_video.mp4 · 15fps · 320x192", 16F, 26, 112, Font.PLAIN);
 
-                // 底部来回跑的色带
                 final double phase = Math.sin(index / (double) frames * Math.PI * 2.0);
                 final int bandWidth = 96;
                 final int bandX = (int) Math.round((VIDEO_WIDTH - bandWidth) / 2.0 + phase * (VIDEO_WIDTH - bandWidth) / 2.0);
@@ -228,7 +205,6 @@ public final class SamplePackGenerator {
                 graphics.setColor(new Color(0xFF5A3C));
                 graphics.fillRect(VIDEO_WIDTH - bandX - bandWidth, VIDEO_HEIGHT - 30, bandWidth, 6);
 
-                // 秒数
                 graphics.setColor(new Color(0xBFE0FF));
                 drawText(graphics, String.format("%.1fs", (index + 1) / (float) VIDEO_FPS), 20F,
                         VIDEO_WIDTH - 62, 28, Font.PLAIN);
@@ -242,8 +218,6 @@ public final class SamplePackGenerator {
         System.out.println("video frames = " + frames);
     }
 
-    // ===== 小工具 =====
-
     private static void drawText(Graphics2D graphics, String text, float size, float x, float baseline, int style) {
         graphics.setFont(TrdmHeaderTextures.pisFont(size).deriveFont(style));
         graphics.drawString(text, x, baseline);
@@ -255,7 +229,7 @@ public final class SamplePackGenerator {
         graphics.setFont(font);
         final FontMetrics metrics = graphics.getFontMetrics(font);
         final float width = metrics.stringWidth(text);
-        // 按「字形墨水高度」居中，不按行高（否则中文字会明显偏上）
+        // 按字形墨水高度居中；按行高会使中文字明显偏上。
         final float ink = (float) (size * TrdmHeaderTextures.pisInkRatio());
         graphics.drawString(text, centerX - width / 2F, centerY + ink * 0.42F);
     }
@@ -279,7 +253,7 @@ public final class SamplePackGenerator {
     }
 
     static {
-        // 让 BasicStroke 的 import 不被优化掉（示例里不用描边，但留着方便二次编辑）
+        // 示例不用描边，保留 BasicStroke 引用便于二次编辑。
         new BasicStroke(1F);
     }
 }

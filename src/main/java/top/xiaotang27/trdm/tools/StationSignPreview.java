@@ -7,13 +7,10 @@ import java.awt.image.BufferedImage;
 import java.nio.file.Files;
 import java.nio.file.Path;
 
-/**
- * 一次性小工具：不开游戏，直接烘焙几张站名牌预览图，用来核对排版
- * （本站大字 + 拼音、线路色带、左下「下一站」、右下下一站名）。
- */
+/** 离线烘焙站名牌预览图，核对本站大字与拼音、线路色带及「下一站」信息排版。 */
 public final class StationSignPreview {
 
-    /** 和 RenderTrdmStationSign 里一致的牌面像素尺寸（1 格 × 3/4 格 = 4:3）。 */
+    /** 牌面尺寸同 RenderTrdmStationSign：1 格 × 3/4 格 = 4:3。 */
     private static final int WIDTH = 512;
     private static final int HEIGHT = 384;
 

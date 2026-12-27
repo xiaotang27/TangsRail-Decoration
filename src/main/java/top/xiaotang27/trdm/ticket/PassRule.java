@@ -8,17 +8,17 @@ import top.xiaotang27.trdm.fare.script.ScriptRuntime;
 import java.util.LinkedHashSet;
 import java.util.Set;
 
-/** 可配置的通票模板：稳定 ID、显示名、积木脚本和适用的票务规则范围。 */
+    /** 通票模板：稳定 ID、显示名、积木脚本与适用票务规则范围。 */
 public final class PassRule {
 
     public String id;
     public String name;
-    /** 旧字段，保留给未迁移配置和快速展示；以脚本求值为准。 */
+    /** 旧字段，供未迁移配置与快速展示；以脚本求值为准。 */
     public int priceEmeralds;
-    /** 旧字段，保留给未迁移配置和快速展示；以脚本求值为准。 */
+    /** 旧字段，供未迁移配置与快速展示；以脚本求值为准。 */
     public int days;
     public FareScript script;
-    /** true = 适用于全部票务规则。 */
+    /** true 时适用于全部票务规则。 */
     public boolean allRules = true;
     public final Set<String> ruleIds = new LinkedHashSet<>();
 
@@ -46,7 +46,7 @@ public final class PassRule {
         }
     }
 
-    /** 执行通票脚本；失败时回退到旧的价格/天数与免费不限次。 */
+    /** 求值通票脚本；失败时回退旧价格、天数及免费不限次。 */
     public PassSettings settings() {
         ensureScript();
         try {

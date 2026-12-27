@@ -2,14 +2,9 @@ package top.xiaotang27.trdm.board;
 
 import com.google.gson.JsonObject;
 
-/**
- * 信息牌文档元素：文本 / 矩形（含退化的线）/ 贴图。
- * 字段直接可改（编辑器赋值后整份序列化做撤销快照），因此不做不可变拷贝。
- * 文档里 {@code elements} 的数组顺序 = 图层顺序，靠后的在上。
- */
+/** 信息牌元素基类：字段可直改，撤销快照靠整份序列化；elements 靠后者在上层。 */
 public sealed abstract class SignElement permits SignElement.Text, SignElement.Rect, SignElement.Image, SignElement.Shape, SignElement.Badge {
 
-    // ===== 上限（主规划 §4.3）=====
     public static final int MAX_ELEMENTS = 32;
     public static final float MIN_X = -8F;
     public static final float MAX_X = 98F;
@@ -35,11 +30,11 @@ public sealed abstract class SignElement permits SignElement.Text, SignElement.R
     public float y;
     public float w;
     public float h;
-    /** 绕元素中心的旋转角（度，正数顺时针）。 */
+    /** 绕中心旋转的角度（度，正数顺时针）。 */
     public float rotation;
-    /** 锁定：不能拖动 / 缩放 / 方向键微调，属性与删除仍可用。 */
+    /** 锁定后禁止拖动、缩放和方向键微调，仍可改属性或删除。 */
     public boolean locked;
-    /** 组 id；同组的元素在编辑器里一起选中、一起移动。 */
+    /** 同组元素一起选中、移动。 */
     public String group = "";
 
     protected SignElement(final String id, final float x, final float y, final float w, final float h) {
@@ -50,11 +45,7 @@ public sealed abstract class SignElement permits SignElement.Text, SignElement.R
         this.h = h;
     }
 
-    /**
-     * 字号档位 → 实际字形缩放。
-     * 旧版 1 档（8px 字身）现在对应 3 档；1/2 档给更小的字，4 档给 1.5 倍标题。
-     * 选 0.5 / 2⁄3 / 1 / 1.5 是为了 6× 烘焙时每档都是整数 texel/字体像素（3/4/6/9）。
-     */
+    /** 字号档位缩放取 0.5、2/3、1、1.5：3 档为 8px 字身，使 6× 烘焙时每字体像素为整数 texel（3/4/6/9）。 */
     public static float fontScale(final int size) {
         return switch (size) {
             case 1 -> 0.5F;
@@ -66,20 +57,17 @@ public sealed abstract class SignElement permits SignElement.Text, SignElement.R
 
     public abstract Type type();
 
-    /** 写入 JSON（含 type / id / 几何）。 */
     public abstract JsonObject write();
 
-    /** 数值 clamp 到合法区间（子类补自己的字段）。 */
     public abstract void clamp();
 
-    /** 点是否落在元素内（已考虑绕中心的旋转）。 */
     public boolean contains(final float px, final float py) {
         final float lx = localX(px, py);
         final float ly = localY(px, py);
         return lx >= x && lx <= x + w && ly >= y && ly <= y + h;
     }
 
-    /** 世界/画布点 → 元素未旋转时的坐标（绕元素中心反旋）。 */
+    /** 画布点绕元素中心反旋为局部坐标。 */
     public float localX(final float px, final float py) {
         if (rotation == 0F) {
             return px;
@@ -104,10 +92,7 @@ public sealed abstract class SignElement permits SignElement.Text, SignElement.R
         return (float) (cy + dx * Math.sin(rad) + dy * Math.cos(rad));
     }
 
-    /**
-     * 几何 clamp：坐标不出 [-8,98]×[-8,72]，尺寸不小于 2。
-     * 线是宽或高 ≤1 的退化矩形，必须在抬到最小值**之前**用原始值判定，否则线会被 clamp 撑成 2 粗。
-     */
+    /** 几何约束：坐标在 [-8,98]×[-8,72]，尺寸通常 ≥2；宽或高 ≤1 的线须先识别，否则会被撑成 2 粗。 */
     public void clampGeometry() {
         rotation = ((rotation % 360F) + 540F) % 360F - 180F;
         if (group == null || group.length() > 24) {
@@ -125,10 +110,7 @@ public sealed abstract class SignElement permits SignElement.Text, SignElement.R
         }
     }
 
-    /**
-     * 不用 {@code Mth.clamp}：数据层要保持纯 Java，才能离线单测
-     * （同 build.gradle 里 fare 包的约定，MC 类不进测试 classpath）。
-     */
+    /** 不用 Mth.clamp，保持数据层纯 Java 以便离线单测。 */
     protected static float clamp(final float value, final float min, final float max) {
         return value < min ? min : Math.min(value, max);
     }
@@ -137,7 +119,7 @@ public sealed abstract class SignElement permits SignElement.Text, SignElement.R
         return value < min ? min : Math.min(value, max);
     }
 
-    /** 线＝宽或高 ≤1 的退化矩形（主规划 §4.2），v1 不单开类型。 */
+    /** 宽或高 ≤1 的矩形视为线。 */
     public boolean isLine() {
         return this instanceof Rect && (w <= 1F || h <= 1F);
     }
@@ -178,7 +160,7 @@ public sealed abstract class SignElement permits SignElement.Text, SignElement.R
         return json.has(key) && json.get(key).isJsonPrimitive() ? json.get(key).getAsBoolean() : def;
     }
 
-    /** 从 JSON 读一个元素；type 不认识或结构不对返回 null（服务端 sanitize 直接丢弃）。 */
+    /** 读取元素；未知 type 或结构非法返回 null。 */
     public static SignElement read(final JsonObject json) {
         if (json == null) {
             return null;
@@ -266,7 +248,7 @@ public sealed abstract class SignElement permits SignElement.Text, SignElement.R
         return element;
     }
 
-    /** 去掉控制字符（保留换行）、限长限行数（主规划 §4.3）。 */
+    /** 去控制字符（保留换行），限制长度和行数。 */
     public static String sanitizeText(final String raw) {
         if (raw == null) {
             return "";
@@ -290,29 +272,19 @@ public sealed abstract class SignElement permits SignElement.Text, SignElement.R
         return builder.toString();
     }
 
-    /** ResourceLocation 允许的命名字符（小写字母、数字、{@code -_.}）。 */
     private static final String NAMESPACE_CHARS = "abcdefghijklmnopqrstuvwxyz0123456789-_.";
-    /** 路径额外允许 {@code /}。 */
     private static final String PATH_CHARS = NAMESPACE_CHARS + "/";
-    /** {@code textures/} 长度。 */
     private static final int PREFIX_LEN = "textures/".length();
-    /** 最短合法路径：{@code textures/a.png}。 */
     private static final int MIN_PATH_LEN = PREFIX_LEN + 4;
 
-    /**
-     * 贴图路径合法性（主规划 §10）：{@code namespace:textures/**.png}、不含 {@code ..}。
-     *
-     * <p>纯字符串判定，不碰 {@code ResourceLocation} —— 数据层保持纯 Java 才能离线单测
-     * （同 build.gradle 里 fare 包的约定）。服务端 sanitize 走这里，客户端再由
-     * {@code SignCanvas.resolveTexture} 转成 ResourceLocation。
-     */
+    /** 贴图路径须为 namespace:textures/**.png 且不含 ..；纯字符串校验，供服务端 sanitize。 */
     public static boolean isTexturePathValid(final String src) {
         if (src == null || src.isEmpty() || src.length() > MAX_SRC_CHARS || src.contains("..")) {
             return false;
         }
         final int colon = src.indexOf(':');
         if (colon != src.lastIndexOf(':')) {
-            return false;   // 多于一个冒号
+            return false;
         }
         final String namespace = colon < 0 ? "minecraft" : src.substring(0, colon);
         final String path = colon < 0 ? src : src.substring(colon + 1);
@@ -334,8 +306,6 @@ public sealed abstract class SignElement permits SignElement.Text, SignElement.R
         return true;
     }
 
-    // ===== 类型与枚举 =====
-
     public enum Type {
         TEXT("text"), RECT("rect"), IMAGE("image"), SHAPE("shape"), BADGE("badge");
 
@@ -355,7 +325,6 @@ public sealed abstract class SignElement permits SignElement.Text, SignElement.R
         }
     }
 
-    /** 水平对齐。 */
     public enum Align {
         LEFT("left"), CENTER("center"), RIGHT("right");
 
@@ -375,7 +344,6 @@ public sealed abstract class SignElement permits SignElement.Text, SignElement.R
         }
     }
 
-    /** 垂直对齐。 */
     public enum VerticalAlign {
         TOP("top"), MIDDLE("middle"), BOTTOM("bottom");
 
@@ -395,7 +363,7 @@ public sealed abstract class SignElement permits SignElement.Text, SignElement.R
         }
     }
 
-    /** 溢出适配：不缩放 / 自动降字号。 */
+    /** 溢出适配：NONE 不缩放，SHRINK 自动降字号。 */
     public enum Fit {
         NONE("none"), SHRINK("shrink");
 
@@ -414,8 +382,6 @@ public sealed abstract class SignElement permits SignElement.Text, SignElement.R
             return def;
         }
     }
-
-    // ===== 文本 =====
 
     public static final class Text extends SignElement {
 
@@ -464,14 +430,11 @@ public sealed abstract class SignElement permits SignElement.Text, SignElement.R
         }
     }
 
-    // ===== 矩形（含退化线）=====
-
     public static final class Rect extends SignElement {
 
         public static final int DEFAULT_FILL = 0xFF1E5AA8;
 
         public int fill = DEFAULT_FILL;
-        /** 描边色；strokeWidth = 0 时不画。 */
         public int stroke = 0xFF000000;
         public int strokeWidth = 0;
         public int radius = 0;
@@ -507,18 +470,12 @@ public sealed abstract class SignElement permits SignElement.Text, SignElement.R
         }
     }
 
-    // ===== 形状（圆 / 圆环 / 三角形，v2）=====
-
-    /**
-     * 圆形 / 圆环 / 三角形。坐标与矩形一样是画布单位；
-     * {@code lockRatio} 为 true 时强制 w=h（圆和圆环默认、三角形可选）。
-     */
+    /** 形状元素；lockRatio=true 时强制 w=h。 */
     public static final class Shape extends SignElement {
 
         public static final int DEFAULT_FILL = 0xFF1E5AA8;
         public static final int DEFAULT_STROKE = 0xFFFFFFFF;
 
-        /** 形状种类；id 进 JSON。 */
         public enum Kind {
             TRIANGLE("triangle"), CIRCLE("circle"), RING("ring"), ARROW("arrow");
 
@@ -542,9 +499,9 @@ public sealed abstract class SignElement permits SignElement.Text, SignElement.R
         public int fill = DEFAULT_FILL;
         public int stroke = DEFAULT_STROKE;
         public int strokeWidth = 0;
-        /** 圆环的环宽（单位），1–8。 */
+    /** 圆环宽度（单位），1–8。 */
         public int ringWidth = 3;
-        /** 三角形朝向：0 上 / 1 下 / 2 左 / 3 右。 */
+    /** 朝向：0 上、1 下、2 左、3 右。 */
         public int direction = 0;
         public boolean lockRatio = true;
 
@@ -583,11 +540,11 @@ public sealed abstract class SignElement permits SignElement.Text, SignElement.R
             ringWidth = clamp(ringWidth, 1, MAX_RING_WIDTH);
             direction = clamp(direction, 0, 3);
             if (kind == Kind.RING) {
-                // 圆环必须是正圆，否则内外径不好定义
+            // 圆环必须正圆，否则内外径无定义。
                 lockRatio = true;
             }
             if (kind == Kind.ARROW) {
-                // 箭头靠长宽比决定箭杆/箭头比例，不做等比锁
+            // 箭头按长宽比分配箭杆和箭头，不锁等比。
                 lockRatio = false;
             }
             if (lockRatio) {
@@ -601,9 +558,7 @@ public sealed abstract class SignElement permits SignElement.Text, SignElement.R
         }
     }
 
-    // ===== 线路徽章 =====
-
-    /** 圆角底 + 居中线路文字；作为单个元素插入，旋转/缩放/复制都按整体处理。 */
+    /** 线路徽章：圆角底与居中文字，旋转、缩放、复制按整体处理。 */
     public static final class Badge extends SignElement {
 
         public static final int DEFAULT_FILL = 0xFF1E5AA8;
@@ -612,7 +567,7 @@ public sealed abstract class SignElement permits SignElement.Text, SignElement.R
         public static final int MAX_TEXT = 8;
 
         public String text = "1";
-        /** 选中的游戏内线路（MTR 的 "1号线|Line 1" 格式）；非空时按 TRDM 线路徽章样式绘制。 */
+    /** 游戏内线路名，MTR 格式 "1号线|Line 1"；非空时按 TRDM 徽章绘制。 */
         public String routeName = "";
         public int routeColor = 0xFF1E8E5A;
         public int fill = DEFAULT_FILL;
@@ -658,7 +613,6 @@ public sealed abstract class SignElement permits SignElement.Text, SignElement.R
                 routeName = routeName.substring(0, 64);
             }
             if (!routeName.isEmpty()) {
-                // TRDM 线路徽章是正方形
                 final float side = Math.max(MIN_BOX, Math.min(w, h));
                 w = side;
                 h = side;
@@ -669,7 +623,7 @@ public sealed abstract class SignElement permits SignElement.Text, SignElement.R
         }
     }
 
-    // ===== 贴图（只存引用，不存图）=====
+    // 贴图：仅存引用，不存图像数据。
 
     public static final class Image extends SignElement {
 

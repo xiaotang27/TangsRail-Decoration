@@ -6,15 +6,7 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/**
- * 门楣贴图光照插值的回归测试（纯计算，不启动游戏）。
- * <p>
- * 重点验证两件事：
- * <ol>
- *     <li>方块光 / 天光分别插值，不会因为打包值直接相加而串位；</li>
- *     <li>切分节点落在每格方块中心之间，相邻两格在接缝处取到同一个值（连续）。</li>
- * </ol>
- */
+/** 门楣贴图光照插值回归（纯计算）：方块光与天光分别插值，且切分节点落在各方块中心之间，使相邻格接缝处亮度连续。 */
 class RunLightingTest {
 
     @Test
@@ -71,8 +63,7 @@ class RunLightingTest {
 
     @Test
     void adjacentBlocksAgreeOnTheirSharedEdge() {
-        // 左边那格右接缝 local x = 1：node 0、t=0.5 → 左格/右格各一半；
-        // 右边那格左接缝 local x = 0：node -1、t=0.5 → 同一对（左格、右格）各一半。
+        // 左格右接缝 local x=1 与右格左接缝 local x=0 都取相邻两格各半（t=0.5），故应相等。
         final int[] lights = {
                 LightTexture.pack(15, 0), LightTexture.pack(13, 2),
                 LightTexture.pack(9, 5), LightTexture.pack(4, 8)

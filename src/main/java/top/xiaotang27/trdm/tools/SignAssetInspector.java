@@ -8,10 +8,7 @@ import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.List;
 
-/**
- * 一次性小工具：把 {@code assets/trdm/textures/block/sign/} 下的素材全读一遍，
- * 打印尺寸、透明度统计和一张粗粒度的「墨水遮罩」示意图 —— 用来确认这些 PNG 到底是
- */
+/** 检查牌面图标素材，打印尺寸、透明度统计与粗粒度 ASCII 墨水遮罩。 */
 public final class SignAssetInspector {
 
     private SignAssetInspector() {
@@ -72,7 +69,7 @@ public final class SignAssetInspector {
                 + "  white=" + pct(white, total)
                 + "  black=" + pct(black, total)
                 + "  bytes=" + Files.size(file.toPath()));
-        // 32 列 ASCII：'#' = 不透明暗色，'+' = 不透明非白，'.' = 不透明白，' ' = 透明
+        // 32 列 ASCII：'#' 不透明暗色，'+' 其他不透明，'.' 不透明白，' ' 透明。
         final int cols = 32;
         final int rows = Math.max(1, Math.round((float) cols * height / width / 2F));
         for (int row = 0; row < rows; row++) {

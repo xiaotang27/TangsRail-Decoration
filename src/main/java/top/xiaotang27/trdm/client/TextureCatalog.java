@@ -24,34 +24,23 @@ import java.util.Optional;
 import java.util.Set;
 
 /**
- * 贴图目录：把 {@code assets/*&#47;textures/**&#47;*.png} 扫成一份可搜索的列表，
- * 顺带管「动图首帧」和「最近插入」这两件编辑器侧的小事。
- *
- * <p>只存 {@code namespace:textures/....png} 字符串，不持有图片；过滤逻辑是纯函数，可以单测。
- * 列表在第一次打开浏览器时扫一次，资源重载（F3+T / 换包）后由 {@code TrdmClient} 调
- * {@link #invalidate()} 清空重建。
+ * 贴图目录：扫描资源包 PNG 生成可搜索列表，并管理最近插入与动图首帧检测。
+ * 只保存资源 id、不持有图片；过滤为纯函数。首次打开时扫描，资源重载后由 {@code TrdmClient} 调用 {@link #invalidate()} 清空重建。
  */
 public final class TextureCatalog {
 
-    /** 过滤时表示「全部命名空间 / 全部分类」。 */
+    /** 过滤时代表全部命名空间或分类。 */
     public static final String ALL = "all";
 
-    /**
-     * 一条贴图记录。
-     *
-     * @param id        完整资源路径（{@code namespace:textures/block/stone.png}）
-     * @param namespace 命名空间（{@code minecraft} / {@code mtr} / …）
-     * @param category  {@code textures/} 下面的第一级目录（block / item / gui / …）
-     * @param name      文件名去掉 {@code .png}
-     */
+    /** 贴图记录：{@code id} 为完整资源路径，{@code category} 为 {@code textures/} 下第一级目录，{@code name} 为去掉 {@code .png} 的文件名。 */
     public record Entry(String id, String namespace, String category, String name) {
     }
 
-    /** 最近插入的贴图，最多 12 条；只在本客户端会话内有效。 */
+    /** 最近插入的贴图 id，最多 12 条，仅当前客户端会话有效。 */
     private static final int RECENT_LIMIT = 12;
     private static final Deque<String> RECENT = new ArrayDeque<>();
 
-    /** 动图检测缓存：{是否动图, 声明的帧高}。 */
+    /** 动图缓存：{是否动图, 声明的帧高}。 */
     private static final Map<String, int[]> ANIMATED = new HashMap<>();
 
     private static List<Entry> cache;
@@ -59,9 +48,7 @@ public final class TextureCatalog {
     private TextureCatalog() {
     }
 
-    // ===== 目录 =====
-
-    /** 全部贴图；第一次调用时扫资源管理器。 */
+    /** 全部贴图，首次调用时扫描。 */
     public static List<Entry> entries() {
         if (cache == null) {
             cache = load();
@@ -69,7 +56,7 @@ public final class TextureCatalog {
         return cache;
     }
 
-    /** 资源重载后调用：目录与动图缓存都作废。 */
+    /** 资源重载后使目录与动图缓存失效。 */
     public static void invalidate() {
         cache = null;
         ANIMATED.clear();
@@ -85,7 +72,7 @@ public final class TextureCatalog {
         final List<Entry> result = new ArrayList<>(found.size());
         for (final ResourceLocation location : found.keySet()) {
             final String id = location.toString();
-            // 和文档校验用同一套规则：挡住 .. / 空段 / 非法字符
+            // 与文档校验共用规则，拦截 ..、空段和非法字符
             if (!SignElement.isTexturePathValid(id)) {
                 continue;
             }
@@ -100,7 +87,7 @@ public final class TextureCatalog {
         return List.copyOf(sort(result));
     }
 
-    /** 稳定排序：原版优先，其次命名空间，最后按完整 id。 */
+    /** 排序：原版优先，其次命名空间，最后按完整 id。 */
     public static List<Entry> sort(final List<Entry> entries) {
         final List<Entry> sorted = new ArrayList<>(entries);
         sorted.sort(Comparator
@@ -110,7 +97,7 @@ public final class TextureCatalog {
         return sorted;
     }
 
-    /** 命名空间下拉项：{@code all} + 目录里出现过的命名空间（原版在前）。 */
+    /** 命名空间下拉项：{@code all} 加目录中出现的命名空间（原版在前）。 */
     public static List<String> namespaces(final List<Entry> entries) {
         final Set<String> values = new LinkedHashSet<>();
         values.add(ALL);
@@ -120,7 +107,7 @@ public final class TextureCatalog {
         return List.copyOf(values);
     }
 
-    /** 分类下拉项：{@code all} + 目录里出现过的第一级目录。 */
+    /** 分类下拉项：{@code all} 加目录中出现的一级分类。 */
     public static List<String> categories(final List<Entry> entries) {
         final Set<String> values = new LinkedHashSet<>();
         values.add(ALL);
@@ -130,12 +117,7 @@ public final class TextureCatalog {
         return List.copyOf(values);
     }
 
-    // ===== 过滤 =====
-
-    /**
-     * 过滤目录。{@code query} 对完整 id 做不区分大小写的子串匹配；
-     * {@code namespace} / {@code category} 为 {@link #ALL} 时不过滤。
-     */
+    /** 过滤目录：{@code query} 对完整 id 做不区分大小写子串匹配，{@code namespace} / {@code category} 为 {@link #ALL} 时不过滤。 */
     public static List<Entry> filter(final List<Entry> all, final String query, final String namespace,
                                      final String category, final boolean recentOnly) {
         final String needle = query == null ? "" : query.trim().toLowerCase(Locale.ROOT);
@@ -174,8 +156,6 @@ public final class TextureCatalog {
         return result;
     }
 
-    // ===== 最近插入 =====
-
     public static void pushRecent(final String id) {
         if (id == null || id.isEmpty()) {
             return;
@@ -191,19 +171,11 @@ public final class TextureCatalog {
         return !RECENT.isEmpty();
     }
 
-    /** 清空最近列表（单测与「清空最近」入口用）。 */
     public static void clearRecent() {
         RECENT.clear();
     }
 
-    // ===== 源区域 / 动图 =====
-
-    /**
-     * 贴图的可用源区域，返回 {@code {整图宽, 整图高, 取用宽, 取用高}}。
-     * 静态图就是整张；动图取第一帧（帧高默认等于图宽，和原版一致），v1 不逐帧播。
-     *
-     * @return 读不到（缺图 / 坏图）返回 {@code null}
-     */
+    /** 可用源区域 {@code {整图宽, 整图高, 取用宽, 取用高}}：静态图为整张，动图只取第一帧（帧高默认同图宽），不逐帧播放；缺图 / 坏图返回 {@code null}。 */
     public static int[] region(final String id) {
         final ResourceLocation location = ResourceLocation.tryParse(id);
         if (location == null) {
@@ -223,16 +195,13 @@ public final class TextureCatalog {
         return new int[]{size[0], size[1], sw, sh};
     }
 
-    /** 这张贴图是不是 {@code .mcmeta} 里带 {@code animation} 的动图。 */
+    /** 是否带 {@code .mcmeta} 动画。 */
     public static boolean isAnimated(final String id) {
         final ResourceLocation location = ResourceLocation.tryParse(id);
         return location != null && animation(location)[0] == 1;
     }
 
-    /**
-     * 读贴图旁边的 {@code .png.mcmeta}，只看 {@code animation} 和它的 {@code height}。
-     * 结果按 id 缓存；资源重载时随目录一起清空。
-     */
+    /** 读取 {@code .mcmeta} 的 {@code animation.height}，按 id 缓存，资源重载时清空。 */
     private static int[] animation(final ResourceLocation location) {
         final String key = location.toString();
         final int[] cached = ANIMATED.get(key);
@@ -262,7 +231,7 @@ public final class TextureCatalog {
                         result = new int[]{1, Math.max(0, height)};
                     }
                 } catch (final Exception ignored) {
-                    // 坏 mcmeta 当静态图处理，不刷日志
+                    // 损坏的 mcmeta 按静态图处理
                 }
             }
         }

@@ -19,7 +19,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 
-/** 售票机界面：单程票 / 通用票 / 交通卡三个页签，浅色主题；单程票价格来自计费引擎。 */
+/** 售票机界面（浅色主题）：单程票 / 通用票 / 交通卡三个页签，单程票票价来自计费引擎。 */
 public class TicketVendingScreen extends TrdmScreenBase implements TicketResultReceiver {
 
     private static final int TAB_SINGLE = 0;
@@ -153,8 +153,6 @@ public class TicketVendingScreen extends TrdmScreenBase implements TicketResultR
         }
     }
 
-    // ===== 单程票 =====
-
     private void renderSingle(GuiGraphics guiGraphics, float mx, float my) {
         rect(guiGraphics, LIST_X - 6F, 58F, LIST_W + 12F, LIST_BOTTOM - 58F, TicketUi.BORDER);
         rect(guiGraphics, LIST_X - 5F, 59F, LIST_W + 10F, LIST_BOTTOM - 60F, TicketUi.BG_LIGHT);
@@ -266,8 +264,6 @@ public class TicketVendingScreen extends TrdmScreenBase implements TicketResultR
         TicketUi.keypad(this, guiGraphics, RIGHT_X, 334F, mx, my);
     }
 
-    // ===== 通用票 =====
-
     private void renderPasses(GuiGraphics guiGraphics, float mx, float my) {
         text(guiGraphics, Component.translatable("gui.trdm.ticket_machine.all_passes"),
                 LIST_X, 64F, FONT_ROW, TicketUi.TEXT_DARK);
@@ -290,8 +286,6 @@ public class TicketVendingScreen extends TrdmScreenBase implements TicketResultR
         final float hintY = Math.max(244F, 92F + passes.size() * 34F + 10F);
         hintDark(guiGraphics, "gui.trdm.ticket_machine.pass_hint", LIST_X, hintY);
     }
-
-    // ===== 交通卡 =====
 
     private void renderCard(GuiGraphics guiGraphics, float mx, float my) {
         final int topUp = parsePrice();
@@ -329,8 +323,6 @@ public class TicketVendingScreen extends TrdmScreenBase implements TicketResultR
         text(guiGraphics, Component.translatable("gui.trdm.ticket_machine.in_service"),
                 RIGHT_X, 88F, FONT_SUB, 0xFFE0E0E0);
     }
-
-    // ===== 交易信息 =====
 
     private void renderTransaction(GuiGraphics guiGraphics, float mx, float my) {
         text(guiGraphics, Component.translatable("gui.trdm.ticket_machine.transaction"),
@@ -377,8 +369,6 @@ public class TicketVendingScreen extends TrdmScreenBase implements TicketResultR
                 && this.minecraft.player.getMainHandItem().is(Trdm.TRANSIT_CARD_ITEM)
                 && TicketData.hasData(this.minecraft.player.getMainHandItem());
     }
-
-    // ===== 点击 =====
 
     @Override
     protected boolean clickPage(float mx, float my) {

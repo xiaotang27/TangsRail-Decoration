@@ -2,7 +2,6 @@ package top.xiaotang27.trdm.fare.script;
 
 import java.util.List;
 
-/** 脚本的构造辅助（界面默认模板、测试）。 */
 public final class Scripts {
 
     private Scripts() {
@@ -17,7 +16,7 @@ public final class Scripts {
         return script;
     }
 
-    /** 帽子块 + 设置一个统一票价（元）。 */
+    /** 统一票价脚本（元）。 */
     public static FareScript flat(double yuan) {
         final FareScript script = empty();
         final ScriptNode set = new ScriptNode(uniqueId(script, "s"), "set_fare");
@@ -30,7 +29,7 @@ public final class Scripts {
         return script;
     }
 
-    /** 帽子块 + 设置票价 = 一张阶梯表（区间或里程）。 */
+    /** 阶梯表脚本；tableType 为区间或里程。 */
     public static FareScript table(String tableType, List<ScriptTier> tiers) {
         final FareScript script = empty();
         final ScriptNode set = new ScriptNode(uniqueId(script, "s"), "set_fare");
@@ -43,7 +42,7 @@ public final class Scripts {
         return script;
     }
 
-    /** 确保脚本有可用的帽子块（手改 JSON 漏了帽子时兜底）。 */
+    /** 确保有可用帽子块，兜底手改 JSON 漏写。 */
     public static void ensureHat(FareScript script) {
         if (script.node(script.hat) != null && "on_fare".equals(script.node(script.hat).type)) {
             return;

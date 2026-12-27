@@ -6,7 +6,6 @@ import top.xiaotang27.trdm.fare.FareMoney;
 
 import java.util.List;
 
-/** 车票 / 交通卡的悬浮提示。 */
 public final class TicketTooltips {
 
     private TicketTooltips() {

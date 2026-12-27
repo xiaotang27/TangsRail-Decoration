@@ -18,21 +18,14 @@ import java.util.List;
 import java.util.Set;
 
 /**
- * 津滨轻轨风格线路图的 AWT 排版。
- * <p>
- * 参考图 Frame 91（bmt）和 Frame 94（改造），所有比例都按参考图 675 高的画布量：
+ * 津滨轻轨风格线路图的 AWT 排版，比例以 675 px 高参考画布为基准。
  * <ul>
- *     <li>线路是一条粗横线，站名竖排在线上方：汉字逐字直立堆叠、英文旋转 90° 紧贴汉字右侧，
- *     整个「汉字 + 英文」块以站点圆心为中心；</li>
- *     <li>线头一侧是参考图里的斜切箭头：箭头底边与线路下沿齐平，左沿和线路端点重合，
- *     所以视觉上是线路被斜着切了一刀，而不是另外贴一个箭头；</li>
- *     <li>线路图的左右方向和天津地铁样式一致：{@code arrowLeft} 时序号 0 在最右、
- *     序号大的往左排，箭头在最左端，即「前方 = 箭头那一侧 = 序号大的那边」；</li>
- *     <li>bmt：换乘站用虚线引出小线路牌，图例中英双语；</li>
- *     <li>改造：换乘站用竖色旗 + 「换乘X号线」文字，图例中文、字号比 bmt 大一档，
- *     复用现有站名牌素材。</li>
+ *   <li>站名竖排在线路上方：汉字直立堆叠，英文旋转 90° 紧贴右侧，中英文整体以站点圆心居中。</li>
+ *   <li>线头为斜切箭头：底边与线路下沿齐平、左沿与线路端点重合，视觉上是线路被斜切而非另贴箭头。</li>
+ *   <li>方向同天津地铁：{@code arrowLeft} 时序号 0 在最右、往左递增，箭头在最左；前方 = 箭头侧 = 序号大的一侧。</li>
+ *   <li>bmt 换乘用虚线引出小线路牌、双语图例；改造版用竖色旗 +「换乘X号线」与中文图例。</li>
+ *   <li>站距、图标、字号按参考比例；吊板过窄时只缩字号，不横向拉伸。</li>
  * </ul>
- * 站距、图标、字号都按参考图比例算；吊板太窄时字号跟着缩，不横向拉伸。
  */
 public final class TrdmJinbinRouteMap {
 
@@ -41,62 +34,59 @@ public final class TrdmJinbinRouteMap {
     private static final int PASSED_COLOR = 0xFF8B8B8B;
     private static final int LEADER_COLOR = 0xFF9A9A9A;
 
-    // ===== 参考图（675 高）比例 =====
+    // 参考图（675 高）比例
 
-    /** 线路中心线（Frame 91 / Frame 94）。 */
+    /** 线路中心线 y（bmt / 改造）。 */
     private static final float LINE_Y_BMT = 376F / 675F;
     private static final float LINE_Y_TRT = 328F / 675F;
-    /** 线路粗细（参考图 363–389 共 27 px）。 */
     private static final float LINE_THICKNESS = 27F / 675F;
-    /** 站点图标直径（参考图 49 px）。 */
     private static final float MARKER = 49F / 675F;
 
-    /** 线路图箭头素材（bmt_linehead，84×61）的墨迹尺寸。 */
+    /** 箭头素材 bmt_linehead 的墨迹尺寸。 */
     private static final float ARROW_W = 84F / 675F;
     private static final float ARROW_H = 61F / 675F;
-    /** 箭头墨迹左沿到端头站圆心的距离（参考图 1202 → 1356）。 */
+    /** 箭头墨迹左沿到端头站圆心的距离。 */
     private static final float ARROW_LEAD = 154F / 675F;
-    /** 线路本体从箭头左沿再往里收多少，让斜切边完整露出来（参考图 20 px）。 */
+    /** 线路本体从箭头左沿内收，让斜切边完整露出。 */
     private static final float ARROW_LINE_INSET = 20F / 675F;
 
     private static final float MIN_PITCH = 0.19F;
-    /** 参考图站距 164/675；吊板再宽也不把站距拉得比参考图更大。 */
+    /** 站距上限（参考图 164/675）。 */
     private static final float MAX_PITCH = 164F / 675F;
-    /** 整组站点占吊板宽度的比例（两边留白）。 */
+    /** 整组站点占吊板宽度的比例。 */
     private static final float GROUP_WIDTH = 0.86F;
 
-    /** 竖排站名：汉字字号 / 板高（参考图汉字墨高约 37 px、字距约 38 px）。 */
+    /** 竖排站名汉字字号 / 板高（参考图墨高约 37 px）。 */
     private static final float NAME_CN = 42F / 675F;
-    /** 英文旋转后的字高 / 板高（参考图墨迹厚约 17 px）。 */
+    /** 英文旋转后的字高 / 板高（参考图墨厚约 17 px）。 */
     private static final float NAME_EN = 18F / 675F;
     /** 汉字行距 / 字号。 */
     private static final float NAME_CN_LINE = 0.92F;
-    /** 汉字列与英文列之间的缝隙（参考图 4 px）。 */
+    /** 汉字列与英文列间距。 */
     private static final float NAME_COLUMN_GAP = 4F / 675F;
     /** 站名基线到线路上沿（bmt / 改造）。 */
     private static final float NAME_GAP_BMT = 29F / 675F;
     private static final float NAME_GAP_TRT = 21F / 675F;
-    /** 站名块离吊板上沿至少留这么多。 */
+    /** 站名块距吊板上沿的最小留白。 */
     private static final float NAME_TOP_MARGIN = 0.02F;
 
-    /** bmt 换乘小线路牌（参考图 54×37，两块紧挨着）。 */
+    /** bmt 换乘小线路牌尺寸（参考图 54×37）。 */
     private static final float BMT_BADGE_W = 54F / 675F;
     private static final float BMT_BADGE_H = 37F / 675F;
     private static final float BMT_BADGE_GAP = 2F / 675F;
     private static final float BMT_BADGE_TOP = 482F / 675F;
 
-    /** 改造版换乘色旗：每条线路一条，30 宽（参考图两条线共 60 宽），从线中心往下挂 127。 */
+    /** 改造版换乘色旗：每线 30 宽，自线路中心向下挂 127。 */
     private static final float TRT_FLAG_UNIT_W = 30F / 675F;
     private static final float TRT_FLAG_H = 127F / 675F;
     private static final float TRT_TEXT_GAP = 18F / 675F;
     private static final float TRT_TEXT_CN = 32F / 675F;
     private static final float TRT_TEXT_EN = 19F / 675F;
 
-    /** bmt 图例整条素材（Group 49）：宽 774 px，高度按 37/675 板高画。 */
+    /** bmt 图例素材（Group 49）：宽 774 px，高 37/675 板高。 */
     private static final float BMT_LEGEND_IMAGE_W = 774F;
     private static final float BMT_LEGEND_CENTER = 0.925F;
 
-    /** 改造版图例（只有中文；比 bmt 那套大一点，但整体收小一档）。 */
     private static final float TRT_LEGEND_ICON = 0.060F;
     private static final float TRT_LEGEND_CN = 0.058F;
     private static final float TRT_LEGEND_SWATCH_W = 0.146F;
@@ -109,10 +99,7 @@ public final class TrdmJinbinRouteMap {
     private TrdmJinbinRouteMap() {
     }
 
-    /**
-     * 信息完整所需的最小宽高比：站距压到 {@link #MIN_PITCH} 时。
-     * 渲染端拿它决定要不要向旁边的滑动门吊板借位。
-     */
+    /** 站距压到 {@link #MIN_PITCH} 时所需的最小宽高比；用于决定是否向邻接滑动门吊板借位。 */
     public static float minimumAspect(int stationCount, boolean arrowLeft, int style) {
         final float content = MIN_PITCH * Math.max(0, stationCount - 1);
         return Math.max(2.4F, content + ARROW_LEAD + 0.32F);
@@ -146,7 +133,7 @@ public final class TrdmJinbinRouteMap {
         final int routeColor = model.routeColor() | 0xFF000000;
         final int current = Math.max(0, Math.min(count - 1, model.currentIndex()));
 
-        // 只铺「这块玻璃吊板」的白色底，借来的滑动门那一截留透明
+        // 只铺本吊板的白色底，借来的滑动门段留透明
         final float runLeft = width * clamp01(runLeftFraction);
         final float runRight = width - width * clamp01(runRightFraction);
         graphics.setColor(new Color(0xFFFFFFFF, true));
@@ -161,52 +148,48 @@ public final class TrdmJinbinRouteMap {
         final float lineTop = lineY - thickness / 2F;
         final float lineBottom = lineY + thickness / 2F;
 
-        // ===== 站距：固定比例，吊板更宽时最多摊到 MAX_PITCH，整组水平居中 =====
+        // 站距固定比例，最宽摊到 MAX_PITCH，整组居中
         final float available = Math.max(1F, width * GROUP_WIDTH);
         final float fitPitch = count > 1 ? available / (count - 1) : 0F;
         final float pitch = count > 1 ? Math.min(fitPitch, height * MAX_PITCH) : 0F;
         final float squeeze = fitPitch > 0F && fitPitch < height * MIN_PITCH
                 ? Math.max(0.35F, fitPitch / (height * MIN_PITCH)) : 1F;
         final float groupWidth = pitch * (count - 1);
-        // 整组（含箭头那一侧的伸出、末端半个站点图标）水平居中，和参考图一样
+        // 整组（含箭头侧伸出与末端半个图标）水平居中
         final float leading = height * ARROW_LEAD;
-        // 端头站那一侧的内容边界就是圆形图标的右/左沿
         final float trailing = marker * 0.5F;
         final float originX = (width - (leading + groupWidth + trailing)) / 2F;
         final float groupLeft = arrowLeft ? originX + leading : originX + trailing;
         final float[] xs = new float[count];
         for (int i = 0; i < count; i++) {
-            // 和天津地铁样式一致：前方 = 箭头那一侧 = 序号大的那边。
-            // arrowLeft 时序号 0 在最右，序号往左递增；arrowRight 反过来。
+            // 前方 = 箭头侧 = 序号大的一侧；arrowLeft 时序号从右往左递增
             xs[i] = arrowLeft ? groupLeft + groupWidth - pitch * i : groupLeft + pitch * i;
         }
 
-        // ===== 线路 =====
         final float firstX = xs[0];
         final float lastX = xs[count - 1];
         final float leftMost = Math.min(firstX, lastX);
         final float rightMost = Math.max(firstX, lastX);
-        // 没有箭头的那一端是始发/终点站：线路收到站点圆心就停，端头被圆形图标整个盖住
+        // 无箭头端为始发/终点站：线路止于圆心，端头由圆形图标盖住
         final float lineLeft = arrowLeft ? leftMost - height * ARROW_LEAD : leftMost;
         final float lineRight = arrowLeft ? rightMost : rightMost + height * ARROW_LEAD;
-        // 箭头那一侧的线头往里收一点，让斜切边露出线路轮廓（参考图的「斜切」就是这样来的）
+        // 箭头侧线头内收，让斜切边露出轮廓
         final float drawLeft = arrowLeft ? lineLeft + height * ARROW_LINE_INSET : lineLeft;
         final float drawRight = arrowLeft ? lineRight : lineRight - height * ARROW_LINE_INSET;
         graphics.setColor(new Color(routeColor, true));
         graphics.fillRect(Math.round(drawLeft), Math.round(lineTop),
                 Math.max(1, Math.round(drawRight - drawLeft)), Math.max(1, Math.round(thickness)));
 
-        // ===== 换乘信息（先画，站点图标后画会盖住旗子 / 引线顶端）=====
+        // 换乘信息先画，站点图标会盖住其顶端
         if (retrofit) {
             drawTrtInterchange(graphics, height, stations, xs, lineY, marker, pitch, squeeze);
         } else {
             drawBmtInterchange(graphics, height, stations, xs, lineY, marker, squeeze);
         }
 
-        // ===== 箭头（底边和线路下沿齐平，左沿就是线路端点）=====
+        // 箭头：底边与线路下沿齐平，左沿即线路端点
         drawArrowWing(graphics, height, routeColor, lineLeft, lineRight, lineBottom, arrowLeft);
 
-        // ===== 站名 =====
         final float nameBottom = lineTop - height * (retrofit ? NAME_GAP_TRT : NAME_GAP_BMT);
         final float nameScale = fitNameScale(graphics, height, nameBottom, pitch, stations, squeeze);
         for (int i = 0; i < count; i++) {
@@ -214,13 +197,11 @@ public final class TrdmJinbinRouteMap {
             drawVerticalName(graphics, height, xs[i], nameBottom, nameScale, stations.get(i), color);
         }
 
-        // ===== 站点图标 =====
         for (int i = 0; i < count; i++) {
             final BufferedImage icon = markerImage(stations.get(i), i, count, current, arrowLeft, routeColor, retrofit);
             TrdmSignAssets.drawSprite(graphics, icon, xs[i], lineY, marker);
         }
 
-        // ===== 图例 =====
         if (retrofit) {
             drawTrtLegend(graphics, width, height, stations, current, routeColor, runLeft, runRight, arrowLeft);
         } else {
@@ -231,8 +212,6 @@ public final class TrdmJinbinRouteMap {
     private static float clamp01(float value) {
         return Math.max(0F, Math.min(1F, value));
     }
-
-    // ===== 线路箭头 / 站点图标 =====
 
     private static void drawArrowWing(Graphics2D graphics, float height, int routeColor, float lineLeft,
                                       float lineRight, float lineBottom, boolean arrowLeft) {
@@ -286,7 +265,7 @@ public final class TrdmJinbinRouteMap {
         return imageOf(TrdmSignAssets.BMT_NEXT_STATION, false);
     }
 
-    /** 行进方向上的「已驶过」：arrowLeft 时序号往左递增，序号小于本站的在身后。 */
+    /** 是否已驶过：arrowLeft 时序号小于本站的已驶过，arrowRight 时相反。 */
     private static boolean passed(int index, int current, boolean arrowLeft) {
         return arrowLeft ? index < current : index > current;
     }
@@ -316,12 +295,10 @@ public final class TrdmJinbinRouteMap {
         return sprite == null ? null : sprite.image();
     }
 
-    // ===== 竖排站名 =====
-
     private static float fitNameScale(Graphics2D graphics, float height, float nameBottom, float pitch,
                                       List<TrdmRouteMap.Station> stations, float squeeze) {
         float scale = squeeze;
-        // 名字底边固定在线路上方，往上最多占到吊板上沿留一点白
+        // 站名底边在线路上方，向上最多到吊板上沿留白
         final float availableHeight = Math.max(1F, nameBottom - height * NAME_TOP_MARGIN);
         final float cnSize = height * NAME_CN;
         final float enSize = height * NAME_EN;
@@ -358,7 +335,7 @@ public final class TrdmJinbinRouteMap {
         final String english = station.english() == null ? "" : station.english();
         final int chars = chinese.length();
 
-        // 「汉字列 + 英文列」整体以站点圆心为中心：参考图里汉字略偏左、英文紧贴右侧
+        // 中英文整列以站点圆心为中心：汉字略偏左，英文紧贴右侧
         final float cnWidth = cnSize * 0.96F;
         final float enThickness = enSize * 0.95F;
         final float gap = height * NAME_COLUMN_GAP;
@@ -381,7 +358,7 @@ public final class TrdmJinbinRouteMap {
             final FontMetrics enMetrics = graphics.getFontMetrics(enFont);
             final float englishWidth = textWidth(graphics, english, enFont);
             final AffineTransform old = graphics.getTransform();
-            // 旋转 90°：英文从上方往下读；底端和最后一个汉字对齐，整列紧贴汉字右边
+            // 英文旋转 90° 自上而下，底端与最后一个汉字对齐，紧贴右侧
             graphics.translate(blockLeft + cnWidth + gap + enMetrics.getDescent(),
                     bottom - englishWidth + cnSize * 0.08F);
             graphics.rotate(Math.PI / 2);
@@ -391,8 +368,6 @@ public final class TrdmJinbinRouteMap {
             graphics.setTransform(old);
         }
     }
-
-    // ===== bmt 换乘：虚线 + 小线路牌 =====
 
     private static void drawBmtInterchange(Graphics2D graphics, float height, List<TrdmRouteMap.Station> stations,
                                            float[] xs, float lineY, float marker, float squeeze) {
@@ -453,8 +428,6 @@ public final class TrdmJinbinRouteMap {
         }
     }
 
-    // ===== 改造版换乘：竖色旗 + 换乘文字 =====
-
     private static void drawTrtInterchange(Graphics2D graphics, float height, List<TrdmRouteMap.Station> stations,
                                            float[] xs, float lineY, float marker, float pitch, float squeeze) {
         final float flagH = height * TRT_FLAG_H;
@@ -467,7 +440,7 @@ public final class TrdmJinbinRouteMap {
             if (interchange.isEmpty()) {
                 continue;
             }
-            // 换乘旗宽度一律按单线换乘算（多线只在同一宽度里分色条），不管换乘几条线都一样宽
+            // 旗宽固定按单线算，多线仅在同一宽度内分色条
             final float flagW = height * TRT_FLAG_UNIT_W;
             final float left = xs[i] - flagW / 2F;
             final float band = flagW / interchange.size();
@@ -559,11 +532,8 @@ public final class TrdmJinbinRouteMap {
         return builder.toString();
     }
 
-    // ===== 图例 =====
-
     private static void drawBmtLegend(Graphics2D graphics, int width, int height, float runLeft, float runRight) {
-        // 整条图例直接用 Group 49 素材（774×37，透明底），和参考图一字不差：
-        // 高度 37/675 板高、右对齐、垂直中心 0.925 板高
+        // 整条图例用 Group 49 素材（774×37，透明底）：高 37/675 板高、右对齐、垂直中心 0.925 板高
         final TrdmSignAssets.Sprite legend = TrdmSignAssets.sprite(TrdmSignAssets.BMT_LEGEND);
         if (legend == null) {
             return;
@@ -613,13 +583,12 @@ public final class TrdmJinbinRouteMap {
         graphics.drawString("图例：", x, baseline);
         x += textWidth(graphics, "图例：", cnFont) + iconGap;
 
-        // 当前站
         TrdmSignAssets.drawSprite(graphics, TrdmSignAssets.recoloredBody(
                 TrdmSignAssets.TRT_BMT_THIS_STATION, routeColor, !arrowLeft), x + icon / 2F, centerY, icon);
         x += icon + iconGap;
         x = trtLegendLabel(graphics, x, baseline, "当前站", cnFont, cnSize) + itemGap;
 
-        // 换乘站：用线路图里真实出现过的换乘圈
+        // 换乘站图标取自线路图中实际出现过的换乘圈（去重）
         final List<BufferedImage> transferIcons = new ArrayList<>();
         final Set<String> seen = new LinkedHashSet<>();
         for (final TrdmRouteMap.Station station : stations) {
@@ -644,12 +613,10 @@ public final class TrdmJinbinRouteMap {
         x += icon * transferIcons.size() + iconGap;
         x = trtLegendLabel(graphics, x, baseline, "换乘站", cnFont, cnSize) + itemGap;
 
-        // 始终站
         TrdmSignAssets.drawSprite(graphics, imageOf(TrdmSignAssets.HEAD_TAIL, false), x + icon / 2F, centerY, icon);
         x += icon + iconGap;
         x = trtLegendLabel(graphics, x, baseline, "始终站", cnFont, cnSize) + itemGap;
 
-        // 前方到站 / 驶过车站
         x = drawSwatch(graphics, x, centerY, swatchW, swatchH, routeColor, iconGap);
         x = trtLegendLabel(graphics, x, baseline, "前方到站", cnFont, cnSize) + itemGap;
         x = drawSwatch(graphics, x, centerY, swatchW, swatchH, 0xFF8B8B8B, iconGap);
@@ -691,8 +658,6 @@ public final class TrdmJinbinRouteMap {
         }
         return x + width + gap;
     }
-
-    // ===== 字体 =====
 
     private static float textWidth(Graphics2D graphics, String text, Font font) {
         if (text == null || text.isEmpty()) {

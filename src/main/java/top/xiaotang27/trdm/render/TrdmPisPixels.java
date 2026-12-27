@@ -7,22 +7,13 @@ import top.xiaotang27.trdm.mixin.NativeImageAccessor;
 import java.awt.image.BufferedImage;
 import java.nio.IntBuffer;
 
-/**
- * {@link BufferedImage} → {@link NativeImage} 的整块拷贝。
- * <p>
- * 原来的写法是「{@code getRGB} 一次 + 逐像素 {@code setPixelRGBA}」，每块 768×432 的版面
- * 要调 33 万次带边界检查的方法。这里把像素先换好通道放进一个复用的 {@code int[]}，
- * 再整块写进 NativeImage 的原生内存（一次 memcpy），渲染线程上的开销小一个数量级。
- * <p>
- * 通道交换和原来的写法逐位一致：NativeImage RGBA 在小端内存里的 int 是 {@code AABBGGRR}，
- * 所以把 ARGB 的 R/B 换位。
- */
+/** 在复用的 {@code int[]} 中换通道后将 {@link BufferedImage} 整块拷贝到 {@link NativeImage}，避免逐像素写入；小端 RGBA 的 int 为 {@code AABBGGRR}，故交换 ARGB 的 R/B。 */
 public final class TrdmPisPixels {
 
     private TrdmPisPixels() {
     }
 
-    /** 新建一张和图片同尺寸的 RGBA NativeImage（调用方负责 {@link NativeImage#close()}）。 */
+    /** 新建同尺寸 RGBA NativeImage，调用方负责 {@link NativeImage#close()}。 */
     public static NativeImage create(BufferedImage source) {
         final NativeImage target = new NativeImage(NativeImage.Format.RGBA,
                 source.getWidth(), source.getHeight(), false);
@@ -30,12 +21,7 @@ public final class TrdmPisPixels {
         return target;
     }
 
-    /**
-     * 把整张图片写进 NativeImage（尺寸必须一致）。
-     *
-     * @param scratch 复用的像素缓冲；不够大或为 {@code null} 时新建，并作为返回值带回去给下次用
-     * @return 这次实际用的像素缓冲（调用方存起来，下一次传回来）
-     */
+    /** 将整张图写入同尺寸 NativeImage；{@code scratch} 为可复用缓冲，不足或为 {@code null} 时新建并作为返回值交还。 */
     public static int[] fill(NativeImage target, BufferedImage source, int[] scratch) {
         final int width = source.getWidth();
         final int height = source.getHeight();
@@ -57,7 +43,7 @@ public final class TrdmPisPixels {
             final IntBuffer buffer = MemoryUtil.memIntBuffer(address, count);
             buffer.put(scratch, 0, count);
         } else {
-            // 理论上不会走到；万一拿不到地址，退回逐像素写入（慢但不会画错）
+            // 拿不到原生地址时退回逐像素写入（慢但结果一致）。
             for (int y = 0; y < height; y++) {
                 for (int x = 0; x < width; x++) {
                     target.setPixelRGBA(x, y, scratch[y * width + x]);

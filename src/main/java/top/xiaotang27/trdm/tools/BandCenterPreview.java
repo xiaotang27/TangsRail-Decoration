@@ -10,13 +10,10 @@ import java.awt.image.BufferedImage;
 import java.nio.file.Files;
 import java.nio.file.Path;
 
-/**
- * 一次性小工具：不开游戏，直接离线烘焙几张装饰带预览图，用来对版面（人字间距、中央图大小）。
- * <p>
- */
+/** 离线烘焙装饰带预览图，用于核对版面（人字间距、中央图大小）。 */
 public final class BandCenterPreview {
 
-    /** 只有人字纹的样式是透明底，预览时垫一层玻璃灰，方便看效果。 */
+    /** 仅人字纹样式为透明底，预览时垫玻璃灰底。 */
     private static final int GLASS_BACKDROP = 0x8A9AA6;
 
     private BandCenterPreview() {
@@ -30,9 +27,8 @@ public final class BandCenterPreview {
         final Path outDir = Path.of("build/preview");
         Files.createDirectories(outDir);
 
-        // 装饰带按「合并后的一组玻璃」分段，所以这里的比例就是「组里几格玻璃」：
-        // 宽 = 格数 - 两端各 1/16，高 = 1/6 格 → 宽高比 = (格数 - 0.125) / (1/6) = 6 × 格数 - 0.75
-        // 1 格 5.25 / 2 格 11.25 / 3 格 17.25 / 6 格 35.25
+        // 装饰带按合并后的一组玻璃分段：宽 = 格数 - 两端各 1/16，高 = 1/6 格，
+        // 宽高比 = (格数 - 0.125) / (1/6) = 6 × 格数 - 0.75 → 1/2/3/6 格为 5.25/11.25/17.25/35.25。
         final float[] aspects = {5.25F, 11.25F, 17.25F, 35.25F};
         final int[] colors = {0x8E2A9C, 0x0075C2, 0xD4001C};
         for (final float aspect : aspects) {

@@ -7,10 +7,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 
-/**
- * 一次性小工具：沿水平/垂直方向扫一条线，把颜色按类归并成「区间」打印出来，
- * 用来精确量参考图里线宽、圆点直径、站距、色块位置这些尺寸（不靠眼睛估）。
- */
+/** 沿水平/垂直方向扫一条线，把颜色归并成区间打印，用于精确量取线宽、直径、站距、色块位置等尺寸。 */
 public final class PixelScan {
 
     private PixelScan() {

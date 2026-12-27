@@ -10,10 +10,7 @@ import net.minecraft.world.phys.shapes.CollisionContext;
 import net.minecraft.world.phys.shapes.VoxelShape;
 import top.xiaotang27.trdm.Trdm;
 
-/**
- * 显示屏柱：单独一格的立杆（模型 {@code rv_pids_pole_extended.json}，0~24 像素、1.5 格高），
- * 用来把上面的 PIS 屏幕架高。和 JCM 的 {@code rv_pids_pole} 一样，纯模型方块、没有方块实体。
- */
+/** 显示屏柱：一格立杆（模型 rv_pids_pole_extended.json，0~24 像素、1.5 格高），用于架高 PIS 屏幕；与 JCM 的 rv_pids_pole 一样是纯模型方块，无方块实体。 */
 public class BlockTrdmPisPole extends Block {
 
     public BlockTrdmPisPole() {

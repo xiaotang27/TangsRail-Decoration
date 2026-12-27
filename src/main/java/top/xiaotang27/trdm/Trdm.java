@@ -71,84 +71,67 @@ import top.xiaotang27.trdm.server.ServerStopOffsets;
 import top.xiaotang27.trdm.control.PsdManualHold;
 import top.xiaotang27.trdm.net.TrdmControlNetwork;
 
-/**
- * TangsRail Decoration (TRD) — 主入口。
- * <p>
- */
+/** TangsRail Decoration (TRD) 主入口。 */
 public class Trdm implements ModInitializer {
 
     public static final String MOD_ID = "trdm";
     public static final Logger LOGGER = LoggerFactory.getLogger("TangsRail Decoration");
 
-    /** 旧存档门楣 side 迁移队列：区块加载时只入队，服务器 tick 再写方块。 */
+    /** 旧存档门楣 side 迁移队列：区块加载时入队，服务器 tick 写回。 */
     private static final java.util.Queue<HeaderKey> PENDING_HEADER_FIXES = new java.util.ArrayDeque<>();
-    /**
-     * 旧存档里已经装了灯、但方块状态还没有 {@code lit} 位的门楣 / 延伸板：
-     * 区块加载时只入队，等服务器 tick 再把状态补成发光的；已经亮的灯也会 checkBlock 一次，
-     * 让光照引擎按当前发光等级重算（旧版本存下来的光数据可能还是旧的等级）。
-     */
+    /** 旧存档已装灯但缺 {@code lit} 位或光照等级未同步的门楣/延伸板；tick 时补写并重算光照。 */
     private static final java.util.Queue<LightKey> PENDING_LIGHT_FIXES = new java.util.ArrayDeque<>();
 
-    // 方块：一套门扇、玻璃、端头玻璃，外加一格门楣
     public static final BlockTrdmPSDDoor PSD_DOOR_1 = new BlockTrdmPSDDoor();
     public static final BlockTrdmPSDGlass PSD_GLASS_1 = new BlockTrdmPSDGlass();
     public static final BlockTrdmPSDGlassEnd PSD_GLASS_END_1 = new BlockTrdmPSDGlassEnd();
     public static final BlockTrdmPSDTop PSD_TOP = new BlockTrdmPSDTop();
-    /** 屏蔽门集控装置：刷子右键选站台，空手右键开关该站台所有屏蔽门。 */
+    /** 屏蔽门集控装置：刷子右键选站台，空手右键开关该站台全部门。 */
     public static final BlockTrdmPSDControl PSD_CONTROL = new BlockTrdmPSDControl();
-    /** 站名牌：显示本站 / 下一站 / 线路色带，刷子右键选站台。 */
+    /** 站名牌：显示本站/下一站/线路色带，刷子右键选站台。 */
     public static final BlockTrdmStationSign STATION_SIGN = new BlockTrdmStationSign();
-    /** 大站名牌：深灰横牌，标志 + 线路编号 + 站名 + 出口字母；站 / ZHAN 与无障碍电梯牌都在刷子菜单里切。 */
+    /** 大站名牌：深灰横牌，站名/出口字母/电梯牌等由刷子菜单切换。 */
     public static final BlockTrdmBigStationSign BIG_SIGN_1 = new BlockTrdmBigStationSign();
-    /** 悬挂式站外站名牌：内容同上，吊在天花板下，单面有字、自发光。 */
+    /** 悬挂式站外站名牌：内容同大站名牌，吊顶、单面发光。 */
     public static final BlockTrdmHungBigSign HUNG_SIGN = new BlockTrdmHungBigSign();
-    /** PIS 乘客信息屏：16:9 吊挂横屏，内容由 MTR3 到站数据实时绘制。 */
+    /** PIS 乘客信息屏：16:9 吊挂横屏，按 MTR3 到站数据实时绘制。 */
     public static final BlockTrdmPis PIS = new BlockTrdmPis();
-    /** 显示屏柱：单独一格的立杆，用来把 PIS 架高。 */
     public static final BlockTrdmPisPole PIS_POLE = new BlockTrdmPisPole();
-    /** 站外线路导向牌：灯箱吊牌，内容 = 箭头 + 地铁标志 + 线路标签 / 「地铁 Metro」。 */
     public static final BlockTrdmLineGuideSign LINE_GUIDE_SIGN = new BlockTrdmLineGuideSign();
-    /** 站外导向牌杆：单独一格的立杆，用来把导向牌抬到 3 米以上。 */
+    /** 单格导向牌立杆，把牌体抬到 3 米以上。 */
     public static final BlockTrdmLineGuideSignPole LINE_GUIDE_SIGN_POLE = new BlockTrdmLineGuideSignPole();
-    /** 立式信息牌：方座 + 立杆 + 斜面板，面板内容由刷子右键的编辑器生成。 */
+    /** 立式信息牌：方座、立杆与斜面板，内容由刷子右键的编辑器编辑。 */
     public static final BlockTrdmStandingInfoBoard STANDING_INFO_BOARD = new BlockTrdmStandingInfoBoard();
-    /** 乘客咨询显示屏（样式 2）：单格、背靠背双面，版面管线与 PIS 共用。 */
+    /** 乘客咨询屏（样式 2）：单格背靠背双面，共用 PIS 版面管线。 */
     public static final BlockTrdmPis2 PIS_2 = new BlockTrdmPis2();
-    /** 盲道砖：贴在地面的薄贴片，按四邻自动在「线」和「点」之间切换。 */
+    /** 贴地薄盲道砖：按四邻在「线」与「点」间自动切换。 */
     public static final BlockTrdmTactilePaving TACTILE_PAVING = new BlockTrdmTactilePaving();
-    /** 盲道台阶：半格高（8px）的盲道砖，连接逻辑与贴地盲道一致。 */
+    /** 半格高（8px）盲道台阶，连接逻辑同贴地盲道。 */
     public static final BlockTrdmTactilePavingStep TACTILE_PAVING_STEP = new BlockTrdmTactilePavingStep();
-    /** 隔离带：四邻自动拼成「杆 隔离带 - 中部 - 隔离带 杆」，拐角/丁字/十字自动出杆。 */
+    /** 隔离带：四邻自动拼接，拐角/丁字/十字自动出杆。 */
     public static final BlockTrdmIsolationBarrier ISOLATION_BARRIER = new BlockTrdmIsolationBarrier();
-    /** 屏蔽门端门：玻璃面板 + 上方不动门楣。 */
     public static final BlockTrdmPSDEndGate PSD_END_GATE = new BlockTrdmPSDEndGate();
-    /** 纯技术方块：只为把端门门扇的 4 个模型烘进模型管理器，永远不会被放置、也没有物品。 */
+    /** 纯技术方块：仅供烘焙端门门扇的 4 个模型，不可放置、无物品。 */
     public static final BlockTrdmEndGateModels PSD_END_GATE_MODELS = new BlockTrdmEndGateModels();
-    /** 售票机：右键打开售票界面。 */
     public static final BlockTicketVendingMachine TICKET_VENDING_MACHINE = new BlockTicketVendingMachine();
-    /** 客服终端：右键打开客服界面。 */
     public static final BlockCustomerServiceTerminal CUSTOMER_SERVICE_TERMINAL = new BlockCustomerServiceTerminal();
-    /** 高站台门延伸板：在门楣高度把门楣往两侧/拐角延伸，直线 / 转角 / 拐弯后自动换门楣模型。 */
+    /** 高站台延伸板：沿门楣高度延伸，直线/转角自动换模型。 */
     public static final BlockTrdmPSDExtension PSD_EXTENSION = new BlockTrdmPSDExtension();
-    /** 墙上的荧光灯管：可独立贴天花板 / 墙面，也可贴装到门楣 / 延伸板上。 */
+    /** 墙上荧光灯管：可贴天花板/墙面，也可装到门楣/延伸板上。 */
     public static final BlockTrdmWallLight WALL_LIGHT = new BlockTrdmWallLight();
-    /** 大理石地板（样式 1）：深灰斑点石材，普通整方块。 */
     public static final BlockTrdmMarbleFloor MARBLE_FLOOR_1 = new BlockTrdmMarbleFloor();
-    /** 大理石地板（样式 2）：米白大理石，普通整方块。 */
     public static final BlockTrdmMarbleFloor MARBLE_FLOOR_2 = new BlockTrdmMarbleFloor();
-    /** 天花板：穿孔金属吊顶板，普通整方块。 */
     public static final BlockTrdmCeiling CEILING = new BlockTrdmCeiling();
-    /** 半砖版本：原版 SlabBlock（上下两半 / 两片合体 / 含水）。 */
+    /** 半砖版：原版 SlabBlock（双半砖合体、含水）。 */
     public static final BlockTrdmDecorativeSlab MARBLE_FLOOR_1_SLAB = BlockTrdmDecorativeSlab.stone();
     public static final BlockTrdmDecorativeSlab MARBLE_FLOOR_2_SLAB = BlockTrdmDecorativeSlab.stone();
     public static final BlockTrdmDecorativeSlab CEILING_SLAB = BlockTrdmDecorativeSlab.metal();
-    /** 薄板版本：1/16 格厚的贴面，点底面吊顶、点顶面铺地。 */
+    /** 1/16 格厚薄板：点底面吊顶，点顶面铺地。 */
     public static final BlockTrdmDecorativePlate MARBLE_FLOOR_1_PLATE = BlockTrdmDecorativePlate.stone();
     public static final BlockTrdmDecorativePlate MARBLE_FLOOR_2_PLATE = BlockTrdmDecorativePlate.stone();
     public static final BlockTrdmDecorativePlate CEILING_PLATE = BlockTrdmDecorativePlate.metal();
-    /** 屏蔽门端门：门楣 + 可旋开的门 + 固定玻璃。 */
 
-    // 物品（与 MTR 一致：门楣没有独立物品，用玻璃物品放置）
+    // 与 MTR 一致：门楣无独立物品，用玻璃物品放置。
     public static final ItemTrdmPSD PSD_DOOR_ITEM_1 = new ItemTrdmPSD(ItemTrdmPSD.Kind.DOOR);
     public static final ItemTrdmPSD PSD_GLASS_ITEM_1 = new ItemTrdmPSD(ItemTrdmPSD.Kind.GLASS);
     public static final ItemTrdmPSD PSD_GLASS_END_ITEM_1 = new ItemTrdmPSD(ItemTrdmPSD.Kind.GLASS_END);
@@ -157,9 +140,7 @@ public class Trdm implements ModInitializer {
     public static final Item BIG_SIGN_ITEM_1 = new ItemTrdmBigSign(BIG_SIGN_1);
     public static final Item HUNG_SIGN_ITEM = new ItemTrdmBigSign(HUNG_SIGN);
     public static final Item PIS_ITEM = new BlockItem(PIS, new Item.Properties());
-    /** 两个新方块都不要 tooltip，所以是普通 BlockItem（不用 ItemTrdmBigSign 那种子类）。 */
     public static final Item LINE_GUIDE_SIGN_ITEM = new BlockItem(LINE_GUIDE_SIGN, new Item.Properties());
-    /** 导向牌杆同样是纯 BlockItem（无 tooltip）。 */
     public static final Item LINE_GUIDE_SIGN_POLE_ITEM = new BlockItem(LINE_GUIDE_SIGN_POLE, new Item.Properties());
     public static final Item STANDING_INFO_BOARD_ITEM = new BlockItem(STANDING_INFO_BOARD, new Item.Properties());
     public static final Item PIS_2_ITEM = new BlockItem(PIS_2, new Item.Properties());
@@ -169,21 +150,16 @@ public class Trdm implements ModInitializer {
     public static final Item ISOLATION_BARRIER_ITEM = new BlockItem(ISOLATION_BARRIER, new Item.Properties());
     public static final ItemTrdmPSD PSD_END_GATE_ITEM = new ItemTrdmPSD(ItemTrdmPSD.Kind.END_GATE);
     public static final Item PSD_EXTENSION_ITEM = new BlockItem(PSD_EXTENSION, new Item.Properties());
-    /** 模型 1：墙上的荧光灯管。 */
     public static final Item WALL_LIGHT_ITEM = new ItemTrdmWallLight(WALL_LIGHT, new Item.Properties());
-    /** 模型 2：站台门延伸板顶部灯（不可染色）。 */
     public static final Item PSD_TOP_LIGHT_ITEM = new ItemTrdmPSDLight(ItemTrdmPSDLight.Kind.PLAIN);
-    /** 模型 3：可染色的站台门延伸板顶部灯。 */
     public static final Item PSD_TOP_LIGHT_COLOR_ITEM = new ItemTrdmPSDLight(ItemTrdmPSDLight.Kind.COLOR);
     public static final Item TICKET_VENDING_MACHINE_ITEM =
             new BlockItem(TICKET_VENDING_MACHINE, new Item.Properties());
     public static final Item CUSTOMER_SERVICE_TERMINAL_ITEM =
             new BlockItem(CUSTOMER_SERVICE_TERMINAL, new Item.Properties());
-    /** 两种大理石地板 + 天花板：纯装饰方块，物品就是普通 BlockItem。 */
     public static final Item MARBLE_FLOOR_1_ITEM = new BlockItem(MARBLE_FLOOR_1, new Item.Properties());
     public static final Item MARBLE_FLOOR_2_ITEM = new BlockItem(MARBLE_FLOOR_2, new Item.Properties());
     public static final Item CEILING_ITEM = new BlockItem(CEILING, new Item.Properties());
-    /** 半砖 / 薄板的物品，同样都是普通 BlockItem。 */
     public static final Item MARBLE_FLOOR_1_SLAB_ITEM = new BlockItem(MARBLE_FLOOR_1_SLAB, new Item.Properties());
     public static final Item MARBLE_FLOOR_2_SLAB_ITEM = new BlockItem(MARBLE_FLOOR_2_SLAB, new Item.Properties());
     public static final Item CEILING_SLAB_ITEM = new BlockItem(CEILING_SLAB, new Item.Properties());
@@ -194,7 +170,7 @@ public class Trdm implements ModInitializer {
     public static final Item VARIABLE_TICKET_ITEM = new ItemVariableTicket();
     public static final Item TRANSIT_CARD_ITEM = new ItemTransitCard();
     public static final Item EXIT_TICKET_ITEM = new ItemExitTicket();
-    /** 创造模式物品栏标签页的图标：隐藏物品，只负责给标签页提供这张图，不加入任何物品栏。 */
+    /** 创造标签页图标：只提供图标，不加入物品栏。 */
     public static final Item CREATIVE_TAB_ICON_ITEM = new Item(new Item.Properties().stacksTo(1));
 
     public static BlockEntityType<BlockTrdmPSDDoor.TileEntityTrdmPSDDoor> PSD_DOOR_1_BE;
@@ -322,17 +298,16 @@ public class Trdm implements ModInitializer {
         PSD_END_GATE_BE = Registry.register(BuiltInRegistries.BLOCK_ENTITY_TYPE, id("psd_end_gate"),
                 BlockEntityType.Builder.of(BlockTrdmPSDEndGate.TileEntityTrdmPSDEndGate::new, PSD_END_GATE).build(null));
 
-        // C2S：刷子右键选完站台 → 写回集控装置；门楣外观 / 大站名牌选项同理
+        // C2S：刷子选站台写回集控装置，门楣外观、大站名牌选项同理。
         TrdmControlNetwork.registerServer();
-        // PIS：MTR 没同步到客户端的那部分站台时刻表，单独补发
+        // PIS：补发 MTR 未同步给客户端的站台时刻表。
         PisScheduleNetwork.registerServer();
-        // 票务交易：买票 / 买卡 / 充值 / 补车费
+        // 票务交易：购票、购卡、充值、补车费。
         TicketNetwork.registerServer();
-        // 站台停车位置偏移：服务端校验 + 存档 + 进服同步
+        // 站台停车偏移：服务端校验、存档、进服同步。
         StopOffsetNetwork.registerServer();
-        // 服务端全局 tick：手动开门保持着的时候，每 tick 把门压回开启（列车逻辑改不动它）
+        // 手动保持开门：每 tick 将门压回开启，覆盖列车开关门逻辑。
         PsdManualHold.registerServerTick();
-        // 旧存档的门楣 SIDE_EXTENDED 还是「整排连起来」的旧值；区块加载时按门/玻璃分组重算一次
         registerHeaderSideMigration();
 
         CREATIVE_TAB = Registry.register(BuiltInRegistries.CREATIVE_MODE_TAB, id(MOD_ID),
@@ -391,11 +366,8 @@ public class Trdm implements ModInitializer {
     }
 
     /**
-     * 旧存档迁移：以前门楣的 {@code SIDE_EXTENDED} 是「左右有门楣就连起来」算的，
-     * 所以一整排门/玻璃的门楣 side 都是 left/middle/right，门楣贴图会按整排走。
-     * 现在改成 MTR 原版的门/玻璃分组（一扇门用门的 SIDE，一组玻璃用 SIDE_EXTENDED），
-     * 旧存档里的已放置门楣不会自己重算，因此区块加载时只把门楣位置入队，
-     * 等服务器 tick（区块完全加载后）再重算 —— 不在 CHUNK_LOAD 里直接写方块，避免加载卡死。
+     * 旧存档迁移：门楣 {@code SIDE_EXTENDED} 旧值按整排连续门楣计算，现按 MTR 原版的门/玻璃分组重算。
+     * 区块加载时只入队，等服务器 tick 再写方块，避免在 CHUNK_LOAD 中写方块卡住加载。
      */
     private static void registerHeaderSideMigration() {
         ServerChunkEvents.CHUNK_LOAD.register((world, chunk) -> {
@@ -413,7 +385,7 @@ public class Trdm implements ModInitializer {
             }
         });
         ServerTickEvents.END_SERVER_TICK.register(server -> {
-            // 一 tick 最多处理一批，避免进服第一 tick 一次改太多方块。
+            // 每 tick 最多处理 256 个，避免进服首 tick 一次改太多方块。
             for (int i = 0; i < 256; i++) {
                 final HeaderKey key = PENDING_HEADER_FIXES.poll();
                 if (key == null) {
@@ -432,7 +404,7 @@ public class Trdm implements ModInitializer {
                     level.setBlock(key.pos(), actual, Block.UPDATE_CLIENTS);
                 }
             }
-            // 灯已装好但状态里的 lit 位没同步（旧存档 / 读档顺序）：补一次，让门楣按当前灯等级发光。
+            // 补写旧存档/读档顺序缺失的 lit 位，让门楣按当前灯等级发光。
             for (int i = 0; i < 256; i++) {
                 final LightKey key = PENDING_LIGHT_FIXES.poll();
                 if (key == null) {
@@ -446,8 +418,7 @@ public class Trdm implements ModInitializer {
                     final boolean lit = holder.hasAnyLight();
                     PsdLightHolder.applyLit(level, key.pos(), lit);
                     if (lit) {
-                        // 灯本身没变（lit 已经是 true）时也要让光照引擎按当前 lightLevel 重算一次，
-                        // 否则旧存档里存着的旧等级光数据（15 级）会一直保留。
+                        // lit 已为 true 也要重算光照，否则旧存档残留的 15 级光数据不会更新。
                         level.getLightEngine().checkBlock(key.pos());
                     }
                 }

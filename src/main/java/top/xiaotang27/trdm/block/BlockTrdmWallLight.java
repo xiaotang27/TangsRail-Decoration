@@ -20,27 +20,18 @@ import net.minecraft.world.phys.shapes.VoxelShape;
 import top.xiaotang27.trdm.Trdm;
 
 /**
- * 墙上的荧光灯管（模型 1）。它单独放置时是一个真的方块：
- * <ul>
- *     <li>贴在方块的下表面（吊顶）→ 灯管沿玩家朝向水平布置，模型在格子里居中；</li>
- *     <li>贴在方块的侧面（墙）→ 底座贴墙，灯管水平伸出；</li>
- *     <li>贴在方块的上表面（地面）→ 底座贴地（也允许，主要方便放在低处）。</li>
- * </ul>
- * 模型本身只在方块实体渲染器里画（{@link top.xiaotang27.trdm.render.RenderTrdmWallLight}），
- * 方块状态只存「底座朝哪面」和「灯管沿哪条水平轴」，方块模型的 elements 为空，
- * 但保留 particle 贴图给破坏粒子用。
- * <p>
- * 如果玩家把这件物品点在 TRD 门楣 / 延伸板上，{@link top.xiaotang27.trdm.item.ItemTrdmWallLight}
- * 会改为「贴装到门楣上」，不再放这一格独立方块。
+ * 墙上的荧光灯管（模型 1），单独放置时是真实方块：贴在方块下表面（吊顶）时灯管沿玩家朝向水平布置、居中；贴侧面（墙）时底座贴墙、灯管水平伸出；贴上表面（地面）时底座贴地（也允许，方便放低处）。
+ * 模型只在方块实体渲染器 RenderTrdmWallLight 中绘制；方块状态只存底座朝向（MOUNT）与灯管水平轴（FACING），模型 elements 为空，仅保留 particle 贴图用于破坏粒子。
+ * 若点在 TRD 门楣 / 延伸板上，ItemTrdmWallLight 会改为贴装到门楣，不再放这一格独立方块。
  */
 public class BlockTrdmWallLight extends Block implements EntityBlockMapper {
 
-    /** 底座贴在哪一面：UP = 吊顶、DOWN = 地面、其余 = 那面墙。 */
+    /** 底座贴在哪面：UP = 吊顶、DOWN = 地面、其余 = 墙面。 */
     public static final EnumProperty<EnumMount> MOUNT = EnumProperty.create("mount", EnumMount.class);
-    /** 灯管的水平走向（只对吊顶 / 地面有意义；贴墙时由 MOUNT 决定）。 */
+    /** 灯管水平走向；仅吊顶 / 地面有意义，贴墙时由 MOUNT 决定。 */
     public static final DirectionProperty FACING = BlockStateProperties.HORIZONTAL_FACING;
 
-    /** 灯管本体只有约 0.8 像素粗；选中框 / 碰撞箱按模型实际占的那一条薄片给。 */
+    /** 灯管本体约 0.8 像素粗，选中框 / 碰撞箱按模型实际占用的薄片给。 */
     private static final double TUBE_EDGE = 0.85D / 16.0D;
     private static final double TUBE_Y0 = 7.5D / 16.0D;
     private static final double TUBE_Y1 = 8.5D / 16.0D;
@@ -58,10 +49,7 @@ public class BlockTrdmWallLight extends Block implements EntityBlockMapper {
         builder.add(MOUNT, FACING);
     }
 
-    /**
-     * 放置时把「底座贴在点击面的反方向」：点方块的下表面 → 新方块在下面、底座朝上（吊顶），
-     * 点侧面 → 底座朝向被点的那一格（墙），点上表面 → 底座朝下（地面）。
-     */
+    /** 底座贴在点击面的反方向：点下表面 → 底座朝上（吊顶）；点侧面 → 朝被点的墙；点上表面 → 朝下（地面）。 */
     @Override
     public BlockState getStateForPlacement(BlockPlaceContext context) {
         final Direction mount = context.getClickedFace().getOpposite();
@@ -70,11 +58,7 @@ public class BlockTrdmWallLight extends Block implements EntityBlockMapper {
                 .setValue(FACING, context.getHorizontalDirection());
     }
 
-    /**
-     * 选中框 / 碰撞箱和模型的朝向一致：
-     * 吊顶 / 地面时灯管沿 {@link #FACING} 的水平轴铺满整格；贴墙时灯管沿墙面铺满，
-     * 厚度只占底座到灯管外沿那一条。之前吊顶的框固定按 z 向给，横着放时就会和模型错 90°。
-     */
+    /** 选中框 / 碰撞箱与模型朝向一致：吊顶 / 地面时灯管沿 {@link #FACING} 的水平轴铺满整格；贴墙时沿墙面铺满，厚度只占底座到灯管外沿那一条。 */
     @Override
     public VoxelShape getShape(BlockState state, BlockGetter level, BlockPos pos, CollisionContext context) {
         final boolean alongX = state.getValue(FACING).getAxis() == Direction.Axis.X;
@@ -92,10 +76,7 @@ public class BlockTrdmWallLight extends Block implements EntityBlockMapper {
         };
     }
 
-    /**
-     * 碰撞箱和选中框一致：都很薄，贴着放置面，不挡路；但方向和模型一致，
-     * F3+B 看到的框 / 射线选中的位置不会和灯管错开。
-     */
+    /** 碰撞箱与选中框一致：很薄、贴着放置面不挡路，方向与模型一致，F3+B 的框和射线选中位置不会与灯管错开。 */
     @Override
     public VoxelShape getCollisionShape(BlockState state, BlockGetter level, BlockPos pos, CollisionContext context) {
         return getShape(state, level, pos, context);

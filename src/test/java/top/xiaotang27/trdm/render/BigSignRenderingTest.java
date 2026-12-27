@@ -9,19 +9,14 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * 大站名牌 / 站外吊牌的离线回归测试（纯 AWT，不启动游戏）。
- * <p>
- * 覆盖两件实机反馈过的事：
- * <ol>
- *     <li>超过 8 格的牌子按格切片铺满整段，贴图宽高比必须和牌面一致，不能因为宽度上限被横向拉伸；</li>
- *     <li>纯文字线路（如「都营红线」）的标识底色要用线路原色，不是兑白的浅色。</li>
- * </ol>
+ * 大站名牌/站外吊牌离线回归（纯 AWT）：超过 8 格的牌按格切片铺满整段，贴图宽高比须与牌面一致、不被宽度上限拉伸；
+ * 纯文字线路（如「都营红线」）的标识底色须用线路原色，而非兑白浅色。
  */
 class BigSignRenderingTest {
 
     @Test
     void longSignTextureKeepsAspectRatio() {
-        // 16 格长的牌子：宽高比 = 16 / (12/16) = 21.33，已经超过旧的 16 上限
+        // 16 格长牌：宽高比 = 16 / (12/16) ≈ 21.33。
         final float aspect = 16F / (12F / 16F);
         final TrdmHeaderTextures.TextureSize size = TrdmHeaderTextures.bigSignTextureSize(aspect);
         assertEquals(aspect, size.aspect(), 0.05F, "长牌贴图的宽高比必须和牌面一致（不能横向拉伸）");

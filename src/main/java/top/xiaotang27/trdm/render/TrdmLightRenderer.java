@@ -20,15 +20,8 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * 三种灯的模型绘制。灯是方块实体渲染器（BER）画出来的：
- * <ul>
- *     <li>门楣 / 延伸板上的灯从 {@link #renderAttachment} 进来，模型坐标和门楣模型同一套，
- *         按门楣的 {@code facing} 旋转；</li>
- *     <li>独立放置的墙上的荧光灯管从 {@link #renderWallLight} 进来，模型坐标再用
- *         {@link BlockTrdmWallLight.EnumMount} 给出的「底座朝哪面」矩阵摆到吊顶 / 地面 / 墙面。</li>
- * </ul>
- * 模型 0 号贴图（灯管）按自发光画（{@code 0xF000F0}）；模型 3 的 color 贴图是灯的底座，
- * 按普通受光乘上方块实体里存的颜色。金属底座走环境光。
+ * 灯的方块实体渲染：门楣、延伸板的灯由 {@link #renderAttachment} 按 facing 旋转，独立墙灯由 {@link #renderWallLight} 按 {@link BlockTrdmWallLight.EnumMount} 摆放。
+ * 灯管以 {@code 0xF000F0} 自发光；color 贴图底座受环境光并乘灯色，金属底座同样受光。
  */
 public final class TrdmLightRenderer {
 
@@ -42,10 +35,10 @@ public final class TrdmLightRenderer {
     private static final int FULLBRIGHT = 0xF000F0;
     private static final int WHITE = 0xFFFFFFFF;
 
-    /** 模型 1 的灯管中心在门楣坐标里的 x（= (6.144 + 7.0) / 2 / 16 格）；独立放置时把它挪到格子中心。 */
+    /** 模型 1 灯管中心的 x（(6.144+7.0)/2）；独立放置时移到格子中心。 */
     private static final double TUBE_CENTRE_X = (6.144D + 7.0D) / 2.0D;
     private static final double WALL_LIGHT_CENTRE = 8.0D;
-    /** 模型 x = 灯管中心 → 方块中心：模型 +x 就是世界 +x 时用正，反过来用负。 */
+    /** 灯管中心到方块中心的偏移：模型 +x 与世界同向用 POS，反向用 NEG。 */
     private static final double CENTRE_POS = (WALL_LIGHT_CENTRE - TUBE_CENTRE_X) / 16.0D;
     private static final double CENTRE_NEG = (WALL_LIGHT_CENTRE + TUBE_CENTRE_X) / 16.0D;
 
@@ -53,11 +46,8 @@ public final class TrdmLightRenderer {
     }
 
     /**
-     * 门楣 / 延伸板上装着的灯（模型 1 的贴装形态、模型 2 / 3）。
-     * <p>
-     * 模型 2 / 3 的文件坐标是以门楣 x = 0 那面（轨道侧）为贴装面写的；实际要装在
-     * <b>站台内侧</b>，所以先沿 x = 6 镜像（{@code x' = 6/16 - x}）再按 facing 旋转。
-     * 模型 1 的坐标本来就在 x = 6 那面（站台侧），不镜像。
+     * 门楣、延伸板上的灯（模型 1 贴装形态及 2/3）。模型 2/3 原坐标在轨道侧 x=0，
+     * 须经 {@link #platformRotation} 转到站台侧 x=6 再按 facing 旋转；模型 1 已在站台侧。
      */
     public static void renderAttachment(BlockState state, PsdLightHolder holder, PoseStack matrices,
                                         MultiBufferSource buffers, int light) {
@@ -78,7 +68,6 @@ public final class TrdmLightRenderer {
         }
     }
 
-    /** 门楣模型面向（facing）对应的旋转，和方块状态里 {@code y} 的取值一致。 */
     private static Matrix4f facingMatrix(Direction facing) {
         final float degrees = switch (facing) {
             case NORTH -> 90F;
@@ -92,11 +81,7 @@ public final class TrdmLightRenderer {
                 .translate(-0.5F, 0.0F, -0.5F);
     }
 
-    /**
-     * 模型 2 / 3 的文件坐标贴在门楣 x = 0 那面；实际要贴 x = 6 那面（站台内侧）。
-     * 用绕竖轴 180° 的旋转而不是镜像：x' = 6/16 - x、z' = 1 - z，
-     * 这样法线不会被翻面，底座受光才对。
-     */
+    /** 将模型 2/3 从 x=0 绕竖轴转 180° 到站台侧 x=6；不用镜像，以免法线翻面、底座受光错误。 */
     private static Matrix4f platformRotation() {
         return new Matrix4f()
                 .translate(3.0F / 16.0F, 0.0F, 0.5F)
@@ -104,7 +89,6 @@ public final class TrdmLightRenderer {
                 .translate(-3.0F / 16.0F, 0.0F, -0.5F);
     }
 
-    /** 独立放置的「墙上的荧光灯管」：按方块状态的底座朝向摆模型 1。 */
     public static void renderWallLight(BlockState state, PoseStack matrices, MultiBufferSource buffers, int light) {
         final BlockTrdmWallLight.EnumMount mount = state.getValue(BlockTrdmWallLight.MOUNT);
         final Direction facing = state.getValue(BlockTrdmWallLight.FACING);
@@ -112,12 +96,7 @@ public final class TrdmLightRenderer {
         renderModel(matrices, MODEL_TUBE, transform, -1, buffers, light);
     }
 
-    /**
-     * 画一个模型。
-     *
-     * @param transform 模型原始坐标（0~16 像素 = 0~1 格）到方块局部坐标的变换
-     * @param tintRgb   模型 3 color 面的染色（0xRRGGBB），-1 表示不染
-     */
+    /** 画模型；transform 将 0~16 像素映射到方块坐标，tintRgb 为 0xRRGGBB（-1 不染）。 */
     private static void renderModel(PoseStack matrices, ResourceLocation modelLocation, Matrix4f transform,
                                     int tintRgb, MultiBufferSource buffers, int light) {
         final List<TrdmModel.Element> elements = TrdmModel.load(modelLocation);
@@ -138,7 +117,6 @@ public final class TrdmLightRenderer {
                 final boolean colourFace = face.texture().equals(TEXTURE_COLOR);
                 final boolean tubeFace = face.texture().equals(TEXTURE_TUBE);
                 final int argb = colourFace && tint >= 0 ? 0xFF000000 | tint : WHITE;
-                // 只有灯管本身自发光；color 贴图是灯的「底座」，按普通受光上色
                 final int packedLight = tubeFace ? FULLBRIGHT : light;
                 final VertexConsumer consumer = buffers.getBuffer(RenderType.entityCutoutNoCull(face.texture()));
                 TrdmModel.emit(pose, consumer, corners, face, outward, packedLight, argb);
@@ -147,15 +125,9 @@ public final class TrdmLightRenderer {
     }
 
     /**
-     * 模型 1 的原始坐标里，底座法线是 +y、灯管沿 z、灯管中心在 x≈6.57（门楣朝站台那侧的 6 像素面）。
-     * 独立放置时按「底座朝哪面」重新给出一组正交基：
-     * <ul>
-     *     <li>{@code u}：模型 +x 的像；</li>
-     *     <li>{@code v}：模型 +y 的像（底座法线）；</li>
-     *     <li>{@code w}：模型 +z 的像（灯管长度方向）。</li>
-     * </ul>
-     * 底座贴面（v 指向被贴的那面），灯管在面内水平；贴墙时还要把灯管中心抬到 y = 0.5 格左右，
-     * 贴天花板 / 地面时把灯管中心挪到格子正中。
+     * 独立摆放模型 1：原坐标底座法线为 +y、灯管沿 z、中心 x≈6.57（门楣站台侧 6 px）。
+     * 按底座朝向重设正交基：u/v/w 为模型 +x/+y/+z 的像，v 是底座法线，w 是灯管方向；底座贴住所指表面，灯管在面内水平。
+     * 贴墙时灯管中心抬到 y≈0.5 格，贴顶或地面时移到格子中心。
      */
     private static Matrix4f mountTransform(BlockTrdmWallLight.EnumMount mount, Direction facing) {
         final boolean runAlongX = facing.getAxis() == Direction.Axis.X;
@@ -167,12 +139,12 @@ public final class TrdmLightRenderer {
             case UP -> {
                 v = new Vec3(0, 1, 0);
                 if (runAlongX) {
-                    // 灯管沿 x：模型 +z → 东，+x → 北，灯管中心沿 z 居中
+                    // 沿 x：+z→东，+x→北，z 向居中。
                     w = new Vec3(1, 0, 0);
                     u = new Vec3(0, 0, -1);
                     t = new Vec3(0, 0, CENTRE_NEG);
                 } else {
-                    // 灯管沿 z：+z → 南，+x → 东，灯管中心沿 x 居中
+                    // 沿 z：+z→南，+x→东，x 向居中。
                     w = new Vec3(0, 0, 1);
                     u = new Vec3(1, 0, 0);
                     t = new Vec3(CENTRE_POS, 0, 0);
@@ -191,7 +163,7 @@ public final class TrdmLightRenderer {
                 }
             }
             case NORTH -> {
-                // 底座朝北（z=0），灯管沿 x；x 的像朝下，把模型 x 中心抬到 0.5 格
+                // 朝北：灯管沿 x，模型 +x 朝下以抬高灯管。
                 v = new Vec3(0, 0, -1);
                 w = new Vec3(1, 0, 0);
                 u = new Vec3(0, -1, 0);
@@ -204,7 +176,6 @@ public final class TrdmLightRenderer {
                 t = new Vec3(0, CENTRE_POS, 0);
             }
             case WEST -> {
-                // 底座朝西（x=0），灯管沿 z
                 v = new Vec3(-1, 0, 0);
                 w = new Vec3(0, 0, 1);
                 u = new Vec3(0, 1, 0);

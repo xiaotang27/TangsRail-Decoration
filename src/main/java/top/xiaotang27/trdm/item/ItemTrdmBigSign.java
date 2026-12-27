@@ -11,10 +11,7 @@ import net.minecraft.world.level.block.Block;
 
 import java.util.List;
 
-/**
- * 大站名牌的物品。站名后缀（STATION / ZHAN）和无障碍电梯牌不再是不同物品，
- * 而是在牌子自己的设置界面里用刷子右键切换，所以悬停提示只说这件事。
- */
+/** 大站名牌物品：站名后缀（STATION / ZHAN）与无障碍电梯牌都由牌子自己的设置界面用刷子右键切换，悬停提示只说明这一点。 */
 public class ItemTrdmBigSign extends BlockItem {
 
     public ItemTrdmBigSign(Block block) {

@@ -81,9 +81,9 @@ class PlatformStopOffsetsTest {
 
     @Test
     void forwardOffsetNeverGoesPastPathEnd() {
-        // 路径 100 是站台停车点，101 是线路终点：正偏移最多到 100.5，不能把车顶出路径。
+        // 路径 100 为停车点、101 为终点：正偏移最多到 100.5，不能顶出路径。
         assertEquals(100.5, PlatformStopOffsets.offsetStopDistance(100.0, 10, 101.0));
-        // 站台本身就在终点前 0.5 格以内时，宁可保持原停车点也不往前挪。
+        // 站台在终点前 0.5 格以内时保持原停车点，不往前挪。
         assertEquals(100.0, PlatformStopOffsets.offsetStopDistance(100.0, 10, 100.2));
     }
 

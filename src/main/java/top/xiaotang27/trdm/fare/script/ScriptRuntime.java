@@ -1,6 +1,6 @@
 package top.xiaotang27.trdm.fare.script;
 
-/** 脚本执行的统一入口：编译 + 运行，失败抛 {@link ScriptException}。 */
+/** 编译并运行脚本的统一入口；失败抛 ScriptException。 */
 public final class ScriptRuntime {
 
     private ScriptRuntime() {

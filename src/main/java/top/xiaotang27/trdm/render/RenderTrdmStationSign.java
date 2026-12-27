@@ -29,31 +29,25 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 
-/**
- * 站名牌渲染器：一块白底板 + 压在它正面的贴图，画在「合并段水平中点」上。
- * <p>
- */
+/** 站名牌渲染器：白底板 + 压在正面的贴图，整段只画在合并段水平中点。 */
 public class RenderTrdmStationSign<T extends BlockTrdmStationSign.TileEntityTrdmStationSign>
         implements BlockEntityRenderer<T>, IBlock, IGui {
 
-    /** 牌面尺寸（格）：1 格宽 × 3/4 格高。 */
+    /** 牌面尺寸（格）：1 × 3/4。 */
     private static final float PLATE_WIDTH = 1F;
     private static final float PLATE_HEIGHT = 12F / 16F;
 
-    /** 底板厚度（格）＝ 1/16，贴在方块靠墙那一侧。 */
+    /** 底板半厚（格）：1/32（全厚 1/16），贴靠墙侧。 */
     private static final float BOARD_HALF_DEPTH = 1F / 32F;
-    /** 底板中线到方块中心的距离（沿法线，朝外为正）：底板占 [−0.5, −7/16]。 */
+    /** 底板的法线偏移（朝外为正）：占 [−0.5, −7/16]。 */
     private static final float BOARD_OFFSET = -(0.5F - 1F / 32F);
-    /**
-     * 牌面到方块中心的距离：底板正面在 −7/16，牌面再往外 0.002 格压在上面，
-     * 所以牌子是「贴着墙挂的一块板，正面印着字」。
-     */
+    /** 牌面的法线偏移：底板正面 −7/16 处再向外 0.01 格。 */
     private static final float PLATE_OFFSET = -(0.5F - 1F / 16F - 0.01F);
 
-    /** 底板用原版白色混凝土贴图（纯色块，看起来就是一块白板）。 */
+    /** 底板用原版白色混凝土贴图。 */
     private static final ResourceLocation BOARD_TEXTURE = new ResourceLocation("minecraft", "textures/block/white_concrete.png");
 
-    /** 每个牌子上一次画出来的贴图：新贴图烘焙期间先用它顶着，不然会闪空白。 */
+    /** 每个牌子最近一次画出的贴图：新贴图烘焙期间先顶替，避免闪白。 */
     private static final java.util.Map<BlockPos, ResourceLocation> LAST_TEXTURES = new java.util.HashMap<>();
 
     public RenderTrdmStationSign() {
@@ -72,7 +66,7 @@ public class RenderTrdmStationSign<T extends BlockTrdmStationSign.TileEntityTrdm
         }
         final Direction facing = IBlock.getStatePropertySafe(state, BlockTrdmStationSign.FACING);
 
-        // 合并段：整段只由「-across 方向最左」那格画一次
+        // 合并段只由 −across 方向最左一格绘制一次
         final List<BlockPos> run = SignRuns.collect(world, pos, state.getBlock(), BlockTrdmStationSign.FACING, facing);
         if (SignRuns.indexOf(run, pos) != 0) {
             return;
@@ -80,8 +74,7 @@ public class RenderTrdmStationSign<T extends BlockTrdmStationSign.TileEntityTrdm
         final int rightCount = run.size() - 1;
         final float centreOffset = rightCount / 2F;
 
-        // 站台是整段牌共用的：段里哪一格存了站台都要认（新放的一格是空的，
-        // 不能因为它正好是段首就让整段牌掉回「最近站台」）
+        // 站台 ID 整段共用：取段内任一非零值，避免新放的空段首让整段回退到最近站台
         long storedPlatformId = 0;
         for (final BlockPos member : run) {
             if (world.getBlockEntity(member) instanceof BlockTrdmStationSign.TileEntityTrdmStationSign sign
@@ -116,7 +109,6 @@ public class RenderTrdmStationSign<T extends BlockTrdmStationSign.TileEntityTrdm
 
         ResourceLocation texture = TrdmHeaderTextures.getStationSign(stationName, nextStation, route.routeColor, terminal);
         if (texture == null) {
-            // 新贴图还在烘焙：先继续画上一张，别闪空白
             texture = LAST_TEXTURES.get(pos);
         }
         if (texture == null) {
@@ -127,7 +119,7 @@ public class RenderTrdmStationSign<T extends BlockTrdmStationSign.TileEntityTrdm
         }
         LAST_TEXTURES.put(pos, texture);
 
-        // 世界坐标：沿法线让到靠墙那侧，沿牌面横向挪到合并段中点
+        // 沿法线靠墙，沿牌面横向挪到合并段中点
         final Vec3 normal = Vec3.atLowerCornerOf(facing.getNormal());
         final Vec3 right = new Vec3(0, 1, 0).cross(normal);
         final Vec3 up = new Vec3(0, 1, 0);
@@ -136,14 +128,13 @@ public class RenderTrdmStationSign<T extends BlockTrdmStationSign.TileEntityTrdm
         final Vec3 boardCentre = base.add(normal.scale(BOARD_OFFSET));
         final int shading = RenderRouteBase.getShadingColor(facing, IGui.ARGB_WHITE);
 
-        // 底板：一块 1 格宽 × 3/4 格高 × 1/16 厚的白板
         RenderTrains.scheduleRender(BOARD_TEXTURE, false, RenderType::entityCutout, (matricesNew, vertexConsumer) -> {
             final Matrix4f pose = matricesNew.last().pose();
             emitBox(pose, vertexConsumer, boardCentre, right, normal, up,
                     PLATE_WIDTH / 2F, BOARD_HALF_DEPTH, PLATE_HEIGHT / 2F, shading, light);
         });
 
-        // 牌面：压在底板正面的贴图（本站 / 拼音 / 线路色带 / 下一站）
+        // 牌面贴图压在底板正面
         RenderTrains.scheduleRender(texture, false, RenderType::entityCutout, (matricesNew, vertexConsumer) -> {
             final Matrix4f pose = matricesNew.last().pose();
             emitFace(pose, vertexConsumer, plateCentre, right, up,
@@ -151,10 +142,6 @@ public class RenderTrdmStationSign<T extends BlockTrdmStationSign.TileEntityTrdm
         });
     }
 
-    /**
-     * 一个朝外的矩形面。
-     * @param centre   面中心
-     */
     private static void emitFace(Matrix4f pose, VertexConsumer vertexConsumer, Vec3 centre, Vec3 uAxis, Vec3 vAxis,
                                  float halfU, float halfV, Vec3 outward, int argb, int light) {
         final Vec3 topLeft = centre.add(uAxis.scale(-halfU)).add(vAxis.scale(halfV));
@@ -165,7 +152,7 @@ public class RenderTrdmStationSign<T extends BlockTrdmStationSign.TileEntityTrdm
         final float[] u = {0F, 1F, 1F, 0F};
         final float[] v = {0F, 0F, 1F, 1F};
 
-        // (B−A)×(C−A) 与朝外法线同向才是正面，不同向就把顺序倒过来
+        // 叉积与朝外法线同向才是正面，否则反转顶点顺序
         final Vec3 ab = topRight.subtract(topLeft);
         final Vec3 ac = bottomRight.subtract(topLeft);
         final Vec3 cross = new Vec3(
@@ -187,16 +174,12 @@ public class RenderTrdmStationSign<T extends BlockTrdmStationSign.TileEntityTrdm
         }
     }
 
-    /** 一个轴对齐的盒子（6 个面全部朝外画）。 */
     private static void emitBox(Matrix4f pose, VertexConsumer vertexConsumer, Vec3 centre, Vec3 right, Vec3 normal, Vec3 up,
                                 float halfWidth, float halfDepth, float halfHeight, int argb, int light) {
-        // 正面 / 背面
         emitFace(pose, vertexConsumer, centre.add(normal.scale(halfDepth)), right, up, halfWidth, halfHeight, normal, argb, light);
         emitFace(pose, vertexConsumer, centre.add(normal.scale(-halfDepth)), right, up, halfWidth, halfHeight, normal.scale(-1), argb, light);
-        // 上 / 下
         emitFace(pose, vertexConsumer, centre.add(up.scale(halfHeight)), right, normal, halfWidth, halfDepth, up, argb, light);
         emitFace(pose, vertexConsumer, centre.add(up.scale(-halfHeight)), right, normal, halfWidth, halfDepth, up.scale(-1), argb, light);
-        // 左 / 右
         emitFace(pose, vertexConsumer, centre.add(right.scale(halfWidth)), normal, up, halfDepth, halfHeight, right, argb, light);
         emitFace(pose, vertexConsumer, centre.add(right.scale(-halfWidth)), normal, up, halfDepth, halfHeight, right.scale(-1), argb, light);
     }

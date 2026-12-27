@@ -4,14 +4,7 @@ import com.mojang.blaze3d.platform.NativeImage;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.gen.Accessor;
 
-/**
- * 直接拿 {@link NativeImage} 的原生内存地址。
- * <p>
- * PIS 的视频帧每帧要写一次 512×288（约 15 万像素）。用公开的 {@code setPixelRGBA}
- * 逐像素调用，每次都有格式检查 + 边界检查 + JNI 调用；拿到地址后可以先用一整块
- * {@code int[]} 换好通道，再 {@code memIntBuffer.put(...)} 一次拷进去（≈一条 memcpy）。
- * 只读字段，不改变 NativeImage 的行为。
- */
+/** 只读暴露 {@link NativeImage} 的原生像素地址。PIS 每帧要写 512×288 像素，公开的 setPixelRGBA 逐像素有格式/边界检查和 JNI 开销；拿到地址后可先在 int[] 换好通道，再 memIntBuffer.put(...) 一次拷入（近似 memcpy）。 */
 @Mixin(NativeImage.class)
 public interface NativeImageAccessor {
 

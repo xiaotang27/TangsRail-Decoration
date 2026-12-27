@@ -11,7 +11,7 @@ import top.xiaotang27.trdm.render.TrdmPisVideo;
 import java.nio.file.Path;
 import java.util.List;
 
-/** 通用设置 / 关于。入口：/trdm config、快捷键、Mod Menu。 */
+/** 配置界面（通用 / 票务 / 关于）。入口：/trdm config、快捷键、Mod Menu。 */
 public class TrdmConfigScreen extends TrdmScreenBase {
 
     private static final String[] PAGES = {
@@ -44,7 +44,6 @@ public class TrdmConfigScreen extends TrdmScreenBase {
         return page;
     }
 
-    /** 供子页面（如政策管理）切回通用设置的其他页。 */
     public void showPage(int index) {
         if (index < 0 || index >= PAGES.length || index == page) {
             return;
@@ -155,7 +154,7 @@ public class TrdmConfigScreen extends TrdmScreenBase {
         if (hit(mx, my, TOGGLE_X, FONT_ROW_Y - 2F, TOGGLE_W, TOGGLE_H)) {
             TrdmConfig.setUseTrdmFont(!TrdmConfig.useTrdmFont());
             TrdmHeaderTextures.resetFonts();
-            // 同时把字体灌进 MTR 的牌面缓存，并强制它把所有动态牌面重画一遍
+            // 同步 MTR 牌面字体缓存（会清空并重排重绘）
             TrdmMtrFonts.sync();
             return true;
         }

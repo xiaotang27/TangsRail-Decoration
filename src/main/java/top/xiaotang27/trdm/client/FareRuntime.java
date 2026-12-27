@@ -4,7 +4,6 @@ import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.Minecraft;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.level.Level;
-import top.xiaotang27.trdm.Trdm;
 import top.xiaotang27.trdm.fare.CardRuleStats;
 import top.xiaotang27.trdm.fare.FareConfig;
 import top.xiaotang27.trdm.fare.FareDefaults;
@@ -20,10 +19,8 @@ import java.nio.file.Path;
 import java.util.Map;
 
 /**
- * 客户端计费运行时：服务端配置快照、站点图缓存、统一报价入口。
- * <p>
- * 进入世界后由服务端下发权威配置（{@link #applySnapshot}）；设置页保存时发回服务端落盘并广播。
- * 本地 {@code config/trdm-fares.json} 只在未收到快照时作为回退（以及服务端首次迁移的来源）。
+ * 客户端计费运行时：持有服务端下发的权威配置，缓存站点图并统一报价。
+ * 本地 {@code config/trdm-fares.json} 仅在未收到快照时回退，也是服务端首次迁移的来源。
  */
 public final class FareRuntime {
 
@@ -50,8 +47,7 @@ public final class FareRuntime {
             FareConfig config = null;
             try {
                 config = FareJson.tryLoad(path);
-            } catch (Exception exception) {
-                Trdm.LOGGER.error("读取票务计费配置失败，已回退默认规则: {}", path, exception);
+            } catch (Exception ignored) {
             }
             final boolean existed = config != null;
             if (config == null) {
@@ -69,7 +65,7 @@ public final class FareRuntime {
         return config;
     }
 
-    /** 服务端下发的权威配置：原地覆盖，界面上缓存的 rules 列表引用仍然有效。 */
+    /** 应用服务端下发的权威配置；原地覆盖以保持界面缓存的 rules 引用有效。 */
     public synchronized void applySnapshot(String json, boolean canEdit) {
         try {
             final FareConfig parsed = FareJson.parse(json);
@@ -77,17 +73,15 @@ public final class FareRuntime {
             TrdmClock.setBasis(config.timeBasis);
             serverCanEdit = canEdit;
             synced = true;
-        } catch (Exception exception) {
-            Trdm.LOGGER.error("应用服务端票务配置失败", exception);
+        } catch (Exception ignored) {
         }
     }
 
-    /** 当前是否已经收到服务端快照。 */
     public synchronized boolean synced() {
         return synced;
     }
 
-    /** 是否允许编辑票务设置；已同步时以服务端权限为准。 */
+    /** 是否可编辑票务设置；已同步时以服务端权限为准。 */
     public boolean canEdit() {
         if (synced) {
             return serverCanEdit;
@@ -99,7 +93,7 @@ public final class FareRuntime {
         return minecraft.player != null && minecraft.player.hasPermissions(2);
     }
 
-    /** MTR 站点/线路数据变化后重建站点图；没变化时直接复用。 */
+    /** MTR 站点/线路变化时重建站点图，否则复用。 */
     public synchronized void sync() {
         final ClientFareNetwork snapshot = ClientFareNetwork.snapshot();
         if (!graph.isEmpty() && snapshot.signature() == networkSignature) {
@@ -131,7 +125,7 @@ public final class FareRuntime {
                 cardStats, environment);
     }
 
-    /** 保存配置：已联网时交给服务端；否则写本地文件（回退）。 */
+    /** 保存配置：已同步且在线时发给服务端，否则写本地回退文件。 */
     public synchronized void save() {
         if (synced && Minecraft.getInstance().getConnection() != null) {
             TicketClientNetwork.sendConfigUpdate(FareJson.write(config));
@@ -140,12 +134,11 @@ public final class FareRuntime {
         config.touch();
         try {
             FareJson.save(path, config);
-        } catch (IOException exception) {
-            Trdm.LOGGER.error("保存票务计费配置失败: {}", path, exception);
+        } catch (IOException ignored) {
         }
     }
 
-    /** 当前维度的 ID；不在世界时按主世界处理（设置页无世界时只读展示）。 */
+    /** 当前维度 ID；不在世界时回退主世界。 */
     public static String dimensionId() {
         final Level level = Minecraft.getInstance().level;
         if (level == null) {

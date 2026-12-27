@@ -37,17 +37,14 @@ import top.xiaotang27.trdm.control.PsdManualHold;
 
 import java.util.List;
 
-/**
- * 屏蔽门集控装置：一台用于手动开关某个站台全部屏蔽门的控制设备。
- * <ul>
- */
+/** 屏蔽门集控装置：手动开关某个站台全部屏蔽门，或隔离该站台屏蔽门使其只受本装置控制。 */
 public class BlockTrdmPSDControl extends BaseEntityBlock {
 
-    /** 选中的站台 id（0 = 还没选）。 */
+    /** 选中的站台 id，0 = 未选。 */
     public static final String KEY_PLATFORM_ID = "platform_id";
-    /** 是否处于「手动开门并保持」状态。 */
+    /** 是否手动开门并保持。 */
     public static final String KEY_MANUAL_OPEN = "manual_open";
-    /** 是否处于「屏蔽门隔离」状态（站台门只受本装置控制，MTR 完全影响不到）。 */
+    /** 是否隔离屏蔽门：隔离时站台门只受本装置控制，MTR 影响不到。 */
     public static final String KEY_ISOLATED = "isolated";
 
     public static final DirectionProperty FACING = BlockStateProperties.HORIZONTAL_FACING;
@@ -116,7 +113,7 @@ public class BlockTrdmPSDControl extends BaseEntityBlock {
         final boolean holdingBrush = isHoldingBrush(player);
 
         if (world.isClientSide) {
-            // 刷子右键 → 客户端直接开选择界面（站台列表客户端本来就有，不用问服务端）
+            // 刷子右键：客户端直接开选择界面（站台列表本地已有，无需问服务端）
             if (holdingBrush && world.getBlockEntity(pos) instanceof TileEntityTrdmPSDControl control) {
                 TrdmControlClient.openPlatformSelect(pos, control.getPlatformId(), control.isIsolated(),
                         TrdmControlClient.SelectMode.CONTROL_DEVICE);
@@ -125,7 +122,7 @@ public class BlockTrdmPSDControl extends BaseEntityBlock {
         }
 
         if (holdingBrush) {
-            // 选站台是客户端 + 一条 C2S 包的事，服务端这里什么都不用做
+            // 选站台由客户端发 C2S 包完成，服务端无需处理
             return InteractionResult.SUCCESS;
         }
         if (!(world instanceof ServerLevel serverLevel) || !(world.getBlockEntity(pos) instanceof TileEntityTrdmPSDControl control)) {
@@ -156,8 +153,7 @@ public class BlockTrdmPSDControl extends BaseEntityBlock {
 
     @Override
     public void onRemove(BlockState state, Level world, BlockPos pos, BlockState newState, boolean movedByPiston) {
-        // 拆掉装置时把手动开的门交还给列车自动逻辑，免得门永远开着。
-        // 这里走 PsdManualHold 而不是方块实体：onRemove 时 BE 可能已经先被移除了。
+        // 拆装置时把手动开的门交还列车自动逻辑，免得门永远开着；走 PsdManualHold 而非方块实体，因 onRemove 时 BE 可能已被移除。
         if (!state.is(newState.getBlock()) && world instanceof ServerLevel serverLevel) {
             final boolean wasManuallyOpen = world.getBlockEntity(pos) instanceof TileEntityTrdmPSDControl control
                     && control.isManualOpen();
@@ -166,17 +162,13 @@ public class BlockTrdmPSDControl extends BaseEntityBlock {
         super.onRemove(state, world, pos, newState, movedByPiston);
     }
 
-    /** 拿刷子右键才是「配置」，空手右键是「开关门」。刷子 = MTR 的 mtr:brush。 */
+    /** 刷子（MTR 的 mtr:brush）右键是配置，空手右键是开关门。 */
     public static boolean isHoldingBrush(Player player) {
         final Item brush = Items.BRUSH.get();
         return player.getMainHandItem().is(brush) || player.getOffhandItem().is(brush);
     }
 
-    /**
-     * 集控装置的方块实体：存「选中的站台 id」+「手动保持开启」+「屏蔽门隔离」，
-     * 全都会 sync 给客户端（界面里能显示当前状态）。
-     * 门列表不放这里，放在 {@link PsdManualHold} 里 —— 那里不依赖本区块是否在 tick。
-     */
+    /** 集控装置方块实体：存选中的站台 id、手动保持开启、屏蔽门隔离三项并同步给客户端供界面显示；门列表放在 {@link PsdManualHold}，因那里不依赖本区块是否在 tick。 */
     public static class TileEntityTrdmPSDControl extends BlockEntity {
 
         private long platformId;
@@ -199,10 +191,7 @@ public class BlockTrdmPSDControl extends BaseEntityBlock {
             return isolated;
         }
 
-        /**
-         * 换站台。先把上一个站台的门交还自动逻辑（手动开的门会关回去），
-         * 然后清掉手动/隔离状态 —— 新站台要从干净状态开始配。
-         */
+        /** 换站台：先交还上一个站台的门（手动开的会关回去），再清掉手动 / 隔离状态，新站台从干净状态开始配。 */
         public void setPlatformId(ServerLevel world, long platformId) {
             if (this.platformId == platformId) {
                 return;
@@ -215,15 +204,13 @@ public class BlockTrdmPSDControl extends BaseEntityBlock {
             sync();
         }
 
-        /**
-         * 空手右键：没在手动开门 → 开门并保持；已经在保持 → 关掉并交还自动逻辑。
-         */
+        /** 空手右键：未手动开门则开门并保持；已保持则关闭并交还自动逻辑。 */
         public ManualResult toggleManualOpen(ServerLevel world) {
             if (manualOpen) {
                 manualOpen = false;
                 setChanged();
                 sync();
-                // 隔离还开着的话就继续压着「关」，否则整条交还 MTR
+                // 隔离仍开着就继续压住「关」，否则交还 MTR
                 final int doors = isolated ? applyHold(world, false) : PsdManualHold.release(world, worldPosition, true);
                 return new ManualResult(false, doors, false);
             }
@@ -244,10 +231,7 @@ public class BlockTrdmPSDControl extends BaseEntityBlock {
             return new ManualResult(true, PsdManualHold.hold(world, worldPosition, platformId, doors, true), false);
         }
 
-        /**
-         * 屏蔽门隔离开关。隔离开着时这个站台的门只受本装置控制：
-         * 手动开着就一直开，手动关着（或没手动开）就一直关，MTR 的列车逻辑完全改不动。
-         */
+        /** 隔离开启时站台门只受本装置控制：手动开着就保持开，否则保持关，MTR 列车逻辑无法改变。 */
         public boolean toggleIsolated(ServerLevel world) {
             isolated = !isolated;
             setChanged();
@@ -256,10 +240,7 @@ public class BlockTrdmPSDControl extends BaseEntityBlock {
             return isolated;
         }
 
-        /**
-         * 按当前状态重新压一次门：
-         * 手动开 / 隔离 任一开着就进保持表（目标值 = 手动开 ? 开 : 关），否则退出保持表。
-         */
+        /** 按当前状态重新压门：手动开或隔离任一开启即进入保持表（目标 = 手动开 ? 开 : 关），否则退出。 */
         private int applyHold(ServerLevel world, boolean closeDoorsWhenReleasing) {
             if (!manualOpen && !isolated) {
                 return PsdManualHold.release(world, worldPosition, closeDoorsWhenReleasing);
@@ -285,7 +266,7 @@ public class BlockTrdmPSDControl extends BaseEntityBlock {
             platformId = tag.getLong(KEY_PLATFORM_ID);
             manualOpen = tag.getBoolean(KEY_MANUAL_OPEN);
             isolated = tag.getBoolean(KEY_ISOLATED);
-            // 区块重新加载后把保持状态重新登记上（门列表下一个全局 tick 自己扫）
+            // 区块重载后重新登记保持状态，门列表由下一个全局 tick 扫描
             if ((manualOpen || isolated) && level instanceof ServerLevel serverLevel && platformId != 0) {
                 PsdManualHold.register(serverLevel, worldPosition, platformId, manualOpen);
             }
@@ -307,11 +288,7 @@ public class BlockTrdmPSDControl extends BaseEntityBlock {
             }
         }
 
-        /**
-         * @param open            操作后是不是「手动保持开启」
-         * @param doors           这次操作动了几扇门
-         * @param platformMissing 站台已经不存在了
-         */
+        /** 操作结果：open = 操作后是否手动保持开启，doors = 受影响门数，platformMissing = 站台已不存在。 */
         public record ManualResult(boolean open, int doors, boolean platformMissing) {
         }
     }

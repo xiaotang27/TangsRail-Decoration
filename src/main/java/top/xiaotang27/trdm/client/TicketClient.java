@@ -5,7 +5,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
 
-/** 售票机 / 客服终端的客户端入口：解析所在站，然后打开对应界面。 */
+/** 售票机 / 客服终端的界面入口。 */
 public final class TicketClient {
 
     private TicketClient() {

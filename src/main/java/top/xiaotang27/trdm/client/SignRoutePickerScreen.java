@@ -14,7 +14,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.function.Consumer;
 
-/** 从游戏内已有的 MTR 线路里选一条，给线路徽章用。 */
+/** 从已有 MTR 线路中选一条给线路徽章。 */
 public class SignRoutePickerScreen extends TrdmScreenBase {
 
     public record Option(int color, String name) {

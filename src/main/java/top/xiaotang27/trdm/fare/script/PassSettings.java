@@ -1,6 +1,5 @@
 package top.xiaotang27.trdm.fare.script;
 
-/** 通票脚本求值结果。 */
 public record PassSettings(int priceEmeralds, int days, int discountPercent, int dailyLimit) {
 
     public PassSettings {
@@ -10,7 +9,7 @@ public record PassSettings(int priceEmeralds, int days, int discountPercent, int
         dailyLimit = Math.max(0, dailyLimit);
     }
 
-    /** 0 表示每天不限次。 */
+    /** dailyLimit ≤ 0 表示每天不限次。 */
     public boolean unlimitedDaily() {
         return dailyLimit <= 0;
     }

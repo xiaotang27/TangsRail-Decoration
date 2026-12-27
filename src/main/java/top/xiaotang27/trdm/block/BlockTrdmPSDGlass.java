@@ -11,10 +11,7 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.BlockHitResult;
 import top.xiaotang27.trdm.Trdm;
 
-/**
- * TRD 屏蔽门玻璃，与 MTR 的 BlockPSDGlass 完全一致。
- * 横向拼接（SIDE_EXTENDED 的 left/right/middle/single）完全由 MTR 的
- */
+/** TRD 屏蔽门玻璃，与 MTR 的 BlockPSDGlass 一致；横向拼接（SIDE_EXTENDED 的 left/right/middle/single）沿用 MTR 的 connectGlass。 */
 public class BlockTrdmPSDGlass extends BlockPSDAPGGlassBase {
 
     public BlockTrdmPSDGlass() {

@@ -6,10 +6,7 @@ import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
-/**
- * 贴图目录的纯逻辑校验（不打开游戏、不碰资源管理器）：
- * 排序、命名空间 / 分类过滤、搜索。
- */
+/** 贴图目录纯逻辑校验（不启动游戏、不碰资源管理器）：排序、命名空间/分类过滤、搜索。 */
 class TextureCatalogTest {
 
     private static final List<TextureCatalog.Entry> ALL = List.of(

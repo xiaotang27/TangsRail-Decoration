@@ -25,12 +25,7 @@ import java.nio.file.StandardCopyOption;
 import java.util.Locale;
 import java.util.Map;
 
-/**
- * {@link FareConfig} 的 JSON 编解码，默认落盘位置 {@code config/trdm-fares.json}。
- * <p>
- * 金额按“元”写（{@code 2.0}、{@code 2.5}），读入时精确换算成分，方便管理员手改。
- * 写盘先写临时文件再原子替换，并保留上一版 {@code .bak}。
- */
+/** FareConfig 的 JSON 编解码，默认 config/trdm-fares.json；金额按元读写并精确换算成分。写盘先写临时文件再原子替换，保留上一版 .bak。 */
 public final class FareJson {
 
     private static final Gson GSON = new GsonBuilder()
@@ -41,7 +36,7 @@ public final class FareJson {
     private FareJson() {
     }
 
-    /** 文件不存在返回 {@code null}；内容非法抛异常，由调用方决定回退策略。 */
+    /** 文件不存在返回 null；内容非法抛异常，由调用方回退。 */
     public static FareConfig tryLoad(Path path) throws IOException {
         if (path == null || !Files.isRegularFile(path)) {
             return null;
@@ -49,7 +44,6 @@ public final class FareJson {
         return parse(Files.readString(path, StandardCharsets.UTF_8));
     }
 
-    /** 读取失败时静默回退默认配置。 */
     public static FareConfig loadOrDefault(Path path) {
         try {
             final FareConfig config = tryLoad(path);
@@ -68,7 +62,7 @@ public final class FareJson {
         final FareConfig config = new FareConfig();
         config.schemaVersion = integer(root, "schemaVersion", FareConfig.SCHEMA_VERSION);
         config.revision = longValue(root, "revision", 0L);
-        // 旧版文件没写这个键时按「关闭」处理（设计文档：总开关默认 false，升级友好）。
+        // 缺少 enabled 键时按关闭处理，保持旧文件默认关闭。
         config.enabled = bool(root, "enabled", false);
         config.mode = enumValue(root, "mode", FareConfig.Mode.class, FareConfig.Mode.CUSTOM);
         config.metric = enumValue(root, "pathMetric", FareConfig.Metric.class, FareConfig.Metric.INTERVALS);
@@ -232,8 +226,6 @@ public final class FareJson {
         }
     }
 
-    // ===== 解析工具 =====
-
     private static FareRule parseRule(JsonObject object) {
         final String id = string(object, "id", null);
         if (id == null || id.isBlank()) {
@@ -270,8 +262,6 @@ public final class FareJson {
         }
         return rule;
     }
-
-    // ===== 积木脚本编解码 =====
 
     private static FareScript parseScript(JsonObject object) {
         final FareScript script = new FareScript();
@@ -324,7 +314,7 @@ public final class FareJson {
         return script;
     }
 
-    /** v1 的里程阶梯表以米为单位；v2 起统一用公里。 */
+    /** 里程表统一用公里；迁移旧版以米为单位的阶梯值。 */
     private static void migrateMileageToKilometers(FareScript script) {
         for (final ScriptNode node : script.nodes) {
             if (!"table_meters".equals(node.type)) {

@@ -18,13 +18,8 @@ import java.util.Locale;
 import java.util.Map;
 
 /**
- * PIS 屏幕的数据层：把 MTR3 的到站信息换成 {@link TrdmPisPanel} 要的一帧数据。
- * <p>
- * 数据按<b>站台</b>缓存 100 ms：原本每块屏每帧都要复制 + 排序一遍到站列表、再建两个
- * {@link java.text.SimpleDateFormat}，同屏十几块屏就是每秒上千次分配。PIS 显示的最小
- * 变化单位是「分钟」，100 ms 的新鲜度完全够，所以所有屏共用同一份快照。
- * <p>
- * 只在渲染线程调用（和 BER 同一线程），不做额外同步。
+ * PIS 数据层：按站台缓存 100 ms 的到站快照，同站台多屏共用，避免每帧重复排序与分配。
+ * 仅限渲染线程调用（与 BER 同线程），无需额外同步。
  */
 public final class TrdmPisData {
 
@@ -32,9 +27,8 @@ public final class TrdmPisData {
     private static final DateTimeFormatter CLOCK = DateTimeFormatter.ofPattern("HH:mm", Locale.ROOT);
     private static final DateTimeFormatter DATE = DateTimeFormatter.ofPattern("yyyy / MM / dd", Locale.ROOT);
 
-    /** 快照有效期：100 ms。 */
     private static final long SNAPSHOT_TTL_MS = 100L;
-    /** 快照条目过了这么久还没人用就清掉（一块屏切走 / 拆掉之后不留垃圾）。 */
+    /** 超过此时长未使用的条目会清除，避免已拆屏幕残留快照。 */
     private static final long SNAPSHOT_IDLE_MS = 10_000L;
 
     private static final Map<Long, Cached> SNAPSHOTS = new HashMap<>();
@@ -46,7 +40,7 @@ public final class TrdmPisData {
     private TrdmPisData() {
     }
 
-    /** 一帧里和「时间」无关的部分：到站信息 + 时钟 / 日期。 */
+    /** 一帧快照：前两趟到站、时钟与日期文本。 */
     public record Snapshot(TrdmPisPanel.Arrival first, TrdmPisPanel.Arrival second,
                            String clock, String date) {
     }
@@ -54,7 +48,7 @@ public final class TrdmPisData {
     private record Cached(Snapshot snapshot, long stamp) {
     }
 
-    /** 方块所在站台的 id（没手动选就用最近站台）。 */
+    /** 优先用已存的站台 id；未选（0）则取最近站台。 */
     public static long resolvePlatformId(BlockPos pos, long stored) {
         if (stored != 0) {
             return stored;
@@ -62,10 +56,6 @@ public final class TrdmPisData {
         return RailwayData.getClosePlatformId(ClientData.PLATFORMS, ClientData.DATA_CACHE, pos);
     }
 
-    /**
-     * 站台当前的版面数据（缓存 100 ms）。
-     * 同一个站台的多块屏调用返回同一个 {@link Snapshot}，不会每块屏各算一遍。
-     */
     public static Snapshot snapshot(long platformId) {
         final long now = System.currentTimeMillis();
         final Cached cached = SNAPSHOTS.get(platformId);
@@ -80,7 +70,7 @@ public final class TrdmPisData {
         return snapshot;
     }
 
-    /** 一帧的完整数据（跑马灯偏移由渲染端给）。保留给预览工具 / 旧调用方。 */
+    /** 完整一帧视图，跑马灯偏移由渲染端传入。 */
     public static TrdmPisPanel.View view(long platformId, String ticker, float tickerOffset) {
         final Snapshot snapshot = snapshot(platformId);
         return new TrdmPisPanel.View(snapshot.first(), snapshot.second(),
@@ -111,7 +101,6 @@ public final class TrdmPisData {
         clockSecond = second;
         final LocalDateTime time = LocalDateTime.now();
         clockText = CLOCK.format(time);
-        // 日期按参考图的写法留空格：2026 / 03 / 25 星期三
         dateText = DATE.format(time) + " " + WEEKDAYS[time.getDayOfWeek().getValue() % 7];
     }
 
@@ -123,11 +112,8 @@ public final class TrdmPisData {
     }
 
     /**
-     * 这个站台的到站列表（按到达时间升序）。
-     * <p>
-     * MTR 只把「玩家 16 格内的站台 / 玩家所在车站的站台」的时刻表同步给客户端：
-     * 屏幕放得离站台轨道较远、但手动选了站台时，本地根本没有这个站台的数据，
-     * 所以本地列表为空时向服务端单独要一份（见 {@link PisScheduleClient}）。
+     * 站台到站列表（按到达时间升序）。MTR 只同步玩家 16 格内或所在车站的站台时刻表；
+     * 本地为空时向服务端单独请求（见 {@link PisScheduleClient}）。
      */
     public static List<ScheduleEntry> arrivals(long platformId) {
         if (platformId == 0) {
@@ -149,7 +135,7 @@ public final class TrdmPisData {
         return entries;
     }
 
-    /** MTR 自己同步下来的那份时刻表（客户端只保留玩家附近站台的）。 */
+    /** MTR 同步的时刻表（客户端只保留玩家附近站台）。 */
     @SuppressWarnings("unchecked")
     private static List<ScheduleEntry> syncedArrivals(long platformId) {
         final Map<Long, ?> schedules = (Map<Long, ?>) (Map<?, ?>) ClientData.SCHEDULES_FOR_PLATFORM;
@@ -170,15 +156,14 @@ public final class TrdmPisData {
         return entries;
     }
 
-    /** 一趟车 → 版面要的数据。 */
     private static TrdmPisPanel.Arrival toArrival(ScheduleEntry entry, long now) {
         final long remainingMillis = entry.arrivalMillis - now;
-        // 向上取整：还剩 30 秒也显示 1 分钟，避免「0 分钟」闪一下
+        // 向上取整，避免不足 1 分钟时显示「0 分钟」闪一下。
         final int seconds = (int) Math.max(0, Math.ceil(remainingMillis / 1000D));
         return new TrdmPisPanel.Arrival(seconds, destination(entry), entry.trainCars);
     }
 
-    /** 终点站（MTR 的「中文|English」字符串）。 */
+    /** 终点站名，沿用 MTR 的「中文|English」格式。 */
     public static String destination(ScheduleEntry entry) {
         final Route route = ClientData.DATA_CACHE.routeIdMap.get(entry.routeId);
         if (route == null) {
@@ -189,7 +174,7 @@ public final class TrdmPisData {
                     route, entry.currentStationIndex, "");
             return destination == null ? "" : destination;
         } catch (Exception e) {
-            // 站序越界之类的情况不让整块屏崩掉，退回线路名
+            // 站序越界等异常时退回线路名，避免整块屏崩溃。
             return route.name == null ? "" : route.name;
         }
     }

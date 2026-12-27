@@ -13,26 +13,20 @@ import top.xiaotang27.trdm.fare.FareMoney;
 import top.xiaotang27.trdm.fare.FareQuote;
 import top.xiaotang27.trdm.server.ServerFareRuntime;
 
-/**
- * 服务端交易：买票、买卡、充值、补车费。
- * <p>
- * 所有金额和站点都由服务端重新计算/校验，客户端只发“想买什么”。
- */
+/** 服务端票务交易：买票、买卡、充值、补车费、通票等；金额与站点由服务端校验，客户端只发购买意图。 */
 public final class TicketPurchase {
 
-    /** 交通卡押金（绿宝石，固定 18，不退）。 */
+    /** 交通卡押金：18 绿宝石，不退。 */
     public static final int CARD_DEPOSIT_EMERALDS = 18;
 
     private static final double DEVICE_RANGE_SQR = 8.0 * 8.0;
 
-    /** 交易结果；{@code key} 是翻译键，客户端用 {@code value} 填充 {@code %s}。 */
+    /** 交易结果：key 为翻译键，value 填入其中的 %s。 */
     public record Result(boolean success, String key, long value) {
     }
 
     private TicketPurchase() {
     }
-
-    // ===== 买票 =====
 
     public static Result buySingle(ServerPlayer player, BlockPos pos, long destStationId,
                                    long faceCents, int quantity, boolean byPrice) {
@@ -83,8 +77,6 @@ public final class TicketPurchase {
         return new Result(true, "gui.trdm.ticket.buy.single_success", count);
     }
 
-    // ===== 买卡 / 充值 =====
-
     public static Result buyCard(ServerPlayer player, BlockPos pos, int topUpEmeralds) {
         final ServerLevel level = player.serverLevel();
         final Result invalid = validate(player, pos, Trdm.TICKET_VENDING_MACHINE, Trdm.CUSTOMER_SERVICE_TERMINAL);
@@ -118,7 +110,7 @@ public final class TicketPurchase {
         if (!held.is(Trdm.TRANSIT_CARD_ITEM)) {
             return error("gui.trdm.ticket.error.no_card");
         }
-        // 空白交通卡（例如从物品栏里拿到的）也可以直接充值，充完就是一张可用的卡。
+        // 空白交通卡也可直接充值使用。
         TicketData.ensureCard(held, null, ServerFareRuntime.dimensionId(level));
         final int amount = Math.max(1, Math.min(999, amountEmeralds));
         if (!takeEmeralds(player, amount)) {
@@ -131,8 +123,6 @@ public final class TicketPurchase {
         TicketSync.sync(player);
         return new Result(true, "gui.trdm.ticket.topup.success", amount);
     }
-
-    // ===== 补车费 =====
 
     public static Result setCardPolicies(ServerPlayer player, BlockPos pos,
                                          java.util.List<String> policies) {
@@ -230,8 +220,6 @@ public final class TicketPurchase {
         return new Result(true, "gui.trdm.ticket.fare.paid", emeralds);
     }
 
-    // ===== 通票 =====
-
     public static Result buyPass(ServerPlayer player, BlockPos pos, String definitionId, int quantity) {
         return buyPass(player, pos, definitionId, quantity, false);
     }
@@ -271,8 +259,6 @@ public final class TicketPurchase {
         TicketSync.sync(player);
         return new Result(true, "gui.trdm.ticket.buy.pass_success", count);
     }
-
-    // ===== 补出入记录 / 无票出站票 =====
 
     public static Result recordEntry(ServerPlayer player, BlockPos pos, long entryStationId) {
         final ServerLevel level = player.serverLevel();
@@ -494,8 +480,6 @@ public final class TicketPurchase {
         TicketSync.sync(player);
         return new Result(true, "gui.trdm.ticket.exit_ticket.success", 0L);
     }
-
-    // ===== 工具 =====
 
     private static Result validate(ServerPlayer player, BlockPos pos, Block... devices) {
         final ServerLevel level = player.serverLevel();

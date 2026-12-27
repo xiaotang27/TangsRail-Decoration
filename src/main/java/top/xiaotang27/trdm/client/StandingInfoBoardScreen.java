@@ -30,33 +30,17 @@ import java.util.List;
 import java.util.function.Predicate;
 
 /**
- * 立式信息牌文本编辑器（刷子右键打开），960×540 设计坐标，浅色主题。
- * 布局与字段规格见 docs_fordev/standing-info-board-ui-plan.md（下称「UI 方案」）。
- *
- * <p>M2/M3：顶栏 / 三栏 / 画布 / 选择拖拽缩放 / 文本与矩形属性 / 撤销 / 保存取消。
- * <p>M4：贴图元素 + 贴图浏览器 {@link TexturePickerScreen}，三个入口分别是图层末行
- * 「插入贴图素材」、属性面板「换图…」和工具条贴图菜单（浏览 / 最近插入）。
- *
- * <p>保存通过构造器注入的 {@link SaveHandler} 下发：方块与网络包属 M1 范围，
- * 本界面不依赖任何尚不存在的方块类。
- *
- * <p>撤销分两类（UI 方案 §5.3 / 主规划 §7.4）：一次性改动（改属性、增删元素）在**改动前**
- * 立刻 {@link #snapshotUndo()}；连续改动（拖动、缩放、多行输入）用 {@link #pendingSnapshot}
- * 存开始前快照，松手或失焦才 {@link #commitPending()} 入栈，避免每帧一条。
+ * 立式信息牌文本编辑器（刷子右键打开）：960×540 设计坐标，支持文本、形状、贴图、线路徽章等元素；保存经注入的 {@link SaveHandler} 下发。
+ * 撤销：一次性改动在改动前 {@link #snapshotUndo()}；连续改动（拖动、缩放、多行输入）用 {@link #pendingSnapshot} 存开始前快照，松手或失焦才 {@link #commitPending()} 入栈，避免每帧一条。
  */
 public class StandingInfoBoardScreen extends TrdmScreenBase {
 
-    /** 保存回调（M1 接线到 C2S 包）。 */
+    /** 保存回调，由外部下发到服务端。 */
     public interface SaveHandler {
         void save(BlockPos pos, int rev, String json);
     }
 
-    // ===== 浅色主题（UI 方案 §3）=====
-    /**
-     * 编辑器背景：和 TRDM 其他界面同一档半透明度（0x99 alpha，约 60% 黑）。
-     * 底下的世界会通过基类 renderBackground 的模糊/压暗透出来；面板和画布仍保持不透明，
-     * 避免浅色文字压在世界画面上看不清。
-     */
+    // 配色
     private static final int ED_BG = 0xFF171717;
     private static final int ED_PANEL = 0xFFD9D9D9;
     private static final int ED_PANEL_HEAD = 0xFF878787;
@@ -71,17 +55,16 @@ public class StandingInfoBoardScreen extends TrdmScreenBase {
     private static final int ED_WARN = 0xFFFF3B30;
     private static final int ED_SCRIM = 0xA0000000;
     private static final int ED_CHECKER = 0xFFB8B8B8;
-    /** 勾选框选中：深黑灰纯色（不用浅灰，避免和未选中/悬停混在一起）。 */
     private static final int ED_CHECK_ON = 0xFF2B2B2B;
     private static final int ED_CHECK_BORDER = 0xFF0F0F0F;
 
-    // ===== 字号（设计 px）=====
+    // 字号（设计 px）
     private static final float F_TITLE = 25F;
     private static final float F_MENU = 17F;
     private static final float F_HEAD = 9F;
     private static final float F_LABEL = 9F;
 
-    // ===== 顶栏（UI 方案 §2）=====
+    // 顶栏
     private static final float TITLE_X = 45F;
     private static final float TITLE_Y2 = 22F;
     private static final float MENU_Y = 30F;
@@ -93,16 +76,14 @@ public class StandingInfoBoardScreen extends TrdmScreenBase {
     private static final float BTN_H = 30F;
     private static final float[] BTN_X = {573F, 697F, 821F};
 
-    // ===== 左栏 =====
+    // 左栏
     private static final float COL_L_X = 39F;
     private static final float COL_L_W = 143F;
     private static final float COL_TOP = 81F;
     private static final float COL_BOTTOM = 478F;
-    /** 画布设置面板（设计给 38 高放不下两行内容，按 UI 方案 §4 扩到 56）。 */
     private static final float CANVAS_SET_H = 56F;
     private static final float BG_ROW_Y = 99F;
     private static final float VIEW_OPT_ROW_Y = 115F;
-    /** 图层面板：顶部下移到 143，底部仍与设计一致（478）。 */
     private static final float LAYER_Y = 143F;
     private static final float LAYER_H = COL_BOTTOM - LAYER_Y;
     private static final float LAYER_HEAD_H = 13F;
@@ -110,14 +91,13 @@ public class StandingInfoBoardScreen extends TrdmScreenBase {
     private static final float LAYER_ROW_H = 17F;
     private static final float LAYER_ROW_FILL = 15F;
     private static final float LAYER_BOTTOM = COL_BOTTOM - 3F;
-    /** 色块字段几何。 */
     private static final float SWATCH_W = 42F;
     private static final float SWATCH_H = 13F;
     private static final float SWATCH_X = 138F;
     private static final float CHECK_SIZE = 7F;
     private static final String BG_PROP = "bg";
 
-    // ===== 底部工具条（须在画布常量之前：MAX_VIEW_H 依赖 TOOLBAR_Y）=====
+    // 底部工具条（须在画布常量之前：MAX_VIEW_H 依赖 TOOLBAR_Y）
     private static final float TOOLBAR_Y = 448F;
     private static final float TOOLBAR_X = 400F;
     private static final float TOOLBAR_W = 164F;
@@ -125,22 +105,20 @@ public class StandingInfoBoardScreen extends TrdmScreenBase {
     private static final int TOOL_SLOTS = 4;
     private static final float TOOL_SLOT_W = TOOLBAR_W / TOOL_SLOTS;
 
-    // ===== 画布（UI 方案 §2：按模型 90×64 比例，整数缩放居中）=====
-    /** 画布板水平中心（左栏右缘 182 与右栏左缘 780 的中点）。 */
+    // 画布（按模型 90×64 比例，整数缩放居中）
     private static final float BOARD_CX = 481F;
     private static final float BOARD_HEAD_H = 17F;
     private static final float CANVAS_Y = COL_TOP + BOARD_HEAD_H;
-    /** 可用视口：宽受左右栏夹持，高受工具条上沿限制。 */
     private static final float MAX_VIEW_W = 598F;
     private static final float MAX_VIEW_H = TOOLBAR_Y - CANVAS_Y;
     private static final int[] ZOOMS = {3, 4, 5, 6, 8};
     private static final int DEFAULT_ZOOM_INDEX = 2;
 
-    // ===== 下拉菜单 =====
+    // 下拉菜单
     private static final float MENU_ITEM_H = 16F;
     private static final float MENU_MIN_W = 92F;
 
-    // ===== 取色弹层（v1：16 色 + hex）=====
+    // 取色弹层（16 色 + hex）
     private static final float PICK_W = 102F;
     private static final float PICK_H = 118F;
     private static final float PICK_PAD = 6F;
@@ -149,14 +127,14 @@ public class StandingInfoBoardScreen extends TrdmScreenBase {
     private static final int PICK_COLS = 4;
     private static final String HEX_FIELD = "picker:hex";
 
-    // ===== 多行文本框 =====
+    // 多行文本框
     private static final float BOX_FONT = 9F;
     private static final float BOX_LINE_H = 10F;
     private static final float BOX_PAD = 3F;
     private static final float BOX_W = 136F;
     private static final int DOUBLE_CLICK_MS = 550;
 
-    // ===== 撤销（UI 方案 §5.3 / 主规划 §7.4）=====
+    // 撤销
     private static final int UNDO_DEPTH = 50;
 
     private enum Tool {
@@ -167,26 +145,23 @@ public class StandingInfoBoardScreen extends TrdmScreenBase {
         FILE, EDIT, HELP, SHAPE, TEXT, IMAGE
     }
 
-    /** 拖拽状态。 */
     private enum Drag {
         NONE, MOVE, RESIZE, ROTATE, PAN, MARQUEE
     }
 
-    /** 系统剪贴板里信息牌元素的标记前缀，避免把随便一段文本当元素解析。 */
+    /** 系统剪贴板中信息牌元素的前缀，避免把普通文本当元素解析。 */
     private static final String CLIP_PREFIX = "trdm-sign-clip:";
-    /** 整份设计的剪贴板前缀（复制设计 / 粘贴设计，可跨牌）。 */
     private static final String DESIGN_PREFIX = "trdm-sign-doc:";
 
-    // ===== 实例状态 =====
+    // 实例状态
     private final BlockPos targetPos;
     private final int rev;
     private final SaveHandler saveHandler;
-    /** 本地副本；改动只改它（主规划 §7.5）。 */
     private final SignDocument doc;
 
-    /** 主选中元素（属性面板、多行框和手柄都以它为准）。 */
+    /** 主选中元素（属性面板等以它为准）。 */
     private String selectedId;
-    /** 多选集合，包含 {@link #selectedId}；顺序＝加选顺序。 */
+    /** 多选集合（含 {@link #selectedId}），顺序为加选顺序。 */
     private final LinkedHashSet<String> selection = new LinkedHashSet<>();
     private Tool tool = Tool.SELECT;
     private Menu openMenu;
@@ -194,7 +169,6 @@ public class StandingInfoBoardScreen extends TrdmScreenBase {
     private float scrollX;
     private float scrollY;
     private float layerScroll;
-    /** 图层拖拽排序的瞬时状态（长按拖动左侧图层行）。 */
     private String layerDragId;
     private float layerDragMouseY;
     private boolean layerDragActive;
@@ -202,7 +176,7 @@ public class StandingInfoBoardScreen extends TrdmScreenBase {
     private float propScroll;
     private boolean gridOn = true;
     private boolean snapOn = true;
-    /** 按住空格：画布拖动改成平移。 */
+    /** 按住空格时，画布拖动改为平移。 */
     private boolean spaceDown;
     private boolean dirty;
     private boolean confirmClose;
@@ -216,28 +190,26 @@ public class StandingInfoBoardScreen extends TrdmScreenBase {
     private SignCanvas.Handle dragHandle;
     private float dragStartUnitX;
     private float dragStartUnitY;
-    /** 组拖拽的基准元素与它的起点；其余元素按同一增量平移。 */
+    /** 组拖拽基准元素及其起点；其余元素按相同增量平移。 */
     private String dragAnchorId;
     private float dragAnchorX;
     private float dragAnchorY;
     private final List<SignElement> dragElements = new ArrayList<>();
     private final List<float[]> dragElementOrigins = new ArrayList<>();
-    /** 拖动时命中的参考线（单位坐标）；NaN = 没有。 */
+    /** 拖动命中的参考线位置（单位坐标），NaN = 无。 */
     private float guideX = Float.NaN;
     private float guideY = Float.NaN;
-    /** 参考线吸附阈值（单位）。 */
     private static final float GUIDE_SNAP = 0.75F;
-    /** 框选：起点/终点存设计坐标，松手时再换算成单位。 */
+    /** 框选起止点（设计坐标），松手时才换算成单位。 */
     private float marqueeStartX;
     private float marqueeStartY;
     private float marqueeEndX;
     private float marqueeEndY;
     private boolean marqueeAdditive;
-    /** 多选复制的内容（JSON 元素数组），同时写进系统剪贴板。 */
+    /** 多选复制的元素 JSON，同时写入系统剪贴板。 */
     private String clipboardJson;
-    /** 整份设计的内部剪贴板（系统剪贴板不可用时兜底）。 */
+    /** 整份设计的内部剪贴板，系统剪贴板不可用时兜底。 */
     private String designClipboardJson;
-    /** 顶栏短提示（套用模板 / 复制粘贴设计）。 */
     private String noticeKey;
     private boolean noticeWarn;
     private long noticeUntil;
@@ -246,12 +218,11 @@ public class StandingInfoBoardScreen extends TrdmScreenBase {
     private float dragOriginW;
     private float dragOriginH;
     private int dragOriginRadius;
-    /** 旋转手柄拖拽状态（设计坐标）。 */
     private float rotateCentreX;
     private float rotateCentreY;
     private double rotateStartAngle;
     private float rotateStartRotation;
-    /** 长按缩放手柄转为旋转：按下时间与位移阈值。 */
+    /** 长按缩放手柄转为旋转的时长阈值（毫秒）。 */
     private static final long LONG_PRESS_MS = 450L;
     private long resizePressAt;
     private float resizePressX;
@@ -260,28 +231,26 @@ public class StandingInfoBoardScreen extends TrdmScreenBase {
     private long lastLayerClick;
     private long lastCanvasClick;
 
-    /** 取色弹层目标：prop = "bg" 时改文档背景，否则改选中元素的颜色属性。 */
+    /** 取色目标属性；{@code "bg"} 表示文档背景。 */
     private String colorTargetProp;
     private String colorTargetId;
     private float colorX;
     private float colorY;
 
-    /** 多行文本框状态。 */
     private boolean boxActive;
     private String boxText = "";
     private int boxCaret;
-    /** 选区锚点：和 boxCaret 一起构成 [start, end)；相等表示没有选区。 */
+    /** 选区锚点，与 boxCaret 组成 {@code [start, end)}；相等即无选区。 */
     private int boxAnchor;
     private float boxScroll;
     private String boxTargetId;
-    /** 进入多行框时的原文与“改过没有”，用于实时预览 + 只入一次撤销。 */
+    /** 进入多行框时的原文及是否改过，用于实时预览和只撤销一次。 */
     private String boxOriginal = "";
     private boolean boxChanged;
-    /** true = 光标画在画布上（双击/新建文本），false = 只在右侧多行框里。 */
+    /** true = 光标画在画布上；false = 只在右侧多行框编辑。 */
     private boolean boxCanvasCaret;
     private float boxY;
 
-    /** 输入非法时闪红的字段。 */
     private String flashProp;
     private long flashUntil;
 
@@ -297,7 +266,6 @@ public class StandingInfoBoardScreen extends TrdmScreenBase {
 
     @Override
     protected void onInit() {
-        // 浅色主题覆写输入框配色（UI 方案 §3）
         themeFieldBg = ED_FIELD;
         themeFieldBorder = ED_FIELD_BORDER;
         themeFieldText = ED_INK;
@@ -306,11 +274,8 @@ public class StandingInfoBoardScreen extends TrdmScreenBase {
 
     @Override
     protected String[] pages() {
-        // 本界面不用基类的左侧栏目栏（UI 方案 §7）
         return null;
     }
-
-    // ===== 派生几何 =====
 
     private int zoom() {
         return ZOOMS[Math.max(0, Math.min(ZOOMS.length - 1, zoomIndex))];
@@ -344,7 +309,6 @@ public class StandingInfoBoardScreen extends TrdmScreenBase {
         return Math.min(canvasW(), MAX_VIEW_W);
     }
 
-    /** 单位坐标 → 设计坐标。 */
     private float unitToDesignX(final float unitX) {
         return canvasX() - scrollX + unitX * zoom();
     }
@@ -353,7 +317,6 @@ public class StandingInfoBoardScreen extends TrdmScreenBase {
         return CANVAS_Y - scrollY + unitY * zoom();
     }
 
-    /** 设计坐标 → 单位坐标。 */
     private float designToUnitX(final float designX) {
         return (designX - canvasX() + scrollX) / zoom();
     }
@@ -374,7 +337,7 @@ public class StandingInfoBoardScreen extends TrdmScreenBase {
         return selection.size() > 1;
     }
 
-    /** 按文档顺序（底 → 顶）返回选中元素，对齐/分布与图层操作都按这个顺序处理。 */
+    /** 选中元素，按文档顺序（底 → 顶）；对齐、分布、图层操作依赖该顺序。 */
     private List<SignElement> selectedElements() {
         final List<SignElement> elements = new ArrayList<>();
         for (final SignElement element : doc.elements) {
@@ -393,7 +356,6 @@ public class StandingInfoBoardScreen extends TrdmScreenBase {
         return last;
     }
 
-    /** 撤销/删除后清掉已不存在的选中 id。 */
     private void pruneSelection() {
         selection.removeIf(id -> doc.byId(id) == null);
         if (selectedId == null || !selection.contains(selectedId)) {
@@ -405,7 +367,7 @@ public class StandingInfoBoardScreen extends TrdmScreenBase {
         return boxActive && boxTargetId != null && boxTargetId.equals(selectedId);
     }
 
-    // ===== 渲染 =====
+    // 渲染
 
     @Override
     protected void renderPage(final GuiGraphics gg, final float mx, final float my) {
@@ -415,22 +377,16 @@ public class StandingInfoBoardScreen extends TrdmScreenBase {
         renderCanvas(gg, mx, my);
         renderPropPanel(gg, mx, my);
         renderToolbar(gg, mx, my);
-        // 覆盖层不在这里画：统一放到 render() 的 super.render(...) 之后，
-        // 保证菜单 / 取色器 / 确认框永远是最后一批，不会被画布文字或任何别的批次压住。
+        // 覆盖层不在此画，统一放到 render() 的 super.render(...) 之后，确保菜单 / 取色器 / 确认框最后绘制
     }
 
-    /**
-     * 覆盖层（菜单 / 取色器 / 未保存确认框）在整页内容与基类页脚都画完之后再画。
-     * 之前放在 renderPage 末尾仍会穿透，说明有别的绘制批次在其后落地；
-     * 放到 render 的最后一步才是真正的置顶。
-     */
     @Override
     public void render(final GuiGraphics gg, final int mouseX, final int mouseY, final float partialTick) {
         super.render(gg, mouseX, mouseY, partialTick);
         final float mx = designX(mouseX);
         final float my = designY(mouseY);
         gg.flush();
-        // 覆盖层不参与深度测试：即使画布/世界在深度缓冲里留下更近的像素，弹层也照样压住
+        // 覆盖层关闭深度测试，避免被画布 / 世界更近的像素遮挡
         RenderSystem.disableDepthTest();
         renderMenus(gg, mx, my);
         renderColorPicker(gg, mx, my);
@@ -446,7 +402,6 @@ public class StandingInfoBoardScreen extends TrdmScreenBase {
         final Menu[] menus = {Menu.FILE, Menu.EDIT, Menu.HELP};
         for (int index = 0; index < labels.length; index++) {
             final float x = MENU_X[index];
-            // 英文标签（Templates）比中文长，命中区按实际文字宽度放宽
             final float width = Math.max(MENU_W,
                     textWidth(Component.translatable(labels[index]), F_MENU) + 10F);
             final boolean hovered = hit(mx, my, x - 3F, MENU_Y - 2F, width, MENU_H);
@@ -477,7 +432,6 @@ public class StandingInfoBoardScreen extends TrdmScreenBase {
     }
 
     private void renderLeftColumn(final GuiGraphics gg, final float mx, final float my) {
-        // 画布设置
         rect(gg, COL_L_X, COL_TOP, COL_L_W, CANVAS_SET_H, ED_PANEL);
         rect(gg, COL_L_X + 3F, COL_TOP + 3F, COL_L_W - 6F, LAYER_HEAD_H, ED_PANEL_HEAD);
         text(gg, Component.translatable("gui.trdm.signeditor.canvas_settings"), COL_L_X + 7F, COL_TOP + 5F,
@@ -485,7 +439,7 @@ public class StandingInfoBoardScreen extends TrdmScreenBase {
         text(gg, Component.translatable("gui.trdm.signeditor.bg_color"), COL_L_X + 5F, BG_ROW_Y, F_LABEL, ED_INK);
         renderSwatch(gg, SWATCH_X, BG_ROW_Y - 1F, doc.bg);
 
-        // 网格 / 吸附（纯视图开关，不入撤销栈）
+        // 网格 / 吸附：纯视图开关，不入撤销栈
         checkboxLight(gg, COL_L_X + 5F, VIEW_OPT_ROW_Y + 3F, gridOn);
         text(gg, Component.translatable("gui.trdm.signeditor.grid"), COL_L_X + 16F, VIEW_OPT_ROW_Y, F_LABEL,
                 ED_INK);
@@ -493,7 +447,6 @@ public class StandingInfoBoardScreen extends TrdmScreenBase {
         text(gg, Component.translatable("gui.trdm.signeditor.snap"), COL_L_X + 73F, VIEW_OPT_ROW_Y, F_LABEL,
                 ED_INK);
 
-        // 图层
         rect(gg, COL_L_X, LAYER_Y, COL_L_W, LAYER_H, ED_PANEL);
         rect(gg, COL_L_X + 3F, LAYER_Y + 3F, COL_L_W - 6F, LAYER_HEAD_H, ED_PANEL_HEAD);
         text(gg, Component.translatable("gui.trdm.signeditor.layers"), COL_L_X + 7F, LAYER_Y + 5F, F_HEAD,
@@ -501,7 +454,7 @@ public class StandingInfoBoardScreen extends TrdmScreenBase {
 
         final List<SignElement> reversed = new ArrayList<>(doc.elements);
         Collections.reverse(reversed);
-        // 末行固定「插入贴图素材」动作行
+        // 末行固定为「插入贴图素材」动作行
         final int total = reversed.size() + 1;
         final float visible = LAYER_BOTTOM - LAYER_ROW_Y0;
         scissorOn(gg, COL_L_X + 3F, LAYER_ROW_Y0 - 1F, COL_L_W - 6F, visible + 1F);
@@ -531,12 +484,10 @@ public class StandingInfoBoardScreen extends TrdmScreenBase {
                 if (element.locked) {
                     drawLockIcon(gg, markX + 10F, rowY + 4F, ink);
                 }
-                // 右侧拖拽把手：三横线，提示这一行可以长按拖动排序
                 for (int grip = 0; grip < 3; grip++) {
                     rect(gg, COL_L_X + COL_L_W - 18F, rowY + 4F + grip * 2F, 5F, 1F, ink);
                 }
                 if (layerDragActive && element.id.equals(layerDragId)) {
-                    // 拖动中的行描个白边，跟普通选中区分开
                     rect(gg, COL_L_X + 3F, rowY, COL_L_W - 6F, 1F, ED_PAPER);
                     rect(gg, COL_L_X + 3F, rowY + LAYER_ROW_FILL - 1F, COL_L_W - 6F, 1F, ED_PAPER);
                 }
@@ -546,7 +497,6 @@ public class StandingInfoBoardScreen extends TrdmScreenBase {
         scrollbar(gg, COL_L_X + COL_L_W - 8F, LAYER_ROW_Y0, visible, total * LAYER_ROW_H, visible, layerScroll);
     }
 
-    /** 画布基础色色块字段：透明时画两色小格。 */
     private void renderSwatch(final GuiGraphics gg, final float x, final float y, final Integer color) {
         rect(gg, x, y, SWATCH_W, SWATCH_H, ED_FIELD_BORDER);
         rect(gg, x + 1F, y + 1F, SWATCH_W - 2F, SWATCH_H - 2F, color == null ? ED_PAPER : color);
@@ -566,7 +516,6 @@ public class StandingInfoBoardScreen extends TrdmScreenBase {
     }
 
     private void renderCanvas(final GuiGraphics gg, final float mx, final float my) {
-        // 表头条
         rect(gg, headerX(), COL_TOP, headerW(), BOARD_HEAD_H, ED_PANEL);
         text(gg, Component.translatable("gui.trdm.signeditor.canvas"), headerX() + 10F, COL_TOP + 4F, F_HEAD,
                 ED_INK);
@@ -578,7 +527,7 @@ public class StandingInfoBoardScreen extends TrdmScreenBase {
                 F_HEAD, ED_INK);
         miniButton(gg, plusX, zoomBtnY, "+", mx, my);
 
-        // 画布本体：白底即画布，bg 透明时 SignCanvas 自己画棋盘格
+        // 画布本体；bg 透明时由 SignCanvas 自绘棋盘格
         final float boardX = canvasX();
         rect(gg, boardX, CANVAS_Y, viewW(), viewH(), ED_PAPER);
         scissorOn(gg, boardX, CANVAS_Y, viewW(), viewH());
@@ -587,9 +536,8 @@ public class StandingInfoBoardScreen extends TrdmScreenBase {
         pose.translate(Math.round(originX + (boardX - scrollX) * scale),
                 Math.round(originY + (CANVAS_Y - scrollY) * scale), 0F);
         pose.scale(scale, scale, 1F);
-        // 确认框打开期间跳过画布文字，确保任何绘制顺序下都不会压住弹层
+        // 确认框打开时跳过画布文字，避免其压住弹层
         SignCanvas.draw(gg, doc, zoom(), gridOn, !confirmClose, overlayTextFilter());
-        // 画布内编辑：选区 + 光标直接画在文字原处（右侧多行框仍同步显示内容）
         if (!confirmClose && boxVisible() && boxCanvasCaret
                 && doc.byId(boxTargetId) instanceof SignElement.Text editing) {
             final boolean textRotated = editing.rotation != 0F;
@@ -609,7 +557,6 @@ public class StandingInfoBoardScreen extends TrdmScreenBase {
                 pose.popPose();
             }
         }
-        // 智能参考线（拖动时与其它元素/画布中线对齐）
         final int guideColor = 0xFFFF2D9A;
         final int canvasPixelW = SignDocument.CANVAS_W * zoom();
         final int canvasPixelH = SignDocument.CANVAS_H * zoom();
@@ -624,15 +571,14 @@ public class StandingInfoBoardScreen extends TrdmScreenBase {
         pose.popPose();
         scissorOff(gg);
 
-        // 选择框与手柄（手柄尺寸不随缩放变，保证好点）
-        // 裁到画布附近，避免元素在画布外时选择框/框选线压到表头或左右面板
+        // 选择框与手柄（尺寸不随缩放）；裁剪到画布附近，避免画布外元素压到表头或面板
         scissorOn(gg, boardX - 4F, CANVAS_Y - 4F, viewW() + 8F, viewH() + 8F);
         if (!selection.isEmpty()) {
             pose.pushPose();
             pose.translate(originX, originY, 0F);
             pose.scale(scale, scale, 1F);
             if (isMulti()) {
-                // 每个选中元素一个细框，再画一个并集外框；多选不支持缩放，所以不画手柄
+                // 多选：各元素细框 + 并集外框；不支持缩放，不画手柄
                 for (final SignElement element : selectedElements()) {
                     drawElementSelection(gg, element, false);
                 }
@@ -651,7 +597,6 @@ public class StandingInfoBoardScreen extends TrdmScreenBase {
             pose.popPose();
         }
 
-        // 框选矩形（设计坐标，画在画布裁切区域外也可以，松手前一直可见）
         if (drag == Drag.MARQUEE) {
             final float x1 = Math.min(marqueeStartX, marqueeEndX);
             final float y1 = Math.min(marqueeStartY, marqueeEndY);
@@ -672,12 +617,7 @@ public class StandingInfoBoardScreen extends TrdmScreenBase {
                 CANVAS_Y + viewH() + 4F, F_HEAD, ED_PANEL);
     }
 
-    /**
-     * 下拉菜单 / 取色器打开时，跳过和弹层矩形重叠的文字元素。
-     *
-     * <p>GUI 文字是攒批的，批次顺序在部分环境下会让画布文字压到弹层上；
-     * 之前确认框是整个跳过文字，这里只跳过真正重叠的文字，其余画布文字保持可见。
-     */
+    /** 菜单 / 取色器打开时跳过与其重叠的文字：GUI 文字攒批，可能盖住弹层。 */
     private Predicate<SignElement> overlayTextFilter() {
         if (openMenu != null) {
             final String[] items = menuItems(openMenu);
@@ -717,7 +657,6 @@ public class StandingInfoBoardScreen extends TrdmScreenBase {
         textCentred(gg, Component.literal(label), x, SignPropPanel.MINI, y + 2F, F_HEAD, ED_INK);
     }
 
-    /** 画单个元素的选择框；有旋转时把框也转过去，旋转元素不给手柄。 */
     private void drawElementSelection(final GuiGraphics gg, final SignElement element,
                                       final boolean primary) {
         final int x = Math.round(unitToDesignX(element.x));
@@ -752,7 +691,6 @@ public class StandingInfoBoardScreen extends TrdmScreenBase {
         }
     }
 
-    /** 1 设计单位宽的矩形描边（多选并集 / 框选都用它）。 */
     private void outline(final GuiGraphics gg, final float x, final float y, final float w, final float h,
                          final int color) {
         if (w <= 0F || h <= 0F) {
@@ -776,7 +714,6 @@ public class StandingInfoBoardScreen extends TrdmScreenBase {
 
         final SignElement element = selected();
         if (element == null) {
-            // 空态引导字（设计稿 #354:4 原文）
             textCentred(gg, Component.translatable("gui.trdm.signeditor.empty1"), x, SignPropPanel.PANEL_W,
                     264F, F_LABEL, ED_INK);
             textCentred(gg, Component.translatable("gui.trdm.signeditor.empty2"), x, SignPropPanel.PANEL_W,
@@ -792,7 +729,6 @@ public class StandingInfoBoardScreen extends TrdmScreenBase {
         renderActionButtons(gg, mx, my, true);
     }
 
-    /** 多选时各元素不透明度是否一致（不一致＝显示「混合」且不可编辑）。 */
     private boolean multiOpacityMixed() {
         int value = -1;
         for (final SignElement element : selectedElements()) {
@@ -806,7 +742,6 @@ public class StandingInfoBoardScreen extends TrdmScreenBase {
         return false;
     }
 
-    /** 底部图层操作按钮：上移 / 下移 / 复制 / 删除。 */
     private void renderActionButtons(final GuiGraphics gg, final float mx, final float my,
                                      final boolean enabled) {
         final String[] keys = {"gui.trdm.signeditor.up", "gui.trdm.signeditor.down",
@@ -893,7 +828,7 @@ public class StandingInfoBoardScreen extends TrdmScreenBase {
             case NUMBER -> {
                 propLabel(gg, row.label(), row.y());
                 if ("mixed".equals(row.extra())) {
-                    // 各元素不透明度不一致：显示「混合」，不可编辑（UI 方案 §5.2）
+                    // 不透明度不一致：显示「混合」，不可编辑
                     fieldFrame(gg, SignPropPanel.NUM_X, row.y(), SignPropPanel.FIELD_W,
                             SignPropPanel.FIELD_H, null, false);
                     textCentred(gg, Component.translatable("gui.trdm.signeditor.mixed"),
@@ -901,7 +836,6 @@ public class StandingInfoBoardScreen extends TrdmScreenBase {
                     textRight(gg, Component.literal("%"), SignPropPanel.PROP_RIGHT, row.y() + 2F, F_HEAD,
                             ED_DISABLED);
                 } else {
-                    // 单值字段不画前缀（前缀只用于 x/y/w/h）
                     renderValueField(gg, element, row.prop(), SignPropPanel.NUM_X, row.y(), null);
                     if ("opacity".equals(row.prop())) {
                         textRight(gg, Component.literal("%"), SignPropPanel.PROP_RIGHT, row.y() + 2F, F_HEAD,
@@ -1023,7 +957,7 @@ public class StandingInfoBoardScreen extends TrdmScreenBase {
         }
     }
 
-    /** 单字符字段画前缀；sw/sh 这种两字符前缀会挤掉数值，交给行标签说明。 */
+    /** 单字符属性才画前缀；sw/sh 等两字母前缀会挤掉数值。 */
     private static String fieldPrefix(final String prop) {
         return prop != null && prop.length() == 1 ? prop : null;
     }
@@ -1034,7 +968,6 @@ public class StandingInfoBoardScreen extends TrdmScreenBase {
         }
     }
 
-    /** 值字段：正在编辑时交给基类单行输入框（含光标），否则画当前值。 */
     private void renderValueField(final GuiGraphics gg, final SignElement element, final String prop,
                                   final float x, final float y, final String prefixProp) {
         final String id = fieldId(element, prop);
@@ -1066,7 +999,6 @@ public class StandingInfoBoardScreen extends TrdmScreenBase {
         fieldFrame(gg, x, y, SignPropPanel.FIELD_W, SignPropPanel.FIELD_H, null, false);
     }
 
-    /** 只读双字段：灰底 + 当前值（多选的大小行）。 */
     private void dimPairField(final GuiGraphics gg, final float x, final float y, final String prop,
                               final SignElement element) {
         dimField(gg, x, y);
@@ -1076,12 +1008,12 @@ public class StandingInfoBoardScreen extends TrdmScreenBase {
         }
     }
 
-    /** 字段 id＝元素 id + 属性名，避免切类型/切元素时串值（UI 方案 §5.3）。 */
+    /** 字段 id = 元素 id + 属性名，避免切换元素时串值。 */
     private static String fieldId(final SignElement element, final String prop) {
         return element == null || prop == null ? null : element.id + ":" + prop;
     }
 
-    // ===== 多行文本框 =====
+    // 多行文本框
 
     private void renderTextBox(final GuiGraphics gg, final SignPropPanel.Row row) {
         final float x = SignPropPanel.PROP_X;
@@ -1157,7 +1089,7 @@ public class StandingInfoBoardScreen extends TrdmScreenBase {
         return start;
     }
 
-    // ===== 底部工具条 =====
+    // 底部工具条
 
     private void renderToolbar(final GuiGraphics gg, final float mx, final float my) {
         rect(gg, TOOLBAR_X, TOOLBAR_Y, TOOLBAR_W, TOOLBAR_H, ED_PANEL);
@@ -1183,9 +1115,8 @@ public class StandingInfoBoardScreen extends TrdmScreenBase {
         }
     }
 
-    // ===== 下拉菜单 =====
+    // 下拉菜单
 
-    /** 菜单左上角与宽度（渲染与命中共用，保证一致）。 */
     private float[] menuGeometry(final Menu menu, final int itemCount) {
         float width = MENU_MIN_W;
         for (final String item : menuItems(menu)) {
@@ -1249,22 +1180,18 @@ public class StandingInfoBoardScreen extends TrdmScreenBase {
         };
     }
 
-    /** 灰显项：三角 / 圆 / 圆环 v2 才开放。 */
     private boolean[] menuEnabled(final Menu menu) {
         final String[] items = menuItems(menu);
         final boolean[] enabled = new boolean[items.length];
         for (int index = 0; index < items.length; index++) {
             final String item = items[index];
             enabled[index] = true;
-            // 还没插过图时，「最近插入」没有可选项
             if (item.equals("gui.trdm.signeditor.recent") && !TextureCatalog.hasRecent()) {
                 enabled[index] = false;
             }
-            // 剪贴板里没有整份设计时，「粘贴设计」灰显
             if (item.equals("gui.trdm.signeditor.design_paste") && !clipboardHasDesign()) {
                 enabled[index] = false;
             }
-            // 组合至少两个元素；取消组合要求当前选择里至少有一个组
             if (item.equals("gui.trdm.signeditor.group")) {
                 enabled[index] = selection.size() >= 2;
             }
@@ -1275,8 +1202,6 @@ public class StandingInfoBoardScreen extends TrdmScreenBase {
         }
         return enabled;
     }
-
-    // ===== 取色弹层（v1：16 色 + hex，UI 方案 §3 / 主规划 §6.3）=====
 
     private float[] pickerGeometry() {
         return new float[]{Math.max(4F, Math.min(DESIGN_W - PICK_W - 4F, colorX)),
@@ -1323,7 +1248,7 @@ public class StandingInfoBoardScreen extends TrdmScreenBase {
         return element == null ? 0xFFFFFFFF : SignPropPanel.mainColor(element, colorTargetProp);
     }
 
-    // ===== 关闭确认 =====
+    // 关闭确认
 
     private void renderConfirm(final GuiGraphics gg, final float mx, final float my) {
         if (!confirmClose) {
@@ -1350,7 +1275,7 @@ public class StandingInfoBoardScreen extends TrdmScreenBase {
         }
     }
 
-    // ===== 图标（即时绘制，不引贴图）=====
+    // 图标（即时绘制，不引贴图）
 
     private void drawTypeIcon(final GuiGraphics gg, final SignElement element, final float x, final float y,
                               final int ink) {
@@ -1374,7 +1299,7 @@ public class StandingInfoBoardScreen extends TrdmScreenBase {
         }
     }
 
-    /** 贴图元素的小缩略图（按源区域等比塞进 size×size，动图取首帧）。 */
+    /** 贴图缩略图：按源区域等比缩放，动图取首帧。 */
     private void drawImageThumb(final GuiGraphics gg, final SignElement.Image image, final float x, final float y,
                                 final float size) {
         final ResourceLocation location = SignCanvas.resolveTexture(image.src);
@@ -1395,7 +1320,6 @@ public class StandingInfoBoardScreen extends TrdmScreenBase {
         pose.popPose();
     }
 
-    /** 图层 / 工具条用的形状小图标：圆、圆环、三角。 */
     private void drawShapeIcon(final GuiGraphics gg, final SignElement.Shape.Kind kind, final float x,
                                final float y, final int ink) {
         switch (kind) {
@@ -1415,7 +1339,6 @@ public class StandingInfoBoardScreen extends TrdmScreenBase {
         }
     }
 
-    /** 9×9 像素椭圆轮廓；ring 时再画一圈内圈。 */
     private void drawEllipseIcon(final GuiGraphics gg, final float x, final float y, final float w,
                                  final float h, final int ink, final boolean ring) {
         final float cx = x + w / 2F;
@@ -1450,7 +1373,7 @@ public class StandingInfoBoardScreen extends TrdmScreenBase {
         }
     }
 
-    /** 7×7 方向箭头：0 上 / 1 下 / 2 左 / 3 右。 */
+    /** 方向箭头：0 上、1 下、2 左、3 右。 */
     private void drawDirectionIcon(final GuiGraphics gg, final int direction, final float x, final float y,
                                    final int ink) {
         switch (direction) {
@@ -1485,7 +1408,6 @@ public class StandingInfoBoardScreen extends TrdmScreenBase {
         }
     }
 
-    /** 图标用小线段：按较长轴采样。 */
     private void iconLine(final GuiGraphics gg, final float x0, final float y0, final float x1, final float y1,
                           final int ink) {
         final int steps = Math.max(1, Math.round(Math.max(Math.abs(x1 - x0), Math.abs(y1 - y0))));
@@ -1519,7 +1441,6 @@ public class StandingInfoBoardScreen extends TrdmScreenBase {
 
     private void drawAlignIcon(final GuiGraphics gg, final String prop, final int index, final float x,
                                final float y, final int ink) {
-        // 水平对齐：三条横线按档位左/中/右缩进；垂直对齐改用竖排
         final boolean vertical = "valign".equals(prop);
         for (int line = 0; line < 3; line++) {
             final float len = line == 1 ? 4F : 7F;
@@ -1536,14 +1457,12 @@ public class StandingInfoBoardScreen extends TrdmScreenBase {
         }
     }
 
-    /** 图层行上的组标记：两个相连的小方块。 */
     private void drawGroupIcon(final GuiGraphics gg, final float x, final float y, final int ink) {
         rect(gg, x, y, 3F, 3F, ink);
         rect(gg, x + 4F, y, 3F, 3F, ink);
         rect(gg, x + 3F, y + 1F, 1F, 1F, ink);
     }
 
-    /** 图层行上的锁标记。 */
     private void drawLockIcon(final GuiGraphics gg, final float x, final float y, final int ink) {
         rect(gg, x + 1F, y, 3F, 1F, ink);
         rect(gg, x, y + 1F, 1F, 2F, ink);
@@ -1551,7 +1470,6 @@ public class StandingInfoBoardScreen extends TrdmScreenBase {
         rect(gg, x, y + 3F, 5F, 4F, ink);
     }
 
-    /** 多选图标：两个叠放的方框。 */
     private void drawMultiIcon(final GuiGraphics gg, final float x, final float y, final int ink) {
         drawRectIcon(gg, x, y, ink);
         rect(gg, x + 2F, y + 2F, 7F, 1F, ink);
@@ -1560,7 +1478,6 @@ public class StandingInfoBoardScreen extends TrdmScreenBase {
         rect(gg, x + 8F, y + 2F, 1F, 6F, ink);
     }
 
-    /** 对齐 / 分布按钮组：右对齐到属性面板右界，按钮 13×13、间隔 3。 */
     private static final float ARRANGE_GAP = 3F;
 
     private static int arrangeCount(final String group) {
@@ -1592,7 +1509,6 @@ public class StandingInfoBoardScreen extends TrdmScreenBase {
         }
     }
 
-    /** 对齐 / 分布的小图标：7×7 像素画。 */
     private void drawArrangeIcon(final GuiGraphics gg, final String group, final int index, final float x,
                                  final float y, final int ink) {
         if ("distribute".equals(group)) {
@@ -1607,33 +1523,34 @@ public class StandingInfoBoardScreen extends TrdmScreenBase {
             }
             return;
         }
+        // index 0–5：左、水平居中、右、顶、垂直居中、底对齐
         switch (index) {
-            case 0 -> {     // 左对齐
+            case 0 -> {
                 rect(gg, x, y, 1F, 7F, ink);
                 rect(gg, x + 1F, y + 1F, 6F, 1F, ink);
                 rect(gg, x + 1F, y + 4F, 4F, 1F, ink);
             }
-            case 1 -> {     // 水平居中
+            case 1 -> {
                 rect(gg, x + 3F, y, 1F, 7F, ink);
                 rect(gg, x + 1F, y + 1F, 5F, 1F, ink);
                 rect(gg, x + 2F, y + 4F, 3F, 1F, ink);
             }
-            case 2 -> {     // 右对齐
+            case 2 -> {
                 rect(gg, x + 6F, y, 1F, 7F, ink);
                 rect(gg, x + 1F, y + 1F, 6F, 1F, ink);
                 rect(gg, x + 3F, y + 4F, 4F, 1F, ink);
             }
-            case 3 -> {     // 顶对齐
+            case 3 -> {
                 rect(gg, x, y, 7F, 1F, ink);
                 rect(gg, x + 1F, y + 1F, 1F, 6F, ink);
                 rect(gg, x + 4F, y + 1F, 1F, 4F, ink);
             }
-            case 4 -> {     // 垂直居中
+            case 4 -> {
                 rect(gg, x, y + 3F, 7F, 1F, ink);
                 rect(gg, x + 1F, y + 1F, 1F, 5F, ink);
                 rect(gg, x + 4F, y + 2F, 1F, 3F, ink);
             }
-            default -> {    // 底对齐
+            default -> {
                 rect(gg, x, y + 6F, 7F, 1F, ink);
                 rect(gg, x + 1F, y + 1F, 1F, 6F, ink);
                 rect(gg, x + 4F, y + 3F, 1F, 4F, ink);
@@ -1648,7 +1565,6 @@ public class StandingInfoBoardScreen extends TrdmScreenBase {
         }
         rect(gg, x, y, CHECK_SIZE, CHECK_SIZE, ED_CHECK_BORDER);
         rect(gg, x + 1F, y + 1F, CHECK_SIZE - 2F, CHECK_SIZE - 2F, ED_CHECK_ON);
-        // 2px 粗的白勾，深色底上足够明显
         rect(gg, x + 1F, y + 3F, 1F, 2F, ED_PAPER);
         rect(gg, x + 2F, y + 4F, 1F, 2F, ED_PAPER);
         rect(gg, x + 3F, y + 3F, 1F, 2F, ED_PAPER);
@@ -1690,7 +1606,7 @@ public class StandingInfoBoardScreen extends TrdmScreenBase {
         return index == 0 ? "gui.trdm.signeditor.fit.none" : "gui.trdm.signeditor.fit.shrink";
     }
 
-    // ===== 点击 =====
+    // 点击
 
     @Override
     protected boolean clickPage(final float mx, final float my) {
@@ -1707,13 +1623,13 @@ public class StandingInfoBoardScreen extends TrdmScreenBase {
                 return true;
             }
         }
-        // 侧栏多行框编辑：点到属性面板以外的地方先提交，避免继续吞拖动
+        // 侧栏多行框编辑中点到面板外：先提交，避免继续吞拖动
         if (boxActive && !boxCanvasCaret
                 && !hit(mx, my, SignPropPanel.PANEL_X, SignPropPanel.PANEL_Y, SignPropPanel.PANEL_W,
                 SignPropPanel.PANEL_H)) {
             commitBox();
         }
-        // 画布内编辑：点文字框里的任意位置只挪光标；点别处先提交再走原逻辑
+        // 画布内编辑：点文字框内只挪光标，点别处先提交再走原逻辑
         if (boxActive && boxCanvasCaret) {
             final SignElement editing = doc.byId(boxTargetId);
             if (editing instanceof SignElement.Text text && hit(mx, my, canvasX(), CANVAS_Y, viewW(), viewH())
@@ -1727,7 +1643,6 @@ public class StandingInfoBoardScreen extends TrdmScreenBase {
                 || clickCanvas(mx, my) || clickPropPanel(mx, my)) {
             return true;
         }
-        // 画布外点击取消选择（UI 方案 §4）
         if (!selection.isEmpty()) {
             select(null);
             return true;
@@ -1746,13 +1661,11 @@ public class StandingInfoBoardScreen extends TrdmScreenBase {
                     case 0 -> save();
                     case 1 -> onClose();
                     default -> {
-                        // 继续编辑
                     }
                 }
                 return true;
             }
         }
-        // 点弹窗外＝继续编辑
         confirmClose = false;
         return true;
     }
@@ -1809,7 +1722,6 @@ public class StandingInfoBoardScreen extends TrdmScreenBase {
             return true;
         }
         if (index >= reversed.size()) {
-            // 末行「插入贴图素材」
             if (index == reversed.size()) {
                 openTexturePicker(null, false);
             }
@@ -1817,7 +1729,6 @@ public class StandingInfoBoardScreen extends TrdmScreenBase {
         }
         final SignElement element = reversed.get(index);
         final long now = System.currentTimeMillis();
-        // Shift 点图层行＝加选 / 减选（多选，UI 方案 §5.2）
         if (hasShiftDown()) {
             toggleSelection(element.id);
             lastLayerClick = now;
@@ -1826,7 +1737,6 @@ public class StandingInfoBoardScreen extends TrdmScreenBase {
         if (!isSelected(element.id) || isMulti()) {
             select(element.id);
         } else if (element instanceof SignElement.Text text && now - lastLayerClick < DOUBLE_CLICK_MS) {
-            // 双击文本行＝聚焦内容框（主规划 §7.2）
             beginBox(text);
         }
         lastLayerClick = now;
@@ -1859,7 +1769,6 @@ public class StandingInfoBoardScreen extends TrdmScreenBase {
     }
 
     private boolean clickCanvas(final float mx, final float my) {
-        // 表头条：缩放 −/+
         if (hit(mx, my, headerX(), COL_TOP, headerW(), BOARD_HEAD_H)) {
             final float zoomBtnY = COL_TOP + 2F;
             if (hit(mx, my, zoomMinusX(), zoomBtnY, SignPropPanel.MINI, SignPropPanel.MINI)) {
@@ -1879,7 +1788,7 @@ public class StandingInfoBoardScreen extends TrdmScreenBase {
         final float unitX = designToUnitX(mx);
         final float unitY = designToUnitY(my);
 
-        // 先判旋转手柄 / 缩放手柄；都按元素本地（未旋转）坐标命中
+        // 先判手柄命中，按元素未旋转的本地坐标计算
         final SignElement current = selected();
         if (tool == Tool.SELECT && current != null && !isMulti() && !current.locked) {
             final float[] local = toLocalDesign(current, mx, my);
@@ -1894,13 +1803,12 @@ public class StandingInfoBoardScreen extends TrdmScreenBase {
             }
         }
         final boolean shift = hasShiftDown();
-        // 命中元素：从上往下（数组倒序＝图层顺序）
+        // 从上往下命中（数组倒序＝图层顺序）
         for (int index = doc.elements.size() - 1; index >= 0; index--) {
             final SignElement element = doc.elements.get(index);
             if (element.contains(unitX, unitY)) {
                 final long now = System.currentTimeMillis();
-                // Shift 点元素＝加选 / 减选，不进入拖动
-                if (shift) {
+        if (shift) {
                     toggleSelection(element.id);
                     lastCanvasClick = now;
                     return true;
@@ -1915,19 +1823,18 @@ public class StandingInfoBoardScreen extends TrdmScreenBase {
                 }
                 if (element instanceof SignElement.Text text && already
                         && now - lastCanvasClick < DOUBLE_CLICK_MS) {
-                    // 多选里双击文本＝收拢到这一层并进入画布内原地编辑
                     if (isMulti()) {
                         select(text.id);
                     }
                     if (boxActive && text.id.equals(boxTargetId)) {
-                        // 已经在侧栏框里编辑：只把光标切到画布，不要重置撤销快照
+                        // 已在侧栏编辑：只把光标切到画布，不重置撤销快照
                         boxCanvasCaret = true;
                     } else {
                         beginBox(text, true);
                     }
                     placeCanvasCaret(text, mx, my);
                 } else {
-                    // 点已选中的元素（含多选）＝整组拖动，不清掉其它选中项
+                    // 点已选元素（含多选）＝整组拖动，不清除其它选中项
                     beginMove(element, unitX, unitY);
                 }
                 lastCanvasClick = now;
@@ -1936,7 +1843,6 @@ public class StandingInfoBoardScreen extends TrdmScreenBase {
         }
         lastCanvasClick = System.currentTimeMillis();
         if (tool == Tool.SELECT) {
-            // 空白处按下＝框选起点；Shift 框选为追加
             if (boxActive) {
                 commitBox();
             }
@@ -1964,7 +1870,6 @@ public class StandingInfoBoardScreen extends TrdmScreenBase {
         if (element == null) {
             return true;
         }
-        // 底部操作按钮
         if (hit(mx, my, SignPropPanel.PROP_X, SignPropPanel.ACTION_Y,
                 SignPropPanel.PROP_RIGHT - SignPropPanel.PROP_X, SignPropPanel.FIELD_H)) {
             switch ((int) ((mx - SignPropPanel.PROP_X) / (SignPropPanel.FIELD_W + 4F))) {
@@ -1977,7 +1882,7 @@ public class StandingInfoBoardScreen extends TrdmScreenBase {
             }
             return true;
         }
-        // 行命中要减去滚动偏移
+        // 加上滚动偏移，换算到属性行内容坐标
         final float localY = my + propScroll;
         final List<SignPropPanel.Row> rows = isMulti()
                 ? SignPropPanel.buildMulti(multiOpacityMixed())
@@ -1998,7 +1903,6 @@ public class StandingInfoBoardScreen extends TrdmScreenBase {
         return true;
     }
 
-    /** 批量上移 / 下移一层（多选整组一起动）。 */
     private void moveLayer(final boolean up) {
         snapshotUndo();
         final boolean changed = isMulti()
@@ -2011,7 +1915,6 @@ public class StandingInfoBoardScreen extends TrdmScreenBase {
         }
     }
 
-    /** 多选属性表的点击：位置整体平移 / 共同不透明度 / 对齐分布。 */
     private void clickMultiRow(final SignPropPanel.Row row, final float mx, final float localY) {
         switch (row.kind()) {
             case PAIR -> {
@@ -2040,12 +1943,11 @@ public class StandingInfoBoardScreen extends TrdmScreenBase {
                 }
             }
             default -> {
-                // 类型 / 只读大小 / 提示行：不响应
             }
         }
     }
 
-    /** 对齐（0–5）或等距分布（0 水平 / 1 垂直），整组只入一次撤销。 */
+    /** 对齐（0–5）或等距分布（0 水平 / 1 垂直）；整组只入一次撤销。 */
     private void applyArrange(final String group, final int index) {
         final List<SignElement> elements = selectedElements();
         final String before = doc.toJsonString();
@@ -2070,7 +1972,7 @@ public class StandingInfoBoardScreen extends TrdmScreenBase {
 
     private void clickRow(final SignElement element, final SignPropPanel.Row row, final float mx,
                           final float localY) {
-        // 点到别的字段＝多行框失焦，先把内容提交掉（避免边打字边改属性时数据打架）
+        // 点到别的字段＝多行框失焦，先提交内容，避免边打字边改属性时数据打架
         if (boxActive && row.kind() != SignPropPanel.Kind.BOX) {
             commitBox();
         }
@@ -2117,7 +2019,6 @@ public class StandingInfoBoardScreen extends TrdmScreenBase {
             }
             case CHECK -> toggleProp(element, row.prop());
             case BUTTON -> {
-                // 换图 / 框选源区域：都只对图片元素生效；线路徽章的选择线路按钮
                 if (element instanceof SignElement.Image image) {
                     if ("crop".equals(row.prop())) {
                         openCrop(image);
@@ -2135,25 +2036,21 @@ public class StandingInfoBoardScreen extends TrdmScreenBase {
             case BOX -> {
                 if (element instanceof SignElement.Text text) {
                     if (!(boxActive && text.id.equals(boxTargetId))) {
-                        // 已经在这个框里编辑时不要重置撤销快照，只挪光标/扩选
                         beginBox(text);
                     }
                     placeCaret(mx, localY, row.y(), hasShiftDown());
                 }
             }
             case TEXT -> {
-                // 图片源路径：点一下复制到剪贴板（UI 方案 §5.2）；状态行只读
                 if (element instanceof SignElement.Image image && "src".equals(row.extra())) {
                     Minecraft.getInstance().keyboardHandler.setClipboard(image.src);
                 }
             }
             case TYPE, DIM -> {
-                // 类型行 / v1.5 未开放字段，不响应
             }
         }
     }
 
-    /** 勾选框类属性：翻转一次并入撤销栈。 */
     private void toggleProp(final SignElement element, final String prop) {
         final String before = doc.toJsonString();
         if (SignPropPanel.write(element, prop, "")) {
@@ -2198,10 +2095,7 @@ public class StandingInfoBoardScreen extends TrdmScreenBase {
                 value -> commitValue(element, prop, value));
     }
 
-    /**
-     * 多选位置字段：输入的是主选中元素的新坐标，提交时换算成增量，
-     * 整组一起平移（保持相对位置），只入一次撤销。
-     */
+    /** 多选位置输入：主选中元素的新坐标换算为增量，整组平移并只撤销一次。 */
     private void beginMultiValueField(final String prop, final float x, final float y) {
         final SignElement primary = selected();
         if (primary == null) {
@@ -2239,7 +2133,6 @@ public class StandingInfoBoardScreen extends TrdmScreenBase {
         dirty = true;
     }
 
-    /** 多选不透明度：所有选中元素统一设成同一档（只有一致时才可编辑）。 */
     private void beginMultiOpacityField(final float y) {
         final SignElement primary = selected();
         if (primary == null) {
@@ -2270,10 +2163,7 @@ public class StandingInfoBoardScreen extends TrdmScreenBase {
         dirty = true;
     }
 
-    /**
-     * 改字号后把文本框高度撑到“按新字号排版出来的实际高度”。
-     * 否则默认 40×10 的框在 shrink 下会把 2/3/4 档又缩回去，看起来像字号按钮没反应。
-     */
+    /** 改字号后把文本框撑到新字号的排版高度，否则默认小框在 shrink 下会缩回字号。 */
     private void fitTextHeight(final SignElement element) {
         if (!(element instanceof SignElement.Text text)) {
             return;
@@ -2288,11 +2178,10 @@ public class StandingInfoBoardScreen extends TrdmScreenBase {
         dirty = true;
     }
 
-    /** 提交字段：成功则在改动前快照入栈；失败回退（未改动）并闪红（UI 方案 §5.3）。 */
     private void commitValue(final SignElement element, final String prop, final String raw) {
         final String before = doc.toJsonString();
         if (SignPropPanel.write(element, prop, raw)) {
-            // 源区域字段再按本机贴图的实际尺寸收一次，避免输入越界后采样到别的区域
+            // 源区域字段按贴图实际尺寸再收一次，避免越界采样
             if (element instanceof SignElement.Image image
                     && ("u".equals(prop) || "v".equals(prop) || "sw".equals(prop) || "sh".equals(prop))) {
                 clampImageRegion(image);
@@ -2376,7 +2265,6 @@ public class StandingInfoBoardScreen extends TrdmScreenBase {
                 }
             }
             case HELP -> {
-                // 快捷键与可读性提示见 UI 方案 §6 / 主规划 §5.6，v1 不另开界面
             }
         }
     }
@@ -2441,14 +2329,13 @@ public class StandingInfoBoardScreen extends TrdmScreenBase {
         applyPickedColor(rgb);
     }
 
-    // ===== 选择 / 拖拽 =====
+    // 选择 / 拖拽
 
     private void select(final String id) {
         if (id == null) {
             if (selection.isEmpty()) {
                 return;
             }
-            // 切换前先提交在编辑的内容（UI 方案 §5.3）
             commitBox();
             endField(true);
             selection.clear();
@@ -2467,7 +2354,6 @@ public class StandingInfoBoardScreen extends TrdmScreenBase {
         propScroll = 0F;
     }
 
-    /** 把 id 所在组的全部成员加进 target；没有组就只加自己。 */
     private void addGroupMembers(final String id, final java.util.LinkedHashSet<String> target) {
         final SignElement element = doc.byId(id);
         if (element == null) {
@@ -2497,7 +2383,6 @@ public class StandingInfoBoardScreen extends TrdmScreenBase {
         return members;
     }
 
-    /** Shift 加选 / 减选（画布与图层列表共用）。 */
     private void toggleSelection(final String id) {
         if (id == null) {
             return;
@@ -2586,7 +2471,7 @@ public class StandingInfoBoardScreen extends TrdmScreenBase {
         rotateStartRotation = element.rotation;
     }
 
-    /** 设计坐标鼠标 → 元素未旋转时（绕中心反旋）的设计坐标。 */
+    /** 鼠标设计坐标 → 元素本地（未旋转）设计坐标，绕中心反旋。 */
     private float[] toLocalDesign(final SignElement element, final float mx, final float my) {
         final float cx = unitToDesignX(element.x + element.w / 2F);
         final float cy = unitToDesignY(element.y + element.h / 2F);
@@ -2603,7 +2488,6 @@ public class StandingInfoBoardScreen extends TrdmScreenBase {
     @Override
     public boolean mouseClicked(final double mouseX, final double mouseY, final int button) {
         if (button == 0) {
-            // 新一次按下先清掉上一次可能没收到 release 的拖拽状态
             layerDragId = null;
             layerDragActive = false;
             layerDragChanged = false;
@@ -2672,13 +2556,12 @@ public class StandingInfoBoardScreen extends TrdmScreenBase {
             } else if (lockX) {
                 nx = dragAnchorX;
             }
-            // 吸附只作用在基准元素上，再整组平移同样的增量，保持相对位置
+            // 只对基准元素吸附，整组按相同增量平移以保持相对位置
             float moveX = snap(nx) - dragAnchorX;
             float moveY = snap(ny) - dragAnchorY;
             guideX = Float.NaN;
             guideY = Float.NaN;
             if (snapOn) {
-                // 先按网格落位，再尝试对齐其它元素/画布中线的参考线
                 final float[] bounds = dragBounds();
                 final float[] hitX = lockX ? null : bestGuideX(bounds, moveX);
                 if (hitX != null) {
@@ -2722,7 +2605,7 @@ public class StandingInfoBoardScreen extends TrdmScreenBase {
                 final float pressDistance = Math.abs(designToUnitX(mx) - resizePressX)
                         + Math.abs(designToUnitY(my) - resizePressY);
                 if (System.currentTimeMillis() - resizePressAt >= LONG_PRESS_MS) {
-                    // 先长按、再拖＝旋转；直接拖动仍按原逻辑缩放
+                    // 长按后再拖＝旋转；直接拖动仍是缩放
                     beginRotate(element, mx, my);
                     return true;
                 }
@@ -2744,11 +2627,7 @@ public class StandingInfoBoardScreen extends TrdmScreenBase {
         return true;
     }
 
-    /**
-     * 图层拖拽排序：鼠标 y → 显示行号（最上层是 0）→ 数组下标（最底层是 0）。
-     * 显示列表是 elements 的倒序，所以数组目标 = size - 1 - 显示行号。
-     * 拖动过程中实时重排；整次拖动只在第一次真正移动时入一次撤销栈。
-     */
+    /** 图层拖拽排序：显示行号自上而下从 0 起，数组下标 = size - 1 - 显示行号；拖动中实时重排，首次真正移动才入一次撤销。 */
     private void dragLayer(final float my) {
         final int size = doc.elements.size();
         if (size < 2) {
@@ -2781,7 +2660,7 @@ public class StandingInfoBoardScreen extends TrdmScreenBase {
         }
     }
 
-    /** 拖动组的原始包围盒（单位，不含本次位移）：{left, top, right, bottom}。 */
+    /** 拖动组原始包围盒（单位）：{left, top, right, bottom}。 */
     private float[] dragBounds() {
         float left = Float.MAX_VALUE;
         float top = Float.MAX_VALUE;
@@ -2798,10 +2677,7 @@ public class StandingInfoBoardScreen extends TrdmScreenBase {
         return new float[]{left, top, right, bottom};
     }
 
-    /**
-     * 找水平参考线：返回 {需要补的增量, 目标线坐标}；没有命中返回 null。
-     * 组的左/中/右三条线都会参与比较，取绝对值最小的候选。
-     */
+    /** 水平参考线：返回 {需补增量, 目标线坐标}，无命中返回 null；比较组左 / 中 / 右三线取绝对值最小者。 */
     private float[] bestGuideX(final float[] bounds, final float moveX) {
         final float left = bounds[0] + moveX;
         final float centre = (bounds[0] + bounds[2]) / 2F + moveX;
@@ -2834,7 +2710,7 @@ public class StandingInfoBoardScreen extends TrdmScreenBase {
         return Float.isNaN(bestTarget) ? null : new float[]{bestDelta, bestTarget};
     }
 
-    /** 竖直参考线，规则同 {@link #bestGuideX}。 */
+    /** 竖直参考线，同 {@link #bestGuideX}。 */
     private float[] bestGuideY(final float[] bounds, final float moveY) {
         final float top = bounds[1] + moveY;
         final float centre = (bounds[1] + bounds[3]) / 2F + moveY;
@@ -2867,7 +2743,7 @@ public class StandingInfoBoardScreen extends TrdmScreenBase {
         return Float.isNaN(bestTarget) ? null : new float[]{bestDelta, bestTarget};
     }
 
-    /** 目标线到组三条线的最近候选：返回 {距离绝对值, 增量}；超过阈值返回 null。 */
+    /** 组三线到目标线的最近候选：{距离绝对值, 增量}，超阈值返回 null。 */
     private static float[] closest(final float target, final float a, final float b, final float c,
                                    final float limit) {
         float bestAbs = limit;
@@ -2885,10 +2761,7 @@ public class StandingInfoBoardScreen extends TrdmScreenBase {
         return found ? new float[]{bestAbs, bestDelta} : null;
     }
 
-    /**
-     * 整组拖动时按组包围盒限制增量，别让单个元素先撞到画布边界、
-     * 把整组的相对位置压扁。多选拖动保留相对位置比逐元素 clamp 更重要。
-     */
+    /** 整组拖动时按组包围盒统一限位，避免单元素先撞边界压扁组内相对位置。 */
     private float clampGroupMove(final float move, final boolean horizontal) {
         float min = Float.MAX_VALUE;
         float max = -Float.MAX_VALUE;
@@ -2961,7 +2834,7 @@ public class StandingInfoBoardScreen extends TrdmScreenBase {
         nw = Math.max(min, nw);
         nh = Math.max(min, nh);
         if (element instanceof SignElement.Badge && dragOriginW > 0F && dragOriginH > 0F) {
-            // 徽章只能等比缩放；边手柄也按比例带上另一轴
+            // 徽章只能等比缩放，边手柄也按比例联动另一轴
             final float ratio = dragOriginW / dragOriginH;
             if (nw / nh > ratio) {
                 nh = nw / ratio;
@@ -2976,7 +2849,7 @@ public class StandingInfoBoardScreen extends TrdmScreenBase {
             }
         }
         if (element.rotation != 0F) {
-            // 旋转元素：缩放后把"对角锚点"转回原来的世界位置，避免元素整体漂移
+            // 旋转元素缩放后把对角锚点转回原位置，避免整体漂移
             final float oldCx = dragOriginX + dragOriginW / 2F;
             final float oldCy = dragOriginY + dragOriginH / 2F;
             final float newCx = nx + nw / 2F;
@@ -3014,8 +2887,7 @@ public class StandingInfoBoardScreen extends TrdmScreenBase {
             return true;
         }
         if (drag == Drag.MOVE) {
-            // 多选里点一下（没有拖动）＝收拢到这一层，方便继续改单个元素属性；
-            // 真的拖动过就保留整组选择。
+            // 多选未拖动就松手＝收拢到该元素；拖动过则保留整组选择
             final boolean moved = pendingSnapshot != null && !pendingSnapshot.equals(doc.toJsonString());
             if (!moved && dragAnchorId != null && selection.size() > 1) {
                 select(dragAnchorId);
@@ -3032,10 +2904,7 @@ public class StandingInfoBoardScreen extends TrdmScreenBase {
         return super.mouseReleased(mouseX, mouseY, button);
     }
 
-    /**
-     * 框选结束：把矩形内的元素加入选择。点击（几乎没有拖动）视为一次空白点击，
-     * 非追加模式下选择保持清空。Shift 框选在已有选择上追加。
-     */
+    /** 框选结束：选中矩形内元素；几乎未拖动的点击不改选择，Shift 框选为追加。 */
     private void finishMarquee() {
         final float dragDistance = Math.abs(marqueeEndX - marqueeStartX)
                 + Math.abs(marqueeEndY - marqueeStartY);
@@ -3096,7 +2965,7 @@ public class StandingInfoBoardScreen extends TrdmScreenBase {
     }
 
     private float snap(final float value) {
-        // 吸附开＝1 单位整数；关＝0.5 单位（UI 方案 §5.4 步进）
+        // 吸附开＝1 单位整数；关＝0.5 单位步进
         return snapOn ? Math.round(value) : Math.round(value * 2F) / 2F;
     }
 
@@ -3121,9 +2990,7 @@ public class StandingInfoBoardScreen extends TrdmScreenBase {
         scrollY = clampScrollY(centerY * zoom() - viewH() / 2F);
     }
 
-    // hasShiftDown() / hasControlDown() 直接继承自 Screen，无需重复定义
-
-    // ===== 键盘 =====
+    // 键盘
 
     @Override
     public boolean keyReleased(final int keyCode, final int scanCode, final int modifiers) {
@@ -3140,7 +3007,6 @@ public class StandingInfoBoardScreen extends TrdmScreenBase {
             return boxKeyPressed(keyCode, modifiers);
         }
         if (isEditing()) {
-            // 单行字段交给基类（含回车提交 / Esc 取消）
             return super.keyPressed(keyCode, scanCode, modifiers);
         }
         final boolean control = (modifiers & 2) != 0 || (modifiers & 8) != 0;
@@ -3184,7 +3050,7 @@ public class StandingInfoBoardScreen extends TrdmScreenBase {
             }
         }
         switch (keyCode) {
-            // Esc 四级：关取色 → 关菜单 → 取消选择 → 关界面（UI 方案 §6）
+            // Esc：关取色 → 关菜单 → 取消选择 → 关界面
             case GLFW.GLFW_KEY_ESCAPE -> {
                 if (colorTargetProp != null) {
                     closeColorPicker();
@@ -3223,7 +3089,7 @@ public class StandingInfoBoardScreen extends TrdmScreenBase {
                 spaceDown = true;
                 return true;
             }
-            // 工具快捷键 V / R / T / I（UI 方案 §6）
+            // 工具快捷键 V / R / T / I
             case GLFW.GLFW_KEY_V -> {
                 tool = Tool.SELECT;
                 openMenu = null;
@@ -3249,7 +3115,6 @@ public class StandingInfoBoardScreen extends TrdmScreenBase {
         return super.keyPressed(keyCode, scanCode, modifiers);
     }
 
-    /** 方向键微调 1 单位，Shift 5（UI 方案 §6）；多选时整组同向移动。 */
     private void nudge(final int keyCode, final boolean big) {
         final List<SignElement> elements = new ArrayList<>();
         for (final SignElement element : selectedElements()) {
@@ -3309,7 +3174,6 @@ public class StandingInfoBoardScreen extends TrdmScreenBase {
         }
     }
 
-    /** 新建圆 / 圆环 / 三角形：默认 20×20（三角 20×18），居中放在画布上。 */
     private void addShape(final SignElement.Shape.Kind kind) {
         snapshotUndo();
         float w = kind == SignElement.Shape.Kind.ARROW ? 24F : 20F;
@@ -3341,7 +3205,6 @@ public class StandingInfoBoardScreen extends TrdmScreenBase {
         }
     }
 
-    /** 线路徽章：单个元素，圆角底 + 居中线路文字；旋转/缩放/复制都按整体处理。 */
     private void addBadge() {
         snapshotUndo();
         final float w = 22F;
@@ -3375,17 +3238,12 @@ public class StandingInfoBoardScreen extends TrdmScreenBase {
             dirty = true;
             tool = Tool.SELECT;
             openMenu = null;
-            // 新文本直接在画布上出光标，敲字就能看到
             beginBox(text, true);
         } else {
             undoStack.pollLast();
         }
     }
 
-    /**
-     * 打开贴图浏览器。{@code target == null} 时新建一个图片元素；
-     * 否则替换该元素引用的贴图（框位不动，见 UI 方案 §5.2 image 分支）。
-     */
     private void openTexturePicker(final SignElement.Image target, final boolean recentOnly) {
         final Minecraft mc = Minecraft.getInstance();
         mc.setScreen(new TexturePickerScreen(this, recentOnly, pick -> {
@@ -3397,7 +3255,6 @@ public class StandingInfoBoardScreen extends TrdmScreenBase {
         }));
     }
 
-    /** 从游戏内 MTR 线路里选一条给线路徽章；选「清除线路」回到自定义文字。 */
     private void openRoutePicker(final SignElement.Badge badge) {
         Minecraft.getInstance().setScreen(new SignRoutePickerScreen(this, option -> {
             snapshotUndo();
@@ -3415,7 +3272,6 @@ public class StandingInfoBoardScreen extends TrdmScreenBase {
         }));
     }
 
-    /** 框选源区域（v1.5）：在贴图上拖一个矩形，确认后只更新 u/v/sw/sh，元素框不动。 */
     private void openCrop(final SignElement.Image image) {
         final Minecraft mc = Minecraft.getInstance();
         mc.setScreen(new TextureCropScreen(this, image.src, image.u, image.v, image.sw, image.sh, region -> {
@@ -3436,10 +3292,7 @@ public class StandingInfoBoardScreen extends TrdmScreenBase {
         }));
     }
 
-    /**
-     * 把源区域收进本机贴图的实际可用范围：静态图是整张，动图是第一帧。
-     * 输入框和框选界面都走这里，避免 u+sw 超出贴图后 blit 采到下一帧/越界。
-     */
+    /** 将源区域收进贴图可用范围（动图仅首帧），避免 u+sw 越界或 blit 采到下一帧。 */
     private void clampImageRegion(final SignElement.Image image) {
         final int[] size = TextureCatalog.region(image.src);
         if (size == null) {
@@ -3454,7 +3307,6 @@ public class StandingInfoBoardScreen extends TrdmScreenBase {
         image.clamp();
     }
 
-    /** 新建图片元素：按源区域（动图是首帧）等比给一个 24 单位的默认框，居中放置。 */
     private void addImage(final TexturePickerScreen.Pick pick) {
         snapshotUndo();
         final float fit = Math.min(24F / Math.max(1, pick.sw()), 24F / Math.max(1, pick.sh()));
@@ -3477,7 +3329,6 @@ public class StandingInfoBoardScreen extends TrdmScreenBase {
         }
     }
 
-    /** 换图：保留元素框，只换 src 与源区域；旧图同路径同区域时不动撤销栈。 */
     private void applyImage(final SignElement.Image image, final TexturePickerScreen.Pick pick) {
         if (pick.id().equals(image.src) && pick.sw() == image.sw && pick.sh() == image.sh) {
             return;
@@ -3492,7 +3343,7 @@ public class StandingInfoBoardScreen extends TrdmScreenBase {
         dirty = true;
     }
 
-    /** 把当前多选打成一个组；组只是标记，不改变图层顺序。 */
+    /** 将当前多选编为一组；组只是标记，不改变图层顺序。 */
     private void groupSelected() {
         if (selection.size() < 2) {
             return;
@@ -3505,7 +3356,6 @@ public class StandingInfoBoardScreen extends TrdmScreenBase {
         dirty = true;
     }
 
-    /** 拆掉当前选择里所有组标记。 */
     private void ungroupSelected() {
         final List<SignElement> elements = selectedElements();
         boolean any = false;
@@ -3539,7 +3389,6 @@ public class StandingInfoBoardScreen extends TrdmScreenBase {
         return "g" + index;
     }
 
-    /** 复制/粘贴后给副本换新的组 id，避免和原组粘在一起。 */
     private void assignFreshGroups(final List<SignElement> elements) {
         final java.util.Set<String> used = new java.util.HashSet<>();
         for (final SignElement element : doc.elements) {
@@ -3587,7 +3436,6 @@ public class StandingInfoBoardScreen extends TrdmScreenBase {
         dirty = true;
     }
 
-    /** 选中元素 id，按文档顺序。 */
     private List<String> selectedIds() {
         final List<String> ids = new ArrayList<>();
         for (final SignElement element : doc.elements) {
@@ -3614,9 +3462,8 @@ public class StandingInfoBoardScreen extends TrdmScreenBase {
         dirty = true;
     }
 
-    // ===== 复制 / 粘贴 =====
+    // 复制 / 粘贴
 
-    /** Ctrl+C：选中元素的 JSON 写进内部剪贴板与系统剪贴板，可跨牌子粘贴。 */
     private void copySelected() {
         final List<SignElement> elements = selectedElements();
         if (elements.isEmpty()) {
@@ -3633,10 +3480,7 @@ public class StandingInfoBoardScreen extends TrdmScreenBase {
         Minecraft.getInstance().keyboardHandler.setClipboard(CLIP_PREFIX + clipboardJson);
     }
 
-    /**
-     * Ctrl+V：优先读系统剪贴板里的信息牌片段（支持另一个界面里复制的内容），
-     * 否则用本界面内部的剪贴板。粘贴出的元素保持相对位置，整体偏移 2 单位并全选。
-     */
+    /** Ctrl+V：优先系统剪贴板的信息牌片段，否则用内部剪贴板；整体偏移 2 单位并全选。 */
     private void pasteSelected() {
         String payload = clipboardJson;
         final String system = Minecraft.getInstance().keyboardHandler.getClipboard();
@@ -3692,16 +3536,13 @@ public class StandingInfoBoardScreen extends TrdmScreenBase {
         dirty = true;
     }
 
-    // ===== 多行文本框输入 =====
+    // 多行文本框输入
 
     private void beginBox(final SignElement.Text text) {
         beginBox(text, false);
     }
 
-    /**
-     * @param canvasCaret true = 光标画在画布上（双击文本 / 新建文本），侧栏多行框只做同步显示；
-     *                    false = 只在右侧多行框里编辑
-     */
+    /** @param canvasCaret true = 光标画在画布上、侧栏框仅同步显示；false = 只在右侧多行框编辑 */
     private void beginBox(final SignElement.Text text, final boolean canvasCaret) {
         boxActive = true;
         boxTargetId = text.id;
@@ -3713,16 +3554,14 @@ public class StandingInfoBoardScreen extends TrdmScreenBase {
         boxScroll = 0F;
         boxCanvasCaret = canvasCaret;
         pendingSnapshot = doc.toJsonString();
-        // 双击进入编辑时把右侧属性面板滚回顶部，保证多行框可见
         propScroll = 0F;
     }
 
-    /** 画布坐标 → 文本里最近的字缝，用于原地编辑。 */
     private void placeCanvasCaret(final SignElement.Text text, final float mx, final float my) {
         placeCanvasCaret(text, mx, my, false);
     }
 
-    /** @param extend true = Shift 扩选，保留锚点；false = 落点即新锚点 */
+    /** @param extend true = Shift 扩选并保留锚点；false = 重设锚点 */
     private void placeCanvasCaret(final SignElement.Text text, final float mx, final float my,
                                   final boolean extend) {
         final float unitX = designToUnitX(mx);
@@ -3745,7 +3584,6 @@ public class StandingInfoBoardScreen extends TrdmScreenBase {
         return boxCaret != boxAnchor;
     }
 
-    /** 删除选区；没有选区返回 false。 */
     private boolean deleteSelection() {
         if (!hasTextSelection()) {
             return false;
@@ -3759,7 +3597,6 @@ public class StandingInfoBoardScreen extends TrdmScreenBase {
         return true;
     }
 
-    /** 点在文本元素框内（带 1 单位容差）；画布内编辑时用来判断是挪光标还是退出。 */
     private boolean insideTextBox(final SignElement.Text text, final float mx, final float my) {
         final float unitX = designToUnitX(mx);
         final float unitY = designToUnitY(my);
@@ -3769,7 +3606,7 @@ public class StandingInfoBoardScreen extends TrdmScreenBase {
                 && localY >= text.y - 1F && localY <= text.y + text.h + 1F;
     }
 
-    /** 提交多行框：实时预览已经把文字写进文档了，这里只负责入撤销栈。 */
+    /** 提交多行框：文字已实时写入文档，这里只负责入撤销栈。 */
     private void commitBox() {
         if (!boxActive) {
             return;
@@ -3793,10 +3630,7 @@ public class StandingInfoBoardScreen extends TrdmScreenBase {
         }
     }
 
-    /**
-     * 实时预览：把多行框里的内容同步进文档。每敲一个字都改，画布当帧就能看到。
-     * 用 boxOriginal 判断是否真改过，用户敲了又删回原文时不会多一条撤销。
-     */
+    /** 实时预览：每次输入同步写入文档；仅当内容不同于 boxOriginal 才记为改过，避免多出撤销。 */
     private void syncBox() {
         if (!boxActive || boxTargetId == null) {
             return;
@@ -3814,7 +3648,6 @@ public class StandingInfoBoardScreen extends TrdmScreenBase {
         final boolean shift = (modifiers & 1) != 0;
         switch (keyCode) {
             case GLFW.GLFW_KEY_ESCAPE -> {
-                // Esc 只收焦点，不换选择（UI 方案 §5.3）
                 commitBox();
                 return true;
             }
@@ -3921,13 +3754,12 @@ public class StandingInfoBoardScreen extends TrdmScreenBase {
                 return true;
             }
             default -> {
-                // 输入中吞掉别的键，免得 WASD / E 触发别的动作
+                // 输入中吞掉其它键，避免触发游戏动作
                 return true;
             }
         }
     }
 
-    /** 复制当前文本选区到系统剪贴板；没有选区时不动。 */
     private void copySelection() {
         if (!hasTextSelection()) {
             return;
@@ -3953,7 +3785,7 @@ public class StandingInfoBoardScreen extends TrdmScreenBase {
     @Override
     public boolean charTyped(final char codePoint, final int modifiers) {
         if (boxActive) {
-            // v1 不允许输入 §（主规划 §5.4：避免和颜色模型打架）
+            // 禁止输入 §（0xA7），避免与颜色代码混淆
             if (codePoint >= ' ' && codePoint != 0xA7) {
                 insertText(String.valueOf(codePoint));
             }
@@ -3978,7 +3810,6 @@ public class StandingInfoBoardScreen extends TrdmScreenBase {
         syncBox();
     }
 
-    /** 点击文本框定位光标（rowTop 是行在滚动后坐标系里的 y）。 */
     private void placeCaret(final float mx, final float my, final float rowTop) {
         placeCaret(mx, my, rowTop, false);
     }
@@ -4002,9 +3833,8 @@ public class StandingInfoBoardScreen extends TrdmScreenBase {
         }
     }
 
-    // ===== 撤销 =====
+    // 撤销
 
-    /** 一次性改动：改动前立刻把当前文档压入撤销栈。 */
     private void snapshotUndo() {
         undoStack.addLast(doc.toJsonString());
         trimUndo();
@@ -4017,7 +3847,7 @@ public class StandingInfoBoardScreen extends TrdmScreenBase {
         }
     }
 
-    /** 连续改动结束（松手 / 失焦）：把开始前快照入栈；没真的改动就不入栈。 */
+    /** 连续改动结束：开始前快照入栈，实际未变则不入栈。 */
     private void commitPending() {
         if (pendingSnapshot == null) {
             return;
@@ -4025,7 +3855,6 @@ public class StandingInfoBoardScreen extends TrdmScreenBase {
         final String before = pendingSnapshot;
         pendingSnapshot = null;
         if (before.equals(doc.toJsonString())) {
-            // 只是点了一下没拖动：不要产生一条空撤销
             return;
         }
         undoStack.addLast(before);
@@ -4069,16 +3898,14 @@ public class StandingInfoBoardScreen extends TrdmScreenBase {
         dirty = true;
     }
 
-    // ===== 模板 / 整份设计复制 =====
+    // 模板 / 整份设计复制
 
-    /** 文件菜单：导入 JSON；列表按最近修改时间排。 */
     private void openImport() {
         commitBox();
         endField(true);
         Minecraft.getInstance().setScreen(new SignImportScreen(this, this::applyImportedDocument));
     }
 
-    /** 文件菜单：导出当前设计到 trdm_signs/*.json。 */
     private void openExport() {
         commitBox();
         endField(true);
@@ -4099,7 +3926,6 @@ public class StandingInfoBoardScreen extends TrdmScreenBase {
         showNotice("gui.trdm.signeditor.design_imported", false);
     }
 
-    /** 复制整份设计到系统剪贴板（带前缀，可在另一块牌的编辑器里粘贴）。 */
     private void copyDesign() {
         final String json = doc.toJsonString();
         designClipboardJson = json;
@@ -4107,7 +3933,6 @@ public class StandingInfoBoardScreen extends TrdmScreenBase {
         showNotice("gui.trdm.signeditor.design_copied", false);
     }
 
-    /** 粘贴整份设计：优先系统剪贴板，其次本界面内部剪贴板；替换文档可撤销。 */
     private void pasteDesign() {
         String payload = designClipboardJson;
         final String system = Minecraft.getInstance().keyboardHandler.getClipboard();
@@ -4134,7 +3959,6 @@ public class StandingInfoBoardScreen extends TrdmScreenBase {
         showNotice("gui.trdm.signeditor.design_pasted", false);
     }
 
-    /** 用另一份文档替换当前文档；调用方负责先提交编辑并压撤销快照。 */
     private void replaceDocument(final SignDocument source) {
         doc.elements.clear();
         doc.elements.addAll(source.elements);
@@ -4161,14 +3985,14 @@ public class StandingInfoBoardScreen extends TrdmScreenBase {
         return text != null && text.startsWith(DESIGN_PREFIX) && text.length() > DESIGN_PREFIX.length();
     }
 
-    // ===== 保存与关闭 =====
+    // 保存与关闭
 
     private void save() {
         commitBox();
         endField(true);
         doc.sanitize();
         if (!doc.isWithinSizeLimit()) {
-            // 超过 8 KiB：服务端一定会拒，这里直接拦下来并闪红（UI 方案 §5.3）
+            // 超过 8 KiB 服务端必拒，这里提前拦下并闪红
             flashProp = "size";
             flashUntil = System.currentTimeMillis() + 1200L;
             return;
@@ -4191,5 +4015,5 @@ public class StandingInfoBoardScreen extends TrdmScreenBase {
         onClose();
     }
 
-    // 数值与颜色解析统一在 board/SignFormat（纯 Java、可离线单测），界面层不再重复实现
+    // 数值与颜色解析统一在 board/SignFormat（纯 Java、可离线单测）
 }

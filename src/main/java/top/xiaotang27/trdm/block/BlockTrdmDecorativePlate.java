@@ -18,26 +18,16 @@ import net.minecraft.world.phys.shapes.Shapes;
 import net.minecraft.world.phys.shapes.VoxelShape;
 
 /**
- * 装饰薄板：1/16 格厚（1px）的带贴面片，用来在已有方块的表面「贴一层花纹」——
- * 大理石铺地、穿孔板做吊顶，都不用整块占掉一格。
- * <p>
- * 和工程里的贴地盲道 {@link BlockTrdmTactilePaving} 一样是「贴片」语义：
- * 有依托才存在，依托（哪一侧贴着的方块）被拆掉就整片消失。
- * <ul>
- *     <li>{@link #TOP} = {@code false}：铺在地面上（占 y 0–1/16）；</li>
- *     <li>{@link #TOP} = {@code true}：贴在天花板下面（占 y 15/16–1），
- *         放置时点方块的底面即可。</li>
- * </ul>
- * 面片没有碰撞箱（可以踩过去 / 抬头穿过），选中框按当前朝向给对应那一层。
+ * 装饰薄板：1/16 格（1px）厚的带贴面片，给已有方块表面贴花纹（大理石铺地、穿孔板吊顶），不整块占格。
+ * 与贴地盲道 {@link BlockTrdmTactilePaving} 同为贴片语义：有依托才存在，依托被拆即整片消失。
+ * {@link #TOP} 为 false 铺地（y 0–1/16），为 true 吊顶（y 15/16–1，点方块底面放置）。无碰撞箱，选中框随朝向取对应那层。
  */
 public class BlockTrdmDecorativePlate extends Block {
 
     /** 薄板贴在格子的顶部（吊顶）还是底部（铺地）。 */
     public static final BooleanProperty TOP = BooleanProperty.create("top");
 
-    /** 铺地：格底 1/16 那一层。 */
     private static final VoxelShape SHAPE_BOTTOM = Shapes.box(0.0D, 0.0D, 0.0D, 1.0D, 0.0625D, 1.0D);
-    /** 吊顶：格顶 1/16 那一层。 */
     private static final VoxelShape SHAPE_TOP = Shapes.box(0.0D, 0.9375D, 0.0D, 1.0D, 1.0D, 1.0D);
 
     private BlockTrdmDecorativePlate(MapColor mapColor, SoundType sound) {
@@ -50,12 +40,12 @@ public class BlockTrdmDecorativePlate extends Block {
         registerDefaultState(defaultBlockState().setValue(TOP, false));
     }
 
-    /** 大理石地板的薄板。 */
+    /** 大理石薄板。 */
     public static BlockTrdmDecorativePlate stone() {
         return new BlockTrdmDecorativePlate(MapColor.STONE, SoundType.STONE);
     }
 
-    /** 穿孔吊顶板的薄板。 */
+    /** 穿孔吊顶薄板。 */
     public static BlockTrdmDecorativePlate metal() {
         return new BlockTrdmDecorativePlate(MapColor.COLOR_LIGHT_GRAY, SoundType.METAL);
     }
@@ -65,17 +55,14 @@ public class BlockTrdmDecorativePlate extends Block {
         builder.add(TOP);
     }
 
-    /**
-     * 点在方块底面 → 贴上去（吊顶）；点顶面 / 侧面 → 铺在地面。
-     * 没依托（比如悬空点方块侧面）就不放。
-     */
+    /** 点方块底面贴为吊顶，点顶面或侧面铺在地面；无依托（如悬空点侧面）不放。 */
     @Override
     public BlockState getStateForPlacement(BlockPlaceContext context) {
         final BlockState state = defaultBlockState().setValue(TOP, context.getClickedFace() == Direction.DOWN);
         return state.canSurvive(context.getLevel(), context.getClickedPos()) ? state : null;
     }
 
-    /** 依托：铺地要求下方方块上表面结实，吊顶要求上方方块下表面结实。 */
+    /** 铺地要求下方方块上表面结实，吊顶要求上方方块下表面结实。 */
     @Override
     public boolean canSurvive(BlockState state, LevelReader level, BlockPos pos) {
         final Direction support = state.getValue(TOP) ? Direction.UP : Direction.DOWN;
@@ -83,14 +70,14 @@ public class BlockTrdmDecorativePlate extends Block {
         return level.getBlockState(anchorPos).isFaceSturdy(level, anchorPos, support.getOpposite());
     }
 
-    /** 依托没了就整片消失（和贴地盲道一致）。 */
+    /** 依托没了就整片消失。 */
     @Override
     public BlockState updateShape(BlockState state, Direction direction, BlockState neighborState,
                                   LevelAccessor level, BlockPos pos, BlockPos neighborPos) {
         return state.canSurvive(level, pos) ? state : Blocks.AIR.defaultBlockState();
     }
 
-    /** 选中框跟着朝向走：铺地是格底那层，吊顶是格顶那层。 */
+    /** 选中框随朝向取格底（铺地）或格顶（吊顶）那层。 */
     @Override
     public VoxelShape getShape(BlockState state, BlockGetter level, BlockPos pos, CollisionContext context) {
         return state.getValue(TOP) ? SHAPE_TOP : SHAPE_BOTTOM;

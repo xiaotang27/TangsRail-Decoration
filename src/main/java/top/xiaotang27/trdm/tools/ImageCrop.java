@@ -7,10 +7,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 
-/**
- * 一次性小工具：把一张参考图按「名字 x y w h 倍数」的清单裁成若干放大裁剪图，用来核对排版比例。
- * <p>
- */
+/** 按「名字 x y w h 倍数」清单把参考图裁成若干放大图，核对排版比例。 */
 public final class ImageCrop {
 
     private ImageCrop() {

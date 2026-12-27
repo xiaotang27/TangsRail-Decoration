@@ -3,13 +3,12 @@ package top.xiaotang27.trdm.ticket;
 import java.util.ArrayList;
 import java.util.List;
 
-/** 通票模板的默认值与查找。 */
 public final class PassRules {
 
     private PassRules() {
     }
 
-    /** 一日票 / 三日票 / 青春18 的默认模板（与旧版一致）。 */
+    /** 一日票、三日票、青春18 的默认模板。 */
     public static List<PassRule> defaults() {
         final List<PassRule> rules = new ArrayList<>();
         rules.add(new PassRule("day1", "一日票", 10, 1));

@@ -5,12 +5,7 @@ import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
 
-/**
- * 通票积木的校验与执行。
- * <p>
- * 通票脚本只负责售价、有效期、基础票价折扣和每日次数；适用票务规则范围在通用设置里。
- * 支持如果/否则、数字、四则运算、最小/最大和比较/与或非，不支持票价动作块。
- */
+/** 通票积木的校验与执行：只算售价、有效期、基础票价折扣和每日次数，适用规则由通用设置管理；支持算术、比较、逻辑与条件，不支持票价动作块。 */
 public final class PassScriptCompiler {
 
     public static final int MAX_STEPS = 10_000;

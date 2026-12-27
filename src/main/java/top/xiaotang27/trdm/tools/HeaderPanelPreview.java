@@ -13,10 +13,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 
-/**
- * 一次性小工具：不开游戏，直接烘焙几张「门楣站名吊板」预览图，用来对
- * 站名中/英字号比例（英文只比中文略小）、换乘站线路标志（含纯文字线路的长条底牌）和留白。
- */
+/** 离线烘焙门楣站名吊板预览，核对中英字号比例、换乘标志与留白。 */
 public final class HeaderPanelPreview {
 
     private HeaderPanelPreview() {
@@ -37,10 +34,9 @@ public final class HeaderPanelPreview {
         write(outDir, "header_panel_2_routes", "西站|XI ZHAN", List.of(
                 new TrdmHeaderTextures.Badge(0xE0457B, "津静线", "JINJING Line")), 2F);
 
-        // 津滨轻轨风格：按参考图的 2718×675 直接画，方便和 Frame 88–93 对照
+        // 津滨风格：按参考图 2718×675 绘制。
         final Path jinbinDir = outDir.resolve("jinbin");
         Files.createDirectories(jinbinDir);
-        // 离线没有 Minecraft 实例，素材从源码目录直接读
         top.xiaotang27.trdm.render.TrdmSignAssets.primeFromDirectory(
                 Path.of("src/main/resources/assets/trdm/textures/block/sign"));
         final List<TrdmHeaderTextures.Badge> line9 = List.of(
@@ -54,8 +50,7 @@ public final class HeaderPanelPreview {
         writeJinbin(jinbinDir, "new-trt-right", PsdStyles.HEADER_JINBIN_RETROFIT, line9.get(0), true, false, false, false);
         writeJinbinSized(jinbinDir, "new-bmt-ingame", PsdStyles.HEADER_JINBIN, line9.get(0), true, false, 2322, 512);
         writeJinbinSized(jinbinDir, "new-trt-ingame", PsdStyles.HEADER_JINBIN_RETROFIT, line9.get(0), true, true, 2322, 512);
-        // 津滨样式的贴图一直铺到门楣模型下沿（不再给 MTR 色带留 1.5/16）：
-        // 两格宽 = 2 − 2×SIDE_PADDING = 1.984 格 / (1 − 7.5/16) 格高 → 宽高比 ≈ 3.735
+        // 津滨贴图铺到门楣下沿：两格宽 = 2 − 2×SIDE_PADDING = 1.984 格，高 = 1 − 7.5/16 格 → 宽高比 ≈ 3.735。
         writeJinbinSized(jinbinDir, "new-bmt-full", PsdStyles.HEADER_JINBIN, line9.get(0), false, false, 1912, 512);
         writeJinbinSized(jinbinDir, "new-trt-full", PsdStyles.HEADER_JINBIN_RETROFIT, line9.get(0), false, true, 1912, 512);
 
@@ -71,7 +66,7 @@ public final class HeaderPanelPreview {
         writeRouteMapSized(jinbinDir, "new-bmt-routemap-right", PsdStyles.HEADER_JINBIN, routeMapRight, 2925, 744);
         writeRouteMapSized(jinbinDir, "new-trt-routemap-right", PsdStyles.HEADER_JINBIN_RETROFIT, routeMapRight, 2925, 744);
 
-        // 真实线路（天津地铁 6 号线，15 站、长站名）：参考图宽幅 + 两格玻璃吊板两种比例
+        // 真实 6 号线样例（15 站长站名）：参考图宽幅与两格玻璃吊板两种比例。
         final TrdmRouteMap.Model line6 = sampleLine6();
         writeRouteMapSized(jinbinDir, "jinbin-line6-wide", PsdStyles.HEADER_JINBIN, line6, 3728, 675);
         writeRouteMapSized(jinbinDir, "jinbin-line6-2block", PsdStyles.HEADER_JINBIN, line6, 3854, 1024);
@@ -79,10 +74,7 @@ public final class HeaderPanelPreview {
         writeRouteMapSized(jinbinDir, "jinbin-line6-2block-trt", PsdStyles.HEADER_JINBIN_RETROFIT, line6, 3854, 1024);
     }
 
-    /**
-     * 天津地铁 6 号线（游戏存档里的顺序：沥水道是 0 号，往南孙庄方向序号增大），
-     * 本站梅江会展中心。用来检查 15 站 + 长站名在两格宽玻璃吊板上的排版。
-     */
+    /** 天津地铁 6 号线样例：沥水道为 0 号、向南孙庄递增，本站梅江会展中心。 */
     private static TrdmRouteMap.Model sampleLine6() {
         final List<TrdmRouteMap.Line> line5 = List.of(new TrdmRouteMap.Line(0xF26522, "5号线", "Line 5"));
         final List<TrdmRouteMap.Line> line6 = List.of(new TrdmRouteMap.Line(0x7B2CBF, "6号线", "Line 6"));
@@ -110,8 +102,7 @@ public final class HeaderPanelPreview {
         final List<TrdmRouteMap.Line> line3 = List.of(new TrdmRouteMap.Line(0x00B5E2, "3号线", "Line 3"));
         final List<TrdmRouteMap.Line> line5 = List.of(new TrdmRouteMap.Line(0xF26522, "5号线", "Line 5"));
         final List<TrdmRouteMap.Line> line9 = List.of(new TrdmRouteMap.Line(0x7B2CBF, "9号线", "Line 9"));
-        // 顺序和游戏里 MTR 的 stationDetails 一致：沥水道端是 0 号，往南孙庄方向序号增大。
-        // 这里照 Frame 91 的样张：东海路是 0 号、天津站在另一端，本站东兴路。
+        // 站序同 MTR stationDetails：东海路 0 号，本站东兴路 3 号。
         final List<TrdmRouteMap.Station> stations = List.of(
                 new TrdmRouteMap.Station("东海路", "Donghai Road", List.of()),
                 new TrdmRouteMap.Station("一号桥", "Yihaoqiao", List.of()),

@@ -1,23 +1,15 @@
 package top.xiaotang27.trdm.board;
 
-/**
- * 信息牌的数值 / 颜色解析与格式化，纯 Java 无 MC 依赖（同 fare 包约定，可离线单测）。
- * 界面与属性面板都委托到这里，避免把解析逻辑散在 UI 层。
- *
- * <p>约定（UI 方案 §5.4）：颜色字段一律 6 位 {@code #RRGGBB}，alpha 只由「不透明度」行读写，
- * 文档存储仍是 {@code #AARRGGBB}。
- */
+/** 纯 Java 数值与颜色解析，供界面与属性面板共用；颜色字段为 #RRGGBB，alpha 单独编辑，文档存 #AARRGGBB。 */
 public final class SignFormat {
 
-    /** 位置与大小的步进：吸附关时为 0.5 单位。 */
+    /** 位置与大小的取值步进为 0.5。 */
     private static final float HALF_STEP = 2F;
 
     private SignFormat() {
     }
 
-    // ===== 数值 =====
-
-    /** 单位数值：吸附到 0.5 步进；空白 / 非数 / NaN / 无穷 返回 null。 */
+    /** 解析并取整到 0.5；空白、NaN、无穷或非法输入返回 null。 */
     public static Float parseUnit(final String raw) {
         if (raw == null || raw.isBlank()) {
             return null;
@@ -33,7 +25,7 @@ public final class SignFormat {
         }
     }
 
-    /** 整数：先按单位解析再四舍五入，越界返回 null（调用方回退旧值）。 */
+    /** 单位解析后四舍五入；越界返回 null。 */
     public static Integer parseInt(final String raw, final int min, final int max) {
         final Float value = parseUnit(raw);
         if (value == null) {
@@ -43,7 +35,7 @@ public final class SignFormat {
         return number < min || number > max ? null : number;
     }
 
-    /** 百分比：接受 {@code 50} 与 {@code 50%}，越界返回 null。 */
+    /** 接受 50 或 50%；越界返回 null。 */
     public static Float parsePercent(final String raw) {
         if (raw == null) {
             return null;
@@ -60,15 +52,13 @@ public final class SignFormat {
         }
     }
 
-    /** 去掉多余的 .0，让坐标显示成 3 而不是 3.0。 */
+    /** 取整到 0.5 后格式化，整数不带 .0。 */
     public static String trim(final float value) {
         final float rounded = Math.round(value * HALF_STEP) / HALF_STEP;
         return rounded == Math.round(rounded) ? String.valueOf((int) rounded) : String.valueOf(rounded);
     }
 
-    // ===== 颜色 =====
-
-    /** 3 位或 6 位 hex（可带 #）→ RGB；非法返回 null。 */
+    /** 3 或 6 位 hex（可带 #）转 RGB；非法返回 null。 */
     public static Integer parseRgb(final String raw) {
         if (raw == null) {
             return null;
@@ -92,12 +82,10 @@ public final class SignFormat {
         }
     }
 
-    /** 保留 alpha，替换 RGB。 */
     public static int replaceRgb(final int argb, final int rgb) {
         return argb & 0xFF000000 | rgb & 0xFFFFFF;
     }
 
-    /** 保留 RGB，按百分比替换 alpha。 */
     public static int applyOpacity(final int argb, final float percent) {
         return SignColor.withAlpha(argb, SignColor.opacityToAlpha(percent));
     }

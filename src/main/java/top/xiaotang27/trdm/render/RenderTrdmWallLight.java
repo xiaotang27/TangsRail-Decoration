@@ -9,10 +9,7 @@ import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.state.BlockState;
 import top.xiaotang27.trdm.block.BlockTrdmWallLight;
 
-/**
- * 独立放置的「墙上的荧光灯管」（模型 1）。
- * 方块状态只记底座朝向，具体摆位由 {@link TrdmLightRenderer#renderWallLight} 算。
- */
+/** 独立放置的墙上荧光灯管；方块状态只记底座朝向，摆位由 TrdmLightRenderer.renderWallLight 计算。 */
 public class RenderTrdmWallLight extends BlockEntityRendererMapper<BlockTrdmWallLight.TileEntityTrdmWallLight> {
 
     public RenderTrdmWallLight(BlockEntityRenderDispatcher dispatcher) {

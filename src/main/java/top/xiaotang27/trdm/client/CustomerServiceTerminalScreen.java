@@ -24,7 +24,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 
-/** 客服终端界面：补票/补记录、交通卡充值/记录查询、售票售卡。浅色主题；补票按计费引擎报价。 */
+/** 客服终端界面（浅色主题）：补票/补记录、交通卡充值/记录查询、售票售卡；补票按计费引擎报价。 */
 public class CustomerServiceTerminalScreen extends TrdmScreenBase implements TicketResultReceiver {
 
     private static final int VIEW_HOME = 0;
@@ -54,7 +54,7 @@ public class CustomerServiceTerminalScreen extends TrdmScreenBase implements Tic
 
     private static final Object FIELD_STATION = new Object();
 
-    /** 补票/补记录时，选择的车站代表“入闸站”；出闸站临时改为所选站。 */
+    /** 补票/补记录时把所选车站当作“入闸站”，出闸站临时改为所选站。 */
     private static final int RECORD_ENTRY = 0;
     private static final int RECORD_EXIT = 1;
     private static final int RECORD_PAGE_SIZE = 10;
@@ -184,7 +184,6 @@ public class CustomerServiceTerminalScreen extends TrdmScreenBase implements Tic
         renderHomeNotices(guiGraphics, mx, my);
     }
 
-    /** 主页业务按钮下方的待处理提示：未结算车程、低余额。 */
     private void renderHomeNotices(GuiGraphics guiGraphics, float mx, float my) {
         final ItemStack held = heldItem();
         final boolean pending = hasPendingJourney(held);
@@ -628,7 +627,6 @@ public class CustomerServiceTerminalScreen extends TrdmScreenBase implements Tic
         }
     }
 
-    /** 从主手交通卡里读取全部交易记录，界面分页显示。 */
     private List<String[]> recordRows() {
         final List<String[]> rows = new ArrayList<>();
         final ItemStack held = heldItem();
@@ -659,8 +657,6 @@ public class CustomerServiceTerminalScreen extends TrdmScreenBase implements Tic
         final net.minecraft.client.player.LocalPlayer player = Minecraft.getInstance().player;
         return player == null ? ItemStack.EMPTY : player.getMainHandItem();
     }
-
-    // ===== 点击 =====
 
     @Override
     protected boolean clickPage(float mx, float my) {
@@ -785,8 +781,6 @@ public class CustomerServiceTerminalScreen extends TrdmScreenBase implements Tic
             view = VIEW_HOME;
         }
     }
-
-    // ===== 补票 / 补记录确认界面 =====
 
     private void openFarePreview() {
         final ItemStack held = heldItem();
@@ -977,7 +971,7 @@ public class CustomerServiceTerminalScreen extends TrdmScreenBase implements Tic
         return owner.isEmpty() || (player != null && owner.equals(player.getUUID().toString()));
     }
 
-    /** 连续计费时从原始入闸站算票价，否则从本次入闸站算。 */
+    /** 连续计费从原始入闸站计价，否则从本次入闸站。 */
     private static long recordOrigin(ItemStack held) {
         if (held.is(Trdm.TRANSIT_CARD_ITEM) && TicketData.journeyContinuing(held)) {
             return TicketData.journeyEntryStation(held);
@@ -985,7 +979,7 @@ public class CustomerServiceTerminalScreen extends TrdmScreenBase implements Tic
         return TicketData.entryStation(held);
     }
 
-    /** 按“入闸站 → 该站”的票价重算列表；补入站记录不需要票价。 */
+    /** 按“入闸站 → 该站”票价重算；补入站记录不需要票价。 */
     private void repriceStationGroups(long fromStationId, boolean withFares) {
         final FareRuntime fares = FareRuntime.get();
         final List<LineGroup> repriced = new ArrayList<>();

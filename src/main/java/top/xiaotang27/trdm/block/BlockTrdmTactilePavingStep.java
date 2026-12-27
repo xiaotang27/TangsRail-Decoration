@@ -19,17 +19,13 @@ import net.minecraft.world.phys.shapes.VoxelShape;
 import top.xiaotang27.trdm.Trdm;
 
 /**
- * 盲道台阶：半格高（8px）的盲道砖，顶面用线/点贴图，侧面和底面用 {@code gray_paving}。
- * <p>
- * 连接逻辑与贴地盲道 {@link BlockTrdmTactilePaving} 完全一致：四个水平方向各一个布尔量，
- * 只根据「紧贴着的邻格是不是同一种盲道台阶」重算；两正对邻格 → 线（南北向不转、东西向 y=90），
- * 端点 / 转角 / 丁字 / 十字 / 单独一格 → 点。
- * <p>
- * 台阶是完整的半格方块（有碰撞，可以直接踩上去），和贴地盲道各自成段、互不连接。
+ * 盲道台阶：半格高（8px）的盲道砖，顶面用线 / 点贴图，侧面和底面用 gray_paving。
+ * 连接逻辑同贴地盲道 {@link BlockTrdmTactilePaving}：按四邻是否同为盲道台阶重算；两正对邻格 → 线（南北向不转、东西向 y=90），端点 / 转角 / 丁字 / 十字 / 单独一格 → 点。
+ * 有碰撞，可直接踩上；与贴地盲道各自成段、互不连接。
  */
 public class BlockTrdmTactilePavingStep extends Block {
 
-    /** 这一格的正北 / 正东 / 正南 / 正西是否紧贴着另一块盲道台阶。 */
+    /** 各方向（北 / 东 / 南 / 西）是否紧贴另一块盲道台阶。 */
     public static final BooleanProperty NORTH = BlockStateProperties.NORTH;
     public static final BooleanProperty EAST = BlockStateProperties.EAST;
     public static final BooleanProperty SOUTH = BlockStateProperties.SOUTH;
@@ -55,20 +51,20 @@ public class BlockTrdmTactilePavingStep extends Block {
         builder.add(NORTH, EAST, SOUTH, WEST);
     }
 
-    /** 普通半格方块，不要求下方支撑；放置时按四周台阶算连接。 */
+    /** 普通半格方块，不要求下方支撑；放置时按四邻台阶计算连接。 */
     @Override
     public BlockState getStateForPlacement(BlockPlaceContext context) {
         return withConnections(defaultBlockState(), context.getLevel(), context.getClickedPos());
     }
 
-    /** 任意邻格变动都重算四向连接，和贴地盲道一致。 */
+    /** 任意邻格变动都重算四向连接。 */
     @Override
     public BlockState updateShape(BlockState state, Direction direction, BlockState neighborState,
                                   LevelAccessor level, BlockPos pos, BlockPos neighborPos) {
         return withConnections(state, level, pos);
     }
 
-    /** 把四个方向的「邻格是不是盲道台阶」写进状态。 */
+    /** 把四个方向是否邻接盲道台阶写入状态。 */
     private static BlockState withConnections(BlockState state, BlockGetter level, BlockPos pos) {
         BlockState result = state;
         for (final Direction direction : Direction.Plane.HORIZONTAL) {

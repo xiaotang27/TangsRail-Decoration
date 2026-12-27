@@ -6,15 +6,8 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
 
 /**
- * 可染色顶部灯（模型 3）的「设置颜色」界面。
- * <p>
- * 颜色编辑区做成常见的取色器：左边是<b>饱和度 × 亮度</b>方块（横轴白→纯色、纵轴亮→黑），
- * 右边一根<b>色相竖条</b>；点 / 拖动方块或竖条都会实时改颜色。右边还有十六进制输入框
- * 和一组常用颜色，方便直接填线路色 / 品牌色。
- * <p>
- * 颜色只作用在模型 3 的 {@code color} 贴图上 —— 也就是灯的<b>底座</b>；灯管本身始终是白色自发光。
- * 改颜色走 {@link TrdmControlClient}：拖动时只改客户端本地方块实体做逐帧预览，
- * 松手 / 关闭界面时才把最终颜色发回服务端持久化并广播给附近玩家。
+ * 可染色顶部灯（模型 3）的取色界面。颜色只作用于模型 3 的 {@code color} 贴图（灯底座），灯管始终白色自发光。
+ * 拖动只改客户端本地方块实体做预览；松手或关闭时才发送最终颜色，由服务端持久化并广播。
  */
 public class PsdLightColorScreen extends TrdmScreenBase {
 
@@ -56,7 +49,7 @@ public class PsdLightColorScreen extends TrdmScreenBase {
 
     private static final Object FIELD_HEX = new Object();
 
-    /** 取色器当前操作的区域，用来支持按住拖动。 */
+    /** 当前拖动区域（SV 方块或色相条）。 */
     private enum Drag {
         NONE, SV, HUE
     }
@@ -64,7 +57,7 @@ public class PsdLightColorScreen extends TrdmScreenBase {
     private final BlockPos lightPos;
     private int color;
     private boolean invalidHex;
-    /** 拖动时只改本地；松手 / 关界面时若还有未同步的改动，再发一次包。 */
+    /** 尚有未同步到服务端的本地取色改动。 */
     private boolean dirty;
 
     private float hue;
@@ -78,8 +71,6 @@ public class PsdLightColorScreen extends TrdmScreenBase {
         setColorFromRgb(color);
     }
 
-    // ===== 布局 =====
-
     @Override
     protected void renderPage(GuiGraphics guiGraphics, float mx, float my) {
         title(guiGraphics, title);
@@ -89,14 +80,12 @@ public class PsdLightColorScreen extends TrdmScreenBase {
                 Component.translatable("gui.trdm.psd_light_color.done"), false,
                 hit(mx, my, DONE_X, DONE_Y, DONE_W, DONE_H), FONT_ROW);
 
-        // ===== 当前底座颜色 =====
         section(guiGraphics, "gui.trdm.psd_light_color.current", CURRENT_Y);
         rect(guiGraphics, CONTENT_X, PREVIEW_Y, PREVIEW_W, PREVIEW_H, COLOR_BORDER);
         rect(guiGraphics, CONTENT_X + 1F, PREVIEW_Y + 1F, PREVIEW_W - 2F, PREVIEW_H - 2F, 0xFF000000 | color);
         text(guiGraphics, Component.literal(hexText()), CONTENT_X + PREVIEW_W + 12F, PREVIEW_Y + 11F,
                 FONT_SECTION, COLOR_TEXT);
 
-        // ===== 取色器 =====
         section(guiGraphics, "gui.trdm.psd_light_color.palette", PICKER_SECTION_Y);
         final String hovered = hoveredHex(mx, my);
         if (hovered != null) {
@@ -105,7 +94,6 @@ public class PsdLightColorScreen extends TrdmScreenBase {
         renderSvSquare(guiGraphics);
         renderHueStrip(guiGraphics);
 
-        // ===== 十六进制 =====
         sectionAt(guiGraphics, "gui.trdm.psd_light_color.hex", RIGHT_X, HEX_SECTION_Y);
         field(guiGraphics, FIELD_HEX, RIGHT_X, HEX_Y, HEX_W, HEX_H, FONT_SECTION, hexText());
         hint(guiGraphics, "gui.trdm.psd_light_color.hex_hint", RIGHT_X, HEX_HINT_Y);
@@ -114,7 +102,6 @@ public class PsdLightColorScreen extends TrdmScreenBase {
                     FONT_SUB, COLOR_WARN);
         }
 
-        // ===== 常用颜色 =====
         sectionAt(guiGraphics, "gui.trdm.psd_light_color.preset", RIGHT_X, PRESET_SECTION_Y);
         for (int index = 0; index < PRESETS.length; index++) {
             final float x = presetX(index);
@@ -130,12 +117,7 @@ public class PsdLightColorScreen extends TrdmScreenBase {
         hint(guiGraphics, "gui.trdm.psd_light_color.infect_hint", RIGHT_X, 438F);
     }
 
-    // ===== 取色器绘制 =====
-
-    /**
-     * 饱和度 × 亮度方块：每一列固定在饱和度 s 上，从顶部的 {@code hsv(hue, s, 1)} 竖直渐变到黑。
-     * 240 列正好覆盖 240 设计像素，逐列 fillGradient 比逐像素贴图省事，也足够平滑。
-     */
+    /** 饱和度 × 亮度方块：每列固定饱和度 s，从顶部 {@code hsv(hue, s, 1)} 渐变到黑，240 列对应 240 设计像素。 */
     private void renderSvSquare(GuiGraphics guiGraphics) {
         rect(guiGraphics, SV_X - 1F, SV_Y - 1F, SV_W + 2F, SV_H + 2F, COLOR_FIELD_BORDER);
         for (int column = 0; column < (int) SV_W; column++) {
@@ -147,7 +129,6 @@ public class PsdLightColorScreen extends TrdmScreenBase {
             final int y2 = screenY(SV_Y + SV_H);
             guiGraphics.fillGradient(x1, y1, x2, y2, top, 0xFF000000);
         }
-        // 当前取色点：黑框 + 白圈 + 中间留空
         final float cx = SV_X + saturation * SV_W;
         final float cy = SV_Y + (1F - value) * SV_H;
         rect(guiGraphics, cx - 4F, cy - 4F, 9F, 9F, 0xFF101010);
@@ -156,7 +137,7 @@ public class PsdLightColorScreen extends TrdmScreenBase {
         rect(guiGraphics, cx - 1F, cy - 1F, 3F, 3F, 0xFF101010);
     }
 
-    /** 色相竖条：6 段红→黄→绿→青→蓝→品红→红，和取色方块的色相一一对应。 */
+    /** 色相竖条：红→黄→绿→青→蓝→品红→红 6 段渐变。 */
     private void renderHueStrip(GuiGraphics guiGraphics) {
         rect(guiGraphics, HUE_X - 1F, HUE_Y - 1F, HUE_W + 2F, HUE_H + 2F, COLOR_FIELD_BORDER);
         final int[] stops = {0xFFFF0000, 0xFFFFFF00, 0xFF00FF00, 0xFF00FFFF, 0xFF0000FF, 0xFFFF00FF, 0xFFFF0000};
@@ -166,13 +147,10 @@ public class PsdLightColorScreen extends TrdmScreenBase {
             guiGraphics.fillGradient(screenX(HUE_X), y1, screenX(HUE_X + HUE_W), Math.max(y1 + 1, y2),
                     stops[index], stops[index + 1]);
         }
-        // 色相游标：黑条 + 中间白线
         final float markerY = HUE_Y + hue * HUE_H;
         rect(guiGraphics, HUE_X - 2F, markerY - 3F, HUE_W + 4F, 6F, 0xFF101010);
         rect(guiGraphics, HUE_X, markerY - 1F, HUE_W, 2F, 0xFFFFFFFF);
     }
-
-    // ===== 交互 =====
 
     @Override
     protected boolean clickPage(float mx, float my) {
@@ -227,14 +205,14 @@ public class PsdLightColorScreen extends TrdmScreenBase {
 
     @Override
     public void onClose() {
-        // 拖动中途按 Esc 关界面时，最后一次本地预览也要落到服务端
+        // 拖动中按 Esc 关闭时，也要把最后的本地预览同步到服务端
         syncColor();
         super.onClose();
     }
 
     @Override
     public void removed() {
-        // 被别的界面顶掉（死亡、切维度等）时 onClose 不一定走，这里再兜一次
+        // 被其他界面顶掉（死亡、切维度等）时 onClose 未必调用，这里兜底
         syncColor();
         super.removed();
     }
@@ -276,7 +254,7 @@ public class PsdLightColorScreen extends TrdmScreenBase {
             return;
         }
         dirty = false;
-        // 断线 / 被踢时 removed() 也会走到这里，没连接就别发包
+        // 断线 / 被踢时也会走到 removed()，无世界则不发包
         if (Minecraft.getInstance().level == null) {
             return;
         }
@@ -293,7 +271,7 @@ public class PsdLightColorScreen extends TrdmScreenBase {
         final float delta = max - min;
         value = max;
         saturation = max <= 0F ? 0F : delta / max;
-        // 灰色 / 黑色没有色相：保留上一次的色相，竖条和取色方块才不会突然跳回红色
+        // 灰色 / 黑色无色相：保留原色相，避免竖条和取色方块跳回红色
         if (delta > 1.0E-4F) {
             if (max == r) {
                 hue = ((g - b) / delta + 6F) % 6F;
@@ -326,8 +304,6 @@ public class PsdLightColorScreen extends TrdmScreenBase {
         return null;
     }
 
-    // ===== 几何 =====
-
     private int screenX(float designX) {
         return Math.round(originX + designX * scale);
     }
@@ -336,7 +312,7 @@ public class PsdLightColorScreen extends TrdmScreenBase {
         return Math.round(originY + designY * scale);
     }
 
-    /** 右侧两列的分组标题：基类的 {@code section(String, y)} 固定画在 CONTENT_X，这里指定 x。 */
+    /** 指定 x 的分组标题（基类固定画在 CONTENT_X）。 */
     private void sectionAt(GuiGraphics guiGraphics, String key, float x, float y) {
         text(guiGraphics, Component.translatable(key), x, y, FONT_SECTION, COLOR_TEXT);
     }
@@ -352,8 +328,6 @@ public class PsdLightColorScreen extends TrdmScreenBase {
     private static float clamp01(float value) {
         return Math.max(0F, Math.min(1F, value));
     }
-
-    // ===== 颜色数学 =====
 
     private static int hsvToRgb(float hue, float saturation, float value) {
         final float h = (hue - (float) Math.floor(hue)) * 6F;
@@ -392,7 +366,7 @@ public class PsdLightColorScreen extends TrdmScreenBase {
         }
     }
 
-    /** 常用颜色：白 / 灰 / 黑、暖白和地铁常见的线路色。 */
+    /** 预设色：白 / 灰 / 黑、暖白与常见线路色。 */
     private static final int[] PRESETS = {
             0xFFFFFF, 0xF2F2F2, 0xC0C0C0, 0x808080, 0x404040, 0x000000,
             0xFFF2D8, 0xFFE9C4, 0xFFD166, 0xFFA500, 0xFF6B4A, 0xE63946,

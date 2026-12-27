@@ -15,9 +15,7 @@ import top.xiaotang27.trdm.fare.QuoteEnvironment;
 import java.util.HashMap;
 import java.util.Map;
 
-/**
- * 服务端计费运行时：用 {@link ServerFareConfig} 的存档配置和 MTR 服务端数据建站点图并报价。
- */
+/** 服务端计费运行时：用 {@link ServerFareConfig} 的存档配置和 MTR 服务端数据建站点图并报价。 */
 public final class ServerFareRuntime {
 
     private record CachedGraph(long signature, FareGraph graph) {

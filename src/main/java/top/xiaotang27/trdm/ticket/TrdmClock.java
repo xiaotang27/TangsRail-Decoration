@@ -9,13 +9,7 @@ import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.Locale;
 
-/**
- * TRDM 票务统一时钟。
- * <p>
- * 系统时间模式直接使用现实时间；游戏时间模式把 Minecraft 的一个游戏日映射为 24 小时，
- * 这样通票有效期、交易记录和连续计费窗口都会按游戏内日期/时刻推进。
- * 服务端和客户端每个 tick 各更新一次游戏时间。
- */
+/** 票务统一时钟：系统模式用现实时间；游戏模式将游戏内一日映射为 24 小时，供通票有效期、交易记录和连续计费窗口使用；双端每 tick 更新。 */
 public final class TrdmClock {
 
     public static final long DAY_MILLIS = 24L * 60L * 60L * 1000L;
@@ -54,7 +48,7 @@ public final class TrdmClock {
         }
     }
 
-    /** 当前“日”编号；系统时间按本地日期，游戏时间按游戏日。 */
+    /** 当前日编号：系统按本地日期，游戏按游戏日。 */
     public static long dayKey() {
         if (basis == TimeBasis.GAME) {
             return Math.floorDiv(gameMillis, DAY_MILLIS);
@@ -62,7 +56,7 @@ public final class TrdmClock {
         return LocalDate.now().toEpochDay();
     }
 
-    /** 当前小时（0–23）；游戏时间按 06:00 开日的显示口径。 */
+    /** 当前小时 0–23；游戏时间从 06:00 起算一日。 */
     public static int hour() {
         if (basis == TimeBasis.GAME) {
             final long rem = Math.floorMod(gameMillis, DAY_MILLIS);
@@ -80,7 +74,7 @@ public final class TrdmClock {
         return java.time.ZonedDateTime.now().getMinute();
     }
 
-    /** 星期：1=周一 … 7=周日。 */
+    /** 星期 1=周一 … 7=周日。 */
     public static int weekday() {
         if (basis == TimeBasis.GAME) {
             return (int) Math.floorMod(dayKey(), 7L) + 1;
@@ -92,7 +86,7 @@ public final class TrdmClock {
         return weekday() >= 6;
     }
 
-    /** 当月 key；系统时间为现实年月，游戏时间为每 30 个游戏日一个月。 */
+    /** 当月 key：系统取现实年月，游戏每 30 日为一月。 */
     public static String monthKey() {
         if (basis == TimeBasis.GAME) {
             return Long.toString(Math.floorDiv(dayKey(), 30L));
@@ -100,7 +94,6 @@ public final class TrdmClock {
         return java.time.YearMonth.now().toString();
     }
 
-    /** 把票务时间戳格式化为当前时间依据下的可读文本。 */
     public static String format(long millis) {
         if (basis == TimeBasis.GAME) {
             final long day = Math.floorDiv(millis, DAY_MILLIS);

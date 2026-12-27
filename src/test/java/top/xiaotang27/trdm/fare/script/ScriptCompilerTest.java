@@ -9,7 +9,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/** 积木脚本的校验与执行。金额在脚本层是“元”。 */
+/** 积木脚本的校验与执行；脚本层金额单位为元。 */
 class ScriptCompilerTest {
 
     private static double eval(FareScript script, long intervals, long meters, int fromZone, int toZone) {

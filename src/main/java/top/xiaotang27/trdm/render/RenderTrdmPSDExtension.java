@@ -9,10 +9,7 @@ import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.state.BlockState;
 import top.xiaotang27.trdm.block.BlockTrdmPSDExtension;
 
-/**
- * 延伸板上的顶部灯。延伸板本体还是静态方块模型，这里只负责把挂在方块实体里的灯画出来
- * （模型往轨道那侧探出 10 像素，方块自己的模型放不下，也不该占额外的碰撞箱）。
- */
+/** 仅绘制延伸板方块实体上的顶部灯：延伸板本体是静态方块模型；灯模型向轨道侧探出 10 像素，静态模型放不下，也不应扩大碰撞箱。 */
 public class RenderTrdmPSDExtension<T extends BlockTrdmPSDExtension.TileEntityTrdmPSDExtension>
         extends BlockEntityRendererMapper<T> {
 

@@ -10,10 +10,7 @@ import java.awt.image.BufferedImage;
 import java.nio.file.Path;
 import java.util.List;
 
-/**
- * 一次性小工具：量站名牌贴图「烘一张要多久」。
- * <p>
- */
+/** 测量大站名牌（1~12 格宽）与站名牌（512×384）的单次烘焙耗时。 */
 public final class SignBakeBench {
 
     private SignBakeBench() {
@@ -26,7 +23,7 @@ public final class SignBakeBench {
                 new TrdmHeaderTextures.Badge(0x0075C2, "2号线", "Line 2"),
                 new TrdmHeaderTextures.Badge(0x2E9E4F, "8号线", "Line 8"));
 
-        // 牌宽 1..12 格：长牌按格切片后贴图只降分辨率、不缩窄（宽高比上限见 bigSignTextureSize）
+        // 牌宽 1~12 格：长牌切片后贴图只降分辨率、不缩窄（上限见 bigSignTextureSize）。
         for (int blocks = 1; blocks <= 12; blocks++) {
             final float aspect = blocks / (12F / 16F);
             final TrdmHeaderTextures.TextureSize size = TrdmHeaderTextures.bigSignTextureSize(aspect);
@@ -58,7 +55,7 @@ public final class SignBakeBench {
         System.out.printf("station sign 512x384 -> %.1f ms%n", best / 1e6);
     }
 
-    /** 和 {@code TrdmHeaderTextures#toNativeImage} 同一套像素搬运（ARGB → 交换 R/B → NativeImage）。 */
+    /** 与 {@code TrdmHeaderTextures#toNativeImage} 相同的像素搬运：ARGB 交换 R/B 写入 NativeImage。 */
     private static void toNative(BufferedImage image) {
         final int width = image.getWidth();
         final int height = image.getHeight();

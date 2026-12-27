@@ -5,7 +5,7 @@ import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.network.chat.Component;
 
-/** TRDM 风格的扁平按钮：深色半透明底、浅灰描边、悬停绿色。 */
+/** TRDM 扁平按钮：深色半透明底、浅灰描边、悬停绿色。 */
 public final class TrdmEditorButton extends Button {
 
     public TrdmEditorButton(int x, int y, int width, int height, Component message, OnPress onPress) {

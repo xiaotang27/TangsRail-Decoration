@@ -2,20 +2,10 @@ package top.xiaotang27.trdm.ticket;
 
 import java.util.List;
 
-/**
- * 内置通票目录。
- * <p>
- * v1 只有三种固定模板：一日票、三日票、青春18券；全部为“有效期内不限次、全网免费”。
- * 青春18的线路资格和自定义模板留到后续版本。
- */
+/** 内置通票目录：一日票、三日票、青春18券，均为有效期内不限次、全网免费。 */
 public final class PassCatalog {
 
-    /**
-     * @param id            稳定 ID（写进物品 NBT）
-     * @param nameKey       翻译键
-     * @param priceEmeralds 售价（绿宝石）
-     * @param days          连续自然日天数，从首次入闸当天起算
-     */
+    /** 通票定义：id 写入物品 NBT，须保持稳定；nameKey 为翻译键；priceEmeralds 单位为绿宝石；days 为首次入闸当天起算的连续自然日数。 */
     public record Definition(String id, String nameKey, int priceEmeralds, int days) {
     }
 

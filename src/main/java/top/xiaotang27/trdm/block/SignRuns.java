@@ -11,28 +11,23 @@ import net.minecraft.world.level.block.state.properties.DirectionProperty;
 import java.util.ArrayList;
 import java.util.List;
 
-/**
- * 合并牌的「段」划分：连续、同一朝向、<b>同一种方块</b>的一串牌子算一段。
- * <p>
- */
+/** 合并牌的「段」划分：连续、同一朝向、同一种方块的一串牌子算一段。 */
 public final class SignRuns {
 
-    /** 一段最多找多少格（防止数据异常时死循环）。 */
+    /** 单段搜索格数上限，防止数据异常时死循环。 */
     private static final int MAX_LENGTH = 256;
 
     private SignRuns() {
     }
 
-    /** 这一格是否属于同一段：同一种方块 + 同一朝向。 */
+    /** 判断某格是否同段：同一种方块且同一朝向。 */
     public static boolean isMember(BlockGetter world, BlockPos pos, Block block, DirectionProperty property,
                                    Direction facing) {
         final BlockState state = world.getBlockState(pos);
         return state.getBlock() == block && IBlock.getStatePropertySafe(state, property) == facing;
     }
 
-    /**
-     * 含 {@code pos} 自身的一整段，顺序从最左（facing 的逆时针侧）到最右。
-     */
+    /** 含 pos 自身的一整段，按从最左（facing 的逆时针侧）到最右排序。 */
     public static List<BlockPos> collect(BlockGetter world, BlockPos pos, Block block, DirectionProperty property,
                                          Direction facing) {
         final Direction across = facing.getCounterClockWise();
@@ -59,7 +54,7 @@ public final class SignRuns {
         return result;
     }
 
-    /** 这一格在段里排第几个（0 = 段首，也就是唯一负责绘制的那一格）。 */
+    /** 这一格在段中的序号；0 = 段首，即唯一负责绘制的那一格。 */
     public static int indexOf(List<BlockPos> run, BlockPos pos) {
         for (int index = 0; index < run.size(); index++) {
             final BlockPos member = run.get(index);

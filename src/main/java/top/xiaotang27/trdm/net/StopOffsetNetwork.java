@@ -15,21 +15,15 @@ import top.xiaotang27.trdm.server.ServerStopOffsets;
 import java.util.Map;
 
 /**
- * 站台停车位置偏移的网络同步。
- * <p>
- * 一条 C2S（仪表板里改完设置）+ 一条 S2C（整份快照）。偏移是服务端权威的：
- * 服务端校验权限 / 站台是否存在 / 数值范围后落盘，再把整份表广播给所有人；
- * 玩家进服时也会收到一次，保证客户端本地模拟列车时用的偏移和服务端一致。
- * <p>
- * 不走 MTR 的平台更新包，是为了不改 MTR 自己的平台序列化格式：没装 TRDM 的
- * 原版 MTR 客户端只是看不到这个设置界面，列车位置仍以服务端同步为准。
+ * 站台停车偏移同步：C2S 修改 + S2C 整表快照。服务端校验权限、站台和范围后落盘并广播，进服时也下发，保证客户端本地模拟一致。
+ * 不经 MTR 平台更新包，避免改动其序列化；未装 TRDM 的客户端只缺设置界面，列车位置仍以服务端同步为准。
  */
 public final class StopOffsetNetwork {
 
-    /** C2S：站台 id + 是否启用 + 偏移格数（0.01 格为单位）。 */
+    /** C2S：站台 id + 启用 + 偏移（0.01 格）。 */
     public static final ResourceLocation UPDATE = Trdm.id("stop_offset_update");
 
-    /** S2C：整份快照（站台数量 + 每个站台的 id / 启用 / 偏移）。 */
+    /** S2C：整表快照（数量 + 各站台 id / 启用 / 偏移）。 */
     public static final ResourceLocation SYNC = Trdm.id("stop_offset_sync");
 
     private StopOffsetNetwork() {
@@ -45,7 +39,7 @@ public final class StopOffsetNetwork {
         ServerPlayConnectionEvents.JOIN.register((handler, sender, server) -> sendSnapshot(handler.player));
     }
 
-    /** 服务端校验后写入内存与存档，并广播给所有在线玩家。 */
+    /** 校验后写入内存与存档并广播。 */
     private static void applyUpdate(MinecraftServer server, ServerPlayer player, long platformId, boolean enabled,
                                     int offsetHundredths) {
         if (RailwayData.hasNoPermission(player)) {
